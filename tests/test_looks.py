@@ -1,12 +1,17 @@
 """The dashboard's looks, Kandu Clean, Classic and Classic new, and the switch between them (#53)."""
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
+import unittest.mock
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -59,6 +64,85 @@ def browser():
             return shutil.which(name)
     kept = sorted(Path.home().glob(".cache/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell"))
     return str(kept[-1]) if kept else None
+
+
+@contextlib.contextmanager
+def profile_folder():
+    """An empty folder for a headless browser's profile (#117). A driver kills its Chromium and exits at once, so the
+    browser may still be writing here when the test goes on. On the way out this waits, for a few seconds at most, until no
+    process has the folder as its `--user-data-dir`, then removes it, trying again briefly while it is still being written.
+    A folder that cannot be removed even then stays for the system to clean, and never fails the test."""
+    folder = tempfile.mkdtemp(prefix="kandu-browser-")
+    try:
+        yield folder
+    finally:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and _browser_using(folder):
+            time.sleep(0.05)
+        _remove(folder)
+
+
+# Chromium makes its SingletonSocket at $TMPDIR/com.google.Chrome.XXXXXX/SingletonSocket, and stops at once when that path
+# is longer than a Unix socket path may be: 103 characters on macOS, 107 on Linux. The suffix takes 41 of them.
+LONGEST_TMPDIR = 103 - len("/com.google.Chrome.XXXXXX/SingletonSocket")
+
+
+@contextlib.contextmanager
+def browser_env():
+    """The environment to start a driver, and so its Chromium, with (#155). When the inherited TMPDIR is too long for
+    Chromium's socket path, as a run's own temporary folder can be, TMPDIR points to a short folder of the browser's own,
+    removed on the way out as `profile_folder()` removes its folder: a folder that cannot be removed never fails the test."""
+    env = dict(os.environ)
+    if len(env.get("TMPDIR", "")) <= LONGEST_TMPDIR:
+        yield env
+        return
+    folder = tempfile.mkdtemp(prefix="kandu-tmp-", dir="/tmp")
+    env["TMPDIR"] = folder
+    try:
+        yield env
+    finally:
+        _remove(folder)
+
+
+def _remove(folder):
+    """Removes `folder`, trying again for a few seconds while a browser on its way out still writes there; one that
+    cannot be removed even then stays for the system to clean."""
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            shutil.rmtree(folder)
+            break
+        except FileNotFoundError:
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                shutil.rmtree(folder, ignore_errors=True)
+                break
+            time.sleep(0.1)
+
+
+def _browser_using(folder):
+    """Whether a running process has `folder` as its profile, as far as /proc shows; with no /proc, no. Chromium rewrites
+    its command line into one string with the flags joined by spaces, so the flag is looked for anywhere in it."""
+    flag = f"--user-data-dir={folder}".encode()
+    for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if flag in cmdline.read_bytes():
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def answering(*looks):
+    """A `fetch` for run_js that answers each page request in the next of `looks`, and in the last one from then on,
+    and a `location` whose reload says which cookie it went with; both write into `calls`."""
+    return ("const document = {cookie: \"\"}; const calls = []; const answers = " + json.dumps(list(looks)) + ";\n"
+            "const location = {href: \"http://127.0.0.1:8770/work\", reload: () => calls.push(`reload with ${document.cookie}`)};\n"
+            "const fetch = async (url, options) => { calls.push(`fetch ${url} ${options?.cache}`);"
+            " const look = answers.length > 1 ? answers.shift() : answers[0];"
+            " if (look === null) throw new TypeError(\"Failed to fetch\");"
+            " return {text: async () => `<!DOCTYPE html>\\n<html lang=\"en\" data-look=\"${look}\">\\n<head>`}; };\n")
 
 
 class Served(Base):
@@ -176,10 +260,10 @@ class ClassicPageTest(unittest.TestCase):
 
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_choosing_kandu_clean_keeps_the_choice_in_the_browser_and_opens_it(self):
-        done = run_js("const document = {cookie: \"\"}; const calls = []; const location = {reload: () => calls.push(document.cookie)};\n"
-                      + line(self.page, "const LOOK_COOKIE = ") + function(self.page, "chooseLook")
-                      + 'chooseLook("clean"); console.log(JSON.stringify(calls));')
-        self.assertEqual(done, ["kandu-look=clean; path=/; max-age=34560000; samesite=strict"])
+        done = run_js(answering("clean") + line(self.page, "const LOOK_COOKIE = ") + function(self.page, "chooseLook")
+                      + '(async () => { await chooseLook("clean"); console.log(JSON.stringify(calls)); })();')
+        self.assertEqual(done, ["fetch http://127.0.0.1:8770/work no-store",
+                                "reload with kandu-look=clean; path=/; max-age=34560000; samesite=strict"])
 
     def test_its_tabs_are_the_ones_it_had(self):
         tabs = self.page.split('<nav class="tabs" role="tablist">')[1].split("</nav>")[0]
@@ -371,11 +455,28 @@ class LookMenuTest(unittest.TestCase):
         for here, path in self.PAGES.items():
             page = read(path)
             other = "clean" if here == "classic" else "classic"
-            done = run_js("const document = {cookie: \"\"}; const calls = []; const location = {reload: () => calls.push(document.cookie)};\n"
-                          "const $ = id => ({close: () => calls.push(`close ${id}`)});\n"
+            done = run_js(answering(other) + "const $ = id => ({close: () => calls.push(`close ${id}`)});\n"
                           + line(page, "const LOOK_COOKIE = ") + line(page, "const LOOK_HERE = ") + function(page, "chooseLook") + function(page, "pickLook")
-                          + f'pickLook({{dataset: {{chooseLook: "{here}"}}}}); pickLook({{dataset: {{chooseLook: "{other}"}}}}); console.log(JSON.stringify(calls));')
-            self.assertEqual(done, ["close lookmenu", "close lookmenu", f"kandu-look={other}; path=/; max-age=34560000; samesite=strict"], here)
+                          + f'pickLook({{dataset: {{chooseLook: "{here}"}}}}); pickLook({{dataset: {{chooseLook: "{other}"}}}});'
+                          + " setTimeout(() => console.log(JSON.stringify(calls)), 50);")
+            self.assertEqual(done, ["close lookmenu", "close lookmenu", "fetch http://127.0.0.1:8770/work no-store",
+                                    f"reload with kandu-look={other}; path=/; max-age=34560000; samesite=strict"], here)
+
+    @unittest.skipUnless(NODE, "needs node to run the page's script")
+    def test_choosing_a_look_reloads_only_once_the_dashboard_answers_in_it(self):
+        cookie = "kandu-look=clean; path=/; max-age=34560000; samesite=strict"
+        asked = "fetch http://127.0.0.1:8770/work no-store"
+        for here, path in self.PAGES.items():
+            page = read(path)
+            script = line(page, "const LOOK_COOKIE = ") + function(page, "chooseLook")
+            go = '(async () => { await chooseLook("clean"); console.log(JSON.stringify(calls)); })();'
+            # the new cookie has not reached the dashboard for the first two requests
+            self.assertEqual(run_js(answering("classic", "classic", "clean") + script + go),
+                             [asked, asked, asked, f"reload with {cookie}"], here)
+            # a dashboard that never answers in the new look is asked 20 times, then the page reloads anyway
+            self.assertEqual(run_js(answering("classic") + script + go), [asked] * 20 + [f"reload with {cookie}"], here)
+            # a dashboard it cannot reach does not hold the choice back
+            self.assertEqual(run_js(answering(None) + script + go), [asked, f"reload with {cookie}"], here)
 
 
 class DesignTest(unittest.TestCase):
@@ -408,6 +509,87 @@ class DesignTest(unittest.TestCase):
         self.assertIn("Classic, Classic new or Kandu Clean", config)
 
 
+class ProfileFolderTest(unittest.TestCase):
+    """The browser's profile folder (#117): the drivers kill Chromium and exit at once, so it may still write there."""
+    # Stands in for the browser. Its command line is one string, flags joined by spaces, as Chromium rewrites its own.
+    # For half a second it keeps writing into the profile, then goes quiet, then writes once more on its way out, making
+    # the folder again if it is gone, as Chromium does when it is killed.
+    WRITER = ("import pathlib, sys, time\n"
+              "folder = pathlib.Path(sys.argv[1].split('--user-data-dir=')[1].split()[0]) / 'Default'\n"
+              "end, n = time.monotonic() + 0.5, 0\n"
+              "while time.monotonic() < end:\n"
+              "    try:\n"
+              "        folder.mkdir(exist_ok=True)\n"
+              "        (folder / f'f{n}').write_text('x')\n"
+              "        n += 1\n"
+              "    except OSError:\n"
+              "        pass\n"
+              "time.sleep(1)\n"
+              "folder.mkdir(parents=True, exist_ok=True)\n"
+              "(folder / 'last').write_text('x')\n")
+
+    def test_a_browser_still_writing_when_the_test_goes_on_neither_errors_nor_leaves_the_folder(self):
+        with profile_folder() as profile:
+            writer = subprocess.Popen([sys.executable, "-c", self.WRITER, f"--headless --user-data-dir={profile} about:blank"])
+            self.addCleanup(writer.kill)
+            while not (Path(profile) / "Default" / "f100").exists():
+                time.sleep(0.01)
+        writer.wait(timeout=10)
+        self.assertFalse(Path(profile).exists())
+
+
+class LongTmpdirTest(unittest.TestCase):
+    """A run's own temporary folder can have a long path (#155); the browser tests still start Chromium."""
+    def long_folder(self, length=90):
+        base = tempfile.mkdtemp(prefix="kandu-long-")
+        self.addCleanup(shutil.rmtree, base, ignore_errors=True)
+        folder = Path(base) / ("x" * max(1, length - len(base) - 1))
+        folder.mkdir()
+        self.assertGreaterEqual(len(str(folder)), 80)
+        return str(folder)
+
+    @unittest.skipUnless(NODE and browser(), "needs node and a Chromium to open the pages")
+    def test_a_browser_test_passes_when_tmpdir_is_a_folder_with_a_long_path(self):
+        env = dict(os.environ, TMPDIR=self.long_folder())
+        done = subprocess.run([sys.executable, "-m", "unittest", "tests.test_light"], cwd=ROOT, env=env,
+                              capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        self.assertNotIn("skipped", done.stderr)
+
+    def test_the_browser_gets_a_short_folder_of_its_own_and_it_is_gone_afterwards(self):
+        long = self.long_folder()
+        with unittest.mock.patch.dict(os.environ, {"TMPDIR": long}):
+            with browser_env() as env:
+                short = Path(env["TMPDIR"])
+                self.assertNotEqual(str(short), long)
+                self.assertLessEqual(len(str(short)) + len("/com.google.Chrome.XXXXXX/SingletonSocket"), 103)
+                (short / "com.google.Chrome.abc123").mkdir()
+                (short / "com.google.Chrome.abc123" / "SingletonSocket").write_text("x")
+        self.assertFalse(short.exists())
+
+    def test_a_short_tmpdir_or_none_is_kept_as_it_is(self):
+        with unittest.mock.patch.dict(os.environ, {"TMPDIR": "/tmp"}):
+            with browser_env() as env:
+                self.assertEqual(env["TMPDIR"], "/tmp")
+        with unittest.mock.patch.dict(os.environ):
+            os.environ.pop("TMPDIR", None)
+            with browser_env() as env:
+                self.assertNotIn("TMPDIR", env)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root can remove any folder")
+    def test_a_short_folder_that_cannot_be_removed_never_fails_the_test(self):
+        with unittest.mock.patch.dict(os.environ, {"TMPDIR": self.long_folder()}):
+            with browser_env() as env:
+                short = Path(env["TMPDIR"])
+                locked = short / "locked"
+                locked.mkdir()
+                (locked / "file").write_text("x")
+                locked.chmod(0o500)
+                self.addCleanup(shutil.rmtree, short, ignore_errors=True)
+                self.addCleanup(locked.chmod, 0o700)
+        self.assertTrue((locked / "file").exists())
+
+
 @unittest.skipUnless(NODE and browser(), "needs node and a Chromium to open the pages")
 class BrowserTest(Served):
     """Both looks, opened in a real browser: switched from each to the other, in English and Persian, wide and on a phone."""
@@ -415,9 +597,12 @@ class BrowserTest(Served):
              {"lang": "en", "width": 390, "height": 844, "mobile": True}, {"lang": "fa", "width": 390, "height": 844, "mobile": True}]
 
     def test_each_look_switches_to_the_other_and_keeps_the_choice_in_both_languages_wide_and_on_a_phone(self):
-        with tempfile.TemporaryDirectory() as profile:
-            done = subprocess.run([NODE, str(ROOT / "tests" / "drive_looks.js"), browser(), self.base, profile, json.dumps(self.CASES)],
-                                  capture_output=True, text=True, timeout=180)
+        self.check_switches(self.CASES)
+
+    def check_switches(self, cases):
+        with browser_env() as env, profile_folder() as profile:
+            done = subprocess.run([NODE, str(ROOT / "tests" / "drive_looks.js"), browser(), self.base, profile, json.dumps(cases)],
+                                  capture_output=True, text=True, env=env, timeout=180)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
         report = json.loads(done.stdout)
         self.assertEqual(report["errors"], [])
@@ -437,6 +622,41 @@ class BrowserTest(Served):
                 self.assertEqual((seen["lang"], seen["dir"]), (case["lang"], "rtl" if case["lang"] == "fa" else "ltr"), f"{name}, {step}")
                 self.assertEqual(seen["sideways"], [], f"{name}, {step}: these pages scroll sideways")
             self.assertEqual(steps["first"]["pages"], ["work", "meadow", "bazras", "settings", "days", "activity"], name)
+
+
+def cookie_late_once(handler):
+    """`handler` as a browser sees it whose new look cookie reaches the dashboard a moment after the page writes it (#154):
+    the first page request after the cookie names another look still goes with the cookie from before."""
+    lock, last = threading.Lock(), {"look": None, "cookie": None}
+
+    class Late(handler):
+        def do_GET(self):
+            path = urllib.parse.urlparse(self.path).path
+            if path == "/" or dashboard.VIEW.fullmatch(path):
+                cookie = self.headers.get("Cookie")
+                look = (re.search(r"kandu-look=([\w-]+)", cookie or "") or [None, None])[1]
+                with lock:
+                    before = dict(last)
+                    last.update(look=look, cookie=cookie)
+                if look and look != before["look"]:
+                    del self.headers["Cookie"]
+                    if before["cookie"]:
+                        self.headers["Cookie"] = before["cookie"]
+            super().do_GET()
+    return Late
+
+
+class LateCookieBrowserTest(Served):
+    """A chosen look whose cookie reaches the dashboard late: under load, Chromium sent the reload before it had stored
+    the cookie the page had just written, so the page came back in the old look (#154)."""
+    check_switches = BrowserTest.check_switches
+
+    def setUp(self):
+        super().setUp()
+        self.server.RequestHandlerClass = cookie_late_once(self.server.RequestHandlerClass)
+
+    def test_a_chosen_look_comes_back_in_that_look_when_its_cookie_reaches_the_dashboard_late(self):
+        self.check_switches(BrowserTest.CASES[:1])
 
 
 if __name__ == "__main__":
