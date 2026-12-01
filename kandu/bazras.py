@@ -118,7 +118,8 @@ def commit_findings(commits, now, ignore=(), is_kandu=lambda sha: False):
     """Returns (findings, Kandu's commits of the last day) from the commits of the last week.
 
     A revert of a Kandu commit is a finding, and so is a commit not from Kandu that changes again a
-    file a Kandu commit changed before it this week: work done twice. `is_kandu` answers for a commit
+    file a Kandu commit changed before it this week: work done twice, one finding per such commit
+    naming the Kandu commits it overlaps (a few, then \"and N more\"). `is_kandu` answers for a commit
     older than the week.
     """
     kandu = [c for c in commits if c.kandu_run]
@@ -133,14 +134,18 @@ def commit_findings(commits, now, ignore=(), is_kandu=lambda sha: False):
     for commit in today:
         if commit.kandu_run or commit.parents > 1 or REVERTS.search(commit.body):
             continue
+        overlaps = []
         for earlier in kandu:
             if earlier.when >= commit.when:
                 continue
             again = sorted(f for f in set(commit.files) & set(earlier.files) if not _ignored(f, ignore))
             if again:
                 shown = ", ".join(again[:5]) + (f" and {len(again) - 5} more" if len(again) > 5 else "")
-                findings.append(Finding("commits", f"{commit.sha[:9]}, not from Kandu, changed again what Kandu's "
-                                                   f"{earlier.sha[:9]} changed: {shown}."))
+                overlaps.append(f"{earlier.sha[:9]} ({shown})")
+        if overlaps:
+            names = "; ".join(overlaps[:3]) + (f"; and {len(overlaps) - 3} more" if len(overlaps) > 3 else "")
+            findings.append(Finding("commits", f"{commit.sha[:9]}, not from Kandu, changed again what Kandu's "
+                                               f"commits changed: {names}."))
     mine = [f"{c.sha[:9]} {c.subject} (Kandu-Run {c.kandu_run})" for c in today if c.kandu_run]
     return findings, mine
 

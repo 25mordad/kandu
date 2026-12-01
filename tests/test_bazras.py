@@ -84,6 +84,34 @@ class CommitTest(unittest.TestCase):
         self.assertIn("app.py", findings[0].summary)
         self.assertNotIn("CHANGELOG", findings[0].summary)
 
+    def test_one_commit_overlapping_three_kandu_commits_is_one_finding_naming_each(self):
+        commits = self.commits(
+            log_entry("c" * 40, NOW - timedelta(hours=1), "Hand fix", files=["a.py", "b.py"]),
+            log_entry("1" * 40, NOW - timedelta(days=3), "One", "Kandu-Run: run-1", ["a.py"]),
+            log_entry("2" * 40, NOW - timedelta(days=2), "Two", "Kandu-Run: run-2", ["b.py"]),
+            log_entry("3" * 40, NOW - timedelta(days=1, hours=2), "Three", "Kandu-Run: run-3", ["a.py", "b.py"]),
+        )
+        findings, _ = bazras.commit_findings(commits, NOW)
+        self.assertEqual(len(findings), 1)
+        for text in ("1" * 9, "2" * 9, "3" * 9, "a.py", "b.py"):
+            self.assertIn(text, findings[0].summary)
+
+    def test_a_long_list_of_overlapped_kandu_commits_is_cut_with_and_more(self):
+        entries = [log_entry("c" * 40, NOW - timedelta(hours=1), "Hand fix", files=["a.py"])]
+        entries += [log_entry(str(i) * 40, NOW - timedelta(days=2, hours=i), "K", f"Kandu-Run: r{i}", ["a.py"])
+                    for i in range(1, 6)]
+        findings, _ = bazras.commit_findings(self.commits(*entries), NOW)
+        self.assertEqual(len(findings), 1)
+        self.assertIn("and 2 more", findings[0].summary)
+
+    def test_two_commits_overlapping_one_kandu_commit_are_two_findings(self):
+        commits = self.commits(
+            log_entry("c" * 40, NOW - timedelta(hours=1), "Fix one", files=["a.py"]),
+            log_entry("d" * 40, NOW - timedelta(hours=2), "Fix two", files=["a.py"]),
+            log_entry("1" * 40, NOW - timedelta(days=3), "One", "Kandu-Run: run-1", ["a.py"]),
+        )
+        self.assertEqual(len(bazras.commit_findings(commits, NOW)[0]), 2)
+
     def test_old_rework_and_kandus_own_commits_are_no_finding_and_todays_kandu_commits_are_listed(self):
         commits = self.commits(
             log_entry("e" * 40, NOW - timedelta(hours=2), "Next", "Kandu-Run: run-2", ["app.py"]),
