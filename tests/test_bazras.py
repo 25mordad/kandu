@@ -110,6 +110,32 @@ class UnitTest(unittest.TestCase):
         self.assertNotIn("hunter2", findings[1].summary)
         self.assertIn("hunter2", findings[1].detail)
 
+    def test_a_failed_units_last_run_goes_to_the_judge_at_every_priority_and_not_to_the_report(self):
+        class Journal(FakeHost):
+            def run(self, command, cwd=None):
+                self.commands.append(command)
+                if command[0] == "journalctl" and "-p" not in command:
+                    return done("".join(f"info line {i}\n" for i in range(30)) + "export failed: disk is full\n")
+                return super().run(command, cwd)
+        host = Journal({"site.service": "LoadState=loaded\nActiveState=failed\nResult=exit-code\nInvocationID=abc123\n"})
+        findings = bazras.unit_findings(host, "site.service")
+        lines = findings[0].detail.splitlines()
+        self.assertEqual(len(lines), bazras.DETAIL_LINES)
+        self.assertEqual(lines[-1], "export failed: disk is full")
+        self.assertTrue(any("_SYSTEMD_INVOCATION_ID=abc123" in c for c in host.commands))
+        prompt = bazras.judge_prompt(SimpleNamespace(name="p", repos=["o/r"]), bazras.Look("p", findings=findings), [], "/nonexistent", "2026-01-02")
+        self.assertIn("disk is full", prompt)
+        self.assertNotIn("disk is full", bazras.render(bazras.Look("p", findings=findings), "2026-01-02"))
+
+    def test_a_unit_that_did_not_fail_gets_no_last_run_lines(self):
+        host = FakeHost({"site.service": "LoadState=loaded\nActiveState=active\nResult=success\n"}, journal="x\n")
+        findings = bazras.unit_findings(host, "site.service")
+        self.assertEqual([f.detail for f in findings], ["x"])  # only the error lines
+        self.assertTrue(all("-p" in c for c in host.commands if c[0] == "journalctl"))
+
+    def test_the_judge_is_told_to_run_one_command_per_call(self):
+        self.assertIn("one command per call", (bazras.agents.PROMPTS_DIR / "bazras.md").read_text())
+
     def test_a_user_timer_checks_itself_and_the_service_it_starts(self):
         host = FakeHost({"backup.timer": "LoadState=loaded\nActiveState=inactive\nResult=success\nTriggers=backup.service\n",
                          "backup.service": "Result=exit-code\n"})
