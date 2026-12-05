@@ -509,6 +509,7 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
 .tg-note { font-size:12px; }
 .tg-head { padding-top:12px; }
 .tg-head b { font-size:14px; }
+.archived { padding:10px 14px; } .archived summary { cursor:pointer; font-weight:600; } .archived-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 0; } .archived-row .btn { margin-inline-start:auto; }
 </style>
 </head>
 <body>
@@ -1146,6 +1147,16 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
   "remove_without_pr": "Remove without the memory PR",
   "removing": "Removing…",
   "removed_msg": "{name} was taken out of Kandu.",
+  "archive_project": "Archive",
+  "archive_project_hint": "A soft delete: its entry, memory, brief, board and issues stay, but no agent, sync or view reaches it until you bring it back from the Archived list here. Refused while work runs on it.",
+  "archive_sure": "Sure? Click again",
+  "archiving": "Archiving…",
+  "archived_msg": "{name} was archived.",
+  "archived_section": "Archived ({n})",
+  "archived_hint": "Kept, out of every run and view. A project comes back paused.",
+  "restore_project": "Bring back",
+  "restoring": "Bringing back…",
+  "restored_msg": "{name} is back, paused.",
   "memory_offered": "Its memory is offered to its repo as a PR, for you to merge: {pr}",
   "memory_public": "Its repo is public, so its memory was not offered there; it is archived here.",
   "memory_declined": "No PR with its memory, as you chose; it is archived here.",
@@ -1718,6 +1729,16 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
   "remove_without_pr": "حذف بدون PR حافظه",
   "removing": "در حال حذف…",
   "removed_msg": "{name} از کندو حذف شد.",
+  "archive_project": "آرشیو",
+  "archive_project_hint": "حذف نرم: ورودی، حافظه، brief، برد و issueهایش می‌مانند، ولی هیچ عامل، همگام‌سازی یا نمایی به آن نمی‌رسد تا از فهرست آرشیو همین‌جا برش گردانی. وقتی کاری رویش در جریان است انجام نمی‌شود.",
+  "archive_sure": "مطمئنی؟ دوباره بزن",
+  "archiving": "در حال آرشیو…",
+  "archived_msg": "{name} آرشیو شد.",
+  "archived_section": "آرشیو ({n})",
+  "archived_hint": "نگه داشته شده، بیرون از هر اجرا و نما. پروژه در حالت توقف برمی‌گردد.",
+  "restore_project": "برگرداندن",
+  "restoring": "در حال برگرداندن…",
+  "restored_msg": "{name} برگشت، در حالت توقف.",
   "memory_offered": "حافظه‌اش به‌صورت PR به مخزنش پیشنهاد شد تا تو ادغامش کنی: {pr}",
   "memory_public": "مخزنش عمومی است، پس حافظه‌اش آن‌جا پیشنهاد نشد؛ این‌جا بایگانی شد.",
   "memory_declined": "به انتخاب تو، PR حافظه ساخته نشد؛ حافظه‌اش این‌جا بایگانی شد.",
@@ -2060,6 +2081,8 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
   "its PR was merged and nothing was written in the session for 120 minutes": "PR آن ادغام شد و ۱۲۰ دقیقه چیزی در جلسه نوشته نشد",
   "project_added": "پروژه اضافه شد",
   "project_removed": "پروژه از کندو حذف شد",
+  "project_archived": "پروژه آرشیو شد",
+  "project_restored": "پروژه از آرشیو برگشت",
   "project_renamed": "نام پروژه عوض شد",
   "give the project a name": "برای پروژه نامی بنویس",
   "a project's name uses only lowercase letters, digits and dashes, and does not start with a dash": "نام پروژه فقط حروف کوچک انگلیسی، رقم و خط تیره دارد و با خط تیره شروع نمی‌شود",
@@ -3502,11 +3525,12 @@ async function changeStep(button) {
 function renderSettings(s) {
   if (tab !== "settings") return;
   const projects = settingsProjects(s, lastQueue);
-  const key = JSON.stringify([lang, projects, s.project_settings, s.limits, s.machines, s.clean_merged, s.drop_blockers, s.reference_copy,
+  const key = JSON.stringify([lang, s.archived_projects, projects, s.project_settings, s.limits, s.machines, s.clean_merged, s.drop_blockers, s.reference_copy,
                               s.show_requests, s.default_look, s.backup, s.pace, s.parallel?.total, s.notify]);
   if (key === renderSettings.key) return;
   renderSettings.key = key;
   $("projectsettings").innerHTML = settingsProjectsHtml(projects);
+  $("projectsettings").insertAdjacentHTML("beforeend", archivedHtml(s));
   $("limitsettings").innerHTML = limitsHtml(s);
   $("machinesettings").innerHTML = machinesHtml(s);
   $("kandusettings").innerHTML = kanduHtml(s);
@@ -3616,7 +3640,7 @@ function settingsBody(row, edit) {
   return `<div class="sheet-grip"></div><div class="sheet-head"><div class="sheet-who"><div class="muted">${t("tab_settings")}</div><h2>${bdi(row.name)}</h2></div>
     <button type="button" class="sheet-close" data-set-cancel aria-label="${esc(t("close"))}">✕</button></div>${refused}<section class="set-group">${settingControl("name", row, edit.now)}</section>${groups}
     <section class="set-group"><h3>${t("kanduban")}</h3><p class="muted">${t("kanduban_hint")}</p><div class="actions" id="setkanduban">${kandubanControls(row.name)}</div></section>
-    <section class="set-danger"><h3>${t("set_danger")}</h3><p class="muted">${t("remove_project_hint")}</p><div class="actions"><button type="button" class="btn danger" data-remove="${esc(row.name)}">${t("remove_project")}</button></div></section>`;
+    <section class="set-danger"><h3>${t("set_danger")}</h3><p class="muted">${t("remove_project_hint")}</p><div class="actions"><button type="button" class="btn" data-archive="${esc(row.name)}" title="${esc(t("archive_project_hint"))}">${t("archive_project")}</button><button type="button" class="btn danger" data-remove="${esc(row.name)}">${t("remove_project")}</button></div></section>`;
 }
 
 function settingsFoot(edit) {
@@ -3676,6 +3700,39 @@ async function saveSettings(button) {
 // Taking a project out of Kandu: the first click asks on the button itself, the second acts. Nothing is typed.
 // When the PR with its memory cannot be made, nothing is removed and the button becomes the choice to go on
 // without that PR, asked the same way.
+// Archiving a project, a soft delete: the first click asks on the button itself, the second acts. An archived
+// project shows only in the Archived list under the projects, where it can be brought back, paused.
+async function archiveProject(button) {
+  if (button.dataset.sure !== "true") {
+    button.dataset.sure = "true";
+    button.textContent = t("archive_sure");
+    return;
+  }
+  button.dataset.sure = "false";
+  const name = button.dataset.archive;
+  const done = await act(button, `/projects/${encodeURIComponent(name)}/archive`, t("archiving"));
+  if (!done) { button.textContent = t("archive_project"); return; }
+  toast(fillIn("archived_msg", {name}));
+  closeSettings(name);
+  renderSettings.key = null;
+  refreshState().catch(() => {});
+}
+
+async function restoreProject(button) {
+  const name = button.dataset.restore;
+  if (!await act(button, `/projects/${encodeURIComponent(name)}/restore`, t("restoring"))) return;
+  toast(fillIn("restored_msg", {name}));
+  renderSettings.key = null;
+  refreshState().catch(() => {});
+}
+
+function archivedHtml(s) {
+  const rows = s.archived_projects || [];
+  if (!rows.length) return "";
+  return `<details class="archived"><summary>${fillIn("archived_section", {n: num(rows.length)})}</summary><p class="muted">${t("archived_hint")}</p>
+    ${rows.map(p => `<div class="archived-row"><b>${bdi(p.name)}</b>${p.description ? ` <span class="muted">${esc(p.description)}</span>` : ""} <button type="button" class="btn small" data-restore="${esc(p.name)}">${t("restore_project")}</button></div>`).join("")}</details>`;
+}
+
 async function removeProject(button) {
   if (button.dataset.sure !== "true") {
     button.dataset.sure = "true";
@@ -4273,6 +4330,8 @@ document.addEventListener("click", e => {
   if (hit("fly")) { openFlight(hit("fly")); return; }
   if (hit("inspect")) { saveInspect(hit("inspect")); return; }
   if (hit("remove")) { removeProject(hit("remove")); return; }
+  if (hit("archive")) { archiveProject(hit("archive")); return; }
+  if (hit("restore")) { restoreProject(hit("restore")); return; }
   if (hit("settings-open")) { openSettings(hit("settings-open").dataset.settingsOpen); return; }
   if (hit("draft") && hit("draft").tagName === "BUTTON") { changeDraft(hit("draft")); return; }
   if (hit("set-save") || hit("set-yes")) { saveSettings(hit("set-save") || hit("set-yes")); return; }

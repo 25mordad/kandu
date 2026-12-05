@@ -101,6 +101,8 @@ def check_not_large(size):
 def find_project(config, project_name, repo):
     """Returns the project and the repo a new task goes in."""
     project = next((p for p in config.projects if p.name == project_name), None)
+    if project is None and any(p.name == project_name for p in config.archived):
+        raise TaskError(f"{project_name} is archived, so Kandu does no work on it: bring it back with `python -m kandu.archive {project_name} --restore` on the user's yes")
     if project is None:
         raise TaskError(f"unknown project: {project_name}")
     repo = repo or (project.repos[0] if len(project.repos) == 1 else None)

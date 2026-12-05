@@ -360,6 +360,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
 .tg-line input { flex:1 1 12em; min-width:0; }
 .tg-chats { display:flex; flex-wrap:wrap; gap:6px; }
 .tg-note { font-size:12px; }
+.archived { padding:10px 14px; } .archived summary { cursor:pointer; font-weight:600; } .archived-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 0; } .archived-row .btn { margin-inline-start:auto; }
 </style>
 </head>
 <body>
@@ -919,6 +920,16 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "remove_without_pr": "Remove without the memory PR",
   "removing": "Removing…",
   "removed_msg": "{name} was taken out of Kandu.",
+  "archive_project": "Archive",
+  "archive_project_hint": "A soft delete: its entry, memory, brief, board and issues stay, but no agent, sync or view reaches it until you bring it back from the Archived list here. Refused while work runs on it.",
+  "archive_sure": "Sure? Click again",
+  "archiving": "Archiving…",
+  "archived_msg": "{name} was archived.",
+  "archived_section": "Archived ({n})",
+  "archived_hint": "Kept, out of every run and view. A project comes back paused.",
+  "restore_project": "Bring back",
+  "restoring": "Bringing back…",
+  "restored_msg": "{name} is back, paused.",
   "memory_offered": "Its memory is offered to its repo as a PR, for you to merge: {pr}",
   "memory_public": "Its repo is public, so its memory was not offered there; it is archived here.",
   "memory_declined": "No PR with its memory, as you chose; it is archived here.",
@@ -1427,6 +1438,16 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "remove_without_pr": "حذف بدون PR حافظه",
   "removing": "در حال حذف…",
   "removed_msg": "{name} از کندو حذف شد.",
+  "archive_project": "آرشیو",
+  "archive_project_hint": "حذف نرم: ورودی، حافظه، brief، برد و issueهایش می‌مانند، ولی هیچ عامل، همگام‌سازی یا نمایی به آن نمی‌رسد تا از فهرست آرشیو همین‌جا برش گردانی. وقتی کاری رویش در جریان است انجام نمی‌شود.",
+  "archive_sure": "مطمئنی؟ دوباره بزن",
+  "archiving": "در حال آرشیو…",
+  "archived_msg": "{name} آرشیو شد.",
+  "archived_section": "آرشیو ({n})",
+  "archived_hint": "نگه داشته شده، بیرون از هر اجرا و نما. پروژه در حالت توقف برمی‌گردد.",
+  "restore_project": "برگرداندن",
+  "restoring": "در حال برگرداندن…",
+  "restored_msg": "{name} برگشت، در حالت توقف.",
   "memory_offered": "حافظه‌اش به‌صورت PR به مخزنش پیشنهاد شد تا تو ادغامش کنی: {pr}",
   "memory_public": "مخزنش عمومی است، پس حافظه‌اش آن‌جا پیشنهاد نشد؛ این‌جا بایگانی شد.",
   "memory_declined": "به انتخاب تو، PR حافظه ساخته نشد؛ حافظه‌اش این‌جا بایگانی شد.",
@@ -1762,6 +1783,8 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "its PR was merged and nothing was written in the session for 120 minutes": "PR آن ادغام شد و ۱۲۰ دقیقه چیزی در جلسه نوشته نشد",
   "project_added": "پروژه اضافه شد",
   "project_removed": "پروژه از کندو حذف شد",
+  "project_archived": "پروژه آرشیو شد",
+  "project_restored": "پروژه از آرشیو برگشت",
   "machine_added": "ماشین اضافه شد",
   "machine_down": "ماشین جواب نداد",
   "machine_unreachable": "ماشین ساعت‌ها جواب نداده و تسک‌ها منتظرند",
@@ -2861,7 +2884,7 @@ async function changeNotify(box) {
 function renderSettings(s) {
   if (tab !== "settings") return;
   const rows = s.project_settings || [];
-  const key = JSON.stringify([lang, rows, s.clean_merged, s.reference_copy, s.default_look, s.pace, s.parallel?.total, s.notify, s.machines]);
+  const key = JSON.stringify([lang, s.archived_projects, rows, s.clean_merged, s.reference_copy, s.default_look, s.pace, s.parallel?.total, s.notify, s.machines]);
   if (key === renderSettings.key) return;
   renderSettings.key = key;
   const name = p => encodeURIComponent(p.name);
@@ -2890,6 +2913,7 @@ function renderSettings(s) {
   $("notifysettings").hidden = !s.notify;
   const heads = ["setting_pause", "setting_workers", "setting_priority", "setting_tokens", "setting_auto_merge", "setting_frozen", "set_multi_user", "queen_accepts_splits", "queen_answers_one_way", "set_watch_main"];
   $("projectsettings").innerHTML = `<table class="rows"><thead><tr><th>${t("project")}</th>${heads.map(h => `<th class="fit">${t(h)}</th>`).join("")}<th class="fit"></th></tr></thead><tbody>${body}</tbody></table>`;
+  $("projectsettings").insertAdjacentHTML("beforeend", archivedHtml(s));
 }
 
 // A project's pop-up shows every setting it has, in its groups. Nothing changes until Save, and then each change
@@ -2977,7 +3001,7 @@ function settingsBody(row, edit) {
   return `<div class="sheet-grip"></div><div class="sheet-head"><div class="sheet-who"><div class="muted">${t("tab_settings")}</div><h2>${bdi(row.name)}</h2></div>
     <button type="button" class="sheet-close" data-set-cancel aria-label="${esc(t("close"))}">✕</button></div>${refused}<section class="set-group">${settingControl("name", row, edit.now)}</section>${groups}
     <section class="set-group"><h3>${t("kanduban")}</h3><p class="muted">${t("kanduban_hint")}</p><div class="actions" id="setkanduban">${kandubanControls(row.name)}</div></section>
-    <section class="set-danger"><h3>${t("set_danger")}</h3><p class="muted">${t("remove_project_hint")}</p><div class="actions"><button type="button" class="btn danger" data-remove="${esc(row.name)}">${t("remove_project")}</button></div></section>`;
+    <section class="set-danger"><h3>${t("set_danger")}</h3><p class="muted">${t("remove_project_hint")}</p><div class="actions"><button type="button" class="btn" data-archive="${esc(row.name)}" title="${esc(t("archive_project_hint"))}">${t("archive_project")}</button><button type="button" class="btn danger" data-remove="${esc(row.name)}">${t("remove_project")}</button></div></section>`;
 }
 
 function settingsFoot(edit) {
@@ -3042,6 +3066,39 @@ function closeSettings(name) {
 // Taking a project out of Kandu: the first click asks on the button itself, the second acts. Nothing is typed.
 // When the PR with its memory cannot be made, nothing is removed and the button becomes the choice to go on
 // without that PR, asked the same way.
+// Archiving a project, a soft delete: the first click asks on the button itself, the second acts. An archived
+// project shows only in the Archived list under the projects, where it can be brought back, paused.
+async function archiveProject(button) {
+  if (button.dataset.sure !== "true") {
+    button.dataset.sure = "true";
+    button.textContent = t("archive_sure");
+    return;
+  }
+  button.dataset.sure = "false";
+  const name = button.dataset.archive;
+  const done = await act(button, `/projects/${encodeURIComponent(name)}/archive`, t("archiving"));
+  if (!done) { button.textContent = t("archive_project"); return; }
+  toast(fillIn("archived_msg", {name}));
+  closeSettings(name);
+  renderSettings.key = null;
+  refreshState().catch(() => {});
+}
+
+async function restoreProject(button) {
+  const name = button.dataset.restore;
+  if (!await act(button, `/projects/${encodeURIComponent(name)}/restore`, t("restoring"))) return;
+  toast(fillIn("restored_msg", {name}));
+  renderSettings.key = null;
+  refreshState().catch(() => {});
+}
+
+function archivedHtml(s) {
+  const rows = s.archived_projects || [];
+  if (!rows.length) return "";
+  return `<details class="archived"><summary>${fillIn("archived_section", {n: num(rows.length)})}</summary><p class="muted">${t("archived_hint")}</p>
+    ${rows.map(p => `<div class="archived-row"><b>${bdi(p.name)}</b>${p.description ? ` <span class="muted">${esc(p.description)}</span>` : ""} <button type="button" class="btn small" data-restore="${esc(p.name)}">${t("restore_project")}</button></div>`).join("")}</details>`;
+}
+
 async function removeProject(button) {
   if (button.dataset.sure !== "true") {
     button.dataset.sure = "true";
@@ -3634,6 +3691,8 @@ document.addEventListener("click", e => {
   if (hit("fly")) { openFlight(hit("fly")); return; }
   if (hit("inspect")) { saveInspect(hit("inspect")); return; }
   if (hit("remove")) { removeProject(hit("remove")); return; }
+  if (hit("archive")) { archiveProject(hit("archive")); return; }
+  if (hit("restore")) { restoreProject(hit("restore")); return; }
   if (hit("step")) { changeStep(hit("step")); return; }
   if (hit("land")) { act(hit("land"), `/flights/${encodeURIComponent(hit("land").dataset.land)}/close`).then(() => refreshFlights()).catch(() => {}); return; }
   if (hit("limits")) { changeLimits(hit("limits")); return; }

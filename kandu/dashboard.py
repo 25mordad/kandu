@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (add, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
+from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
@@ -364,6 +364,7 @@ class Api:
             "paused_in_config": sorted(p.name for p in self.config.projects if p.paused),
             "project_order": [p.name for p in sorted(self.config.projects, key=lambda p: p.priority)],
             "project_settings": self._project_settings(),
+            "archived_projects": [{"name": p.name, "description": p.description} for p in self.config.archived],
             "language": self.config.settings.language,
             "machines": self._machines(),
             "limits": {"session": limits.session_5h_percent, "week": limits.weekly_percent},
@@ -601,7 +602,8 @@ class Api:
         return {"enabled": project.inspect.enabled, "at": project.inspect.at or self.config.settings.bazras.at}
 
     def _paused(self):
-        return self.store.paused_projects() | {p.name for p in self.config.projects if p.paused}
+        active = {p.name for p in self.config.projects}  # an archived project stays paused in the state, unseen
+        return (self.store.paused_projects() & active) | {p.name for p in self.config.projects if p.paused}
 
     def _queen_report(self):
         report = queen.last_report(self.store)
@@ -1308,6 +1310,30 @@ class Api:
             self.refresh_config()
         return result
 
+    def archive_project(self, query, name):
+        """Archives the project, a soft delete: its entry, memory, board and issues stay, and no agent, sync or view
+        reaches it until it is restored. Refused while anything runs for it."""
+        project = self._project(name)
+        try:
+            with self._add_lock:
+                result = archive.archive_project(project.name, self.store, self.local_dir)
+        except (archive.ArchiveError, ConfigError) as e:
+            raise ApiError(409, e.problems[0] if isinstance(e, ConfigError) else str(e)) from None
+        finally:
+            self.refresh_config()
+        return result
+
+    def restore_project(self, query, name):
+        """Brings an archived project back, paused."""
+        try:
+            with self._add_lock:
+                result = archive.restore_project(name, self.store, self.local_dir)
+        except (archive.ArchiveError, ConfigError) as e:
+            raise ApiError(409, e.problems[0] if isinstance(e, ConfigError) else str(e)) from None
+        finally:
+            self.refresh_config()
+        return result
+
     def restart(self, query):
         """Takes the config again, re-arms the timer and restarts the dashboard. A running cycle finishes."""
         try:
@@ -1609,6 +1635,8 @@ ROUTES = [
     ("POST", "/projects/{name}/inspect", Api.change_inspect),
     ("POST", "/projects/{name}/settings", Api.change_project_settings),
     ("POST", "/projects/{name}/remove", Api.remove_project),
+    ("POST", "/projects/{name}/archive", Api.archive_project),
+    ("POST", "/projects/{name}/restore", Api.restore_project),
     ("POST", "/backup", Api.change_backup),
     ("POST", "/upstream/check", Api.check_upstream),
     ("POST", "/upstream/bring-in", Api.bring_in_updates),

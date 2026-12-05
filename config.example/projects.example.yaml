@@ -63,6 +63,7 @@ projects:
         - make check-links
       ignore: [CHANGELOG.md, "docs/*"] # files whose change after a Kandu commit is not rework
     paused: false
+    # archived: true                 # set by `python -m kandu.archive NAME`: kept here, out of every run and view
 
   # A project that must run on a specific machine (in a separate git worktree there).
   - name: internal-tool

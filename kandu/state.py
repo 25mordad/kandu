@@ -106,6 +106,8 @@ EVENT_FIELDS = {
     "run_tmp_changed": ("machine", "enabled", "folder"),
     "project_added": ("project",),
     "project_removed": ("project",),
+    "project_archived": ("project",),
+    "project_restored": ("project",),
     "project_renamed": ("old", "new"),
     "pace_changed": ("old", "new"),
     "machine_down": ("machine", "since"),                   # it stopped answering: an outage starts

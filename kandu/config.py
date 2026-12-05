@@ -260,6 +260,7 @@ class Project:
     reports: list[str] = field(default_factory=list)   # files on its machine that `kandu.brief show` reads, read-only
     models: dict[str, str] = field(default_factory=dict)   # role -> model for this project; a role not named here
                                                            # runs on `claude.models`, and without it on Claude's default
+    archived: bool = False           # kept in the registry, out of every run, sync and look; `kandu.archive` sets it
 
 
 @dataclass
@@ -298,7 +299,8 @@ class DidbanConfig:
 @dataclass
 class Config:
     settings: Settings
-    projects: list[Project]
+    projects: list[Project]          # every project that is not archived: the only ones any agent, sync or look sees
+    archived: list[Project] = field(default_factory=list)
 
     def machine(self, name):
         return next(m for m in self.settings.machines if m.name == name)
@@ -1068,7 +1070,8 @@ def load_config(local_dir=DEFAULT_LOCAL_DIR):
     for project in registry.projects:
         if project.multi_user:
             project.board = replace(project.board, assignee=settings.github.account)
-    return Config(settings=settings, projects=registry.projects)
+    return Config(settings=settings, projects=[p for p in registry.projects if not p.archived],
+                  archived=[p for p in registry.projects if p.archived])
 
 
 def load_didban(local_dir=DEFAULT_LOCAL_DIR):

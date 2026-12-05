@@ -34,7 +34,7 @@ class TaskTest(unittest.TestCase):
         self.github = mock.Mock()
         self.github.repo_is_public.return_value = False
         self.github.create_issue.return_value = "https://x/1"
-        self.config = mock.Mock(projects=[project()])
+        self.config = mock.Mock(projects=[project()], archived=[])
         self.config.projects[0].name = "site"
 
     def create(self, name="site", repo=None, title="T", body=BODY, priority="High", kind="Bug", size="Small", deadline=None):
@@ -382,7 +382,7 @@ class SpecTest(unittest.TestCase):
             f"https://github.com/{repo}/issues/{10 + self.github.create_issue.call_count}"
         self.github.issue_text.return_value = {"title": "Spec", "body": SPEC, "url": "u"}
         self.github.issue_is_open.return_value = True
-        self.config = mock.Mock(projects=[project()])
+        self.config = mock.Mock(projects=[project()], archived=[])
         self.config.projects[0].name = "site"
 
     def spec(self, body=SPEC):
