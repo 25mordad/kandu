@@ -103,7 +103,7 @@ const tr = v => v;
 """
 
     def setUp(self):
-        self.page = (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
+        self.page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
 
     def words(self):
         start = self.page.index('  "wait_on": ')

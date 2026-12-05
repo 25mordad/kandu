@@ -145,7 +145,7 @@ class ToQueenTest(unittest.TestCase):
 
 class PageTest(unittest.TestCase):
     def setUp(self):
-        self.page = (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
+        self.page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
 
     def test_every_reason_has_a_sentence_in_both_languages(self):
         whys = ["fine", "problem", "error", "stuck", "review_passed", "review_blockers", "waits_for_you", "approved",

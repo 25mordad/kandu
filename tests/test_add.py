@@ -291,7 +291,7 @@ class ApiTest(Base):
 
 class PageTest(unittest.TestCase):
     def test_the_form_asks_where_kandu_works_with_no_choice_made(self):
-        page = (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
+        page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
         select = page.split('<select data-f="run">', 1)[1].split("</select>", 1)[0]
         self.assertTrue(select.startswith('<option value="" data-t="run_choose">'))
         self.assertIn('id="addopen"', page.split('data-panel="settings"', 1)[1].split("</section>", 1)[0])

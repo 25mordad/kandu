@@ -245,7 +245,7 @@ class DefaultLookTest(Base):
 
 class PageTest(unittest.TestCase):
     def setUp(self):
-        self.page = (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
+        self.page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
 
     def function(self, name):
         begin = self.page.index(f"function {name}(")
@@ -269,7 +269,7 @@ console.log(JSON.stringify([stepper(1, "/parallel?total={n}", "all"), stepper(60
         for setting in ("paused", "max_parallel_workers", "priority", "daily_token_limit", "auto_merge", "frozen",
                         "split_approval", "queen_answers_one_way"):
             self.assertIn(f'"{setting}"', groups)
-        pace = self.function("kanduHtml")
+        pace = self.function("renderSettings")
         for path in ("/parallel?total={n}", "/pace?wake_every_minutes={n}", "/pace?max_cycle_minutes={n}"):
             self.assertIn(path, pace)
         self.assertIn('if (hit("step")) { changeStep(hit("step")); return; }', self.page)
@@ -277,7 +277,7 @@ console.log(JSON.stringify([stepper(1, "/parallel?total={n}", "all"), stepper(60
     def test_the_meadow_shows_the_merge_mode_and_frozen_wins(self):
         mode = self.function("mergeMode")
         self.assertIn('row.frozen ? "frozen" : row.auto_merge ? "auto" : "waits"', mode)
-        self.assertIn('data-tab="settings"', self.function("mergeMark"))
+        self.assertIn('data-settings-open="${esc(patch.name)}"', self.function("mergeMark"))
 
     def test_the_words_are_there_in_both_languages(self):
         for key in ("pace_title", "pace_workers", "pace_wake", "pace_cycle", "pace_hint", "setting_workers",

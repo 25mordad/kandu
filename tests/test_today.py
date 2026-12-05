@@ -214,46 +214,6 @@ class TodayTest(unittest.TestCase, Page):
 
     # Waits for you.
 
-    def test_waits_for_you_lists_what_waits_needs_first_with_kind_place_title_why_and_actions(self):
-        items = self.run_js(self.given() + "return items;")
-        self.assertEqual([(i["task"], i["kind"]) for i in items], [
-            (f"{REPO}#8", "Your approval"), (f"{REPO}#1", "The queen asks"), (f"{REPO}#10", "Needs split"),
-            (f"{SHOP}#3", "By hand, waits for you"), (f"{REPO}#9", "Stuck"), (f"{REPO}#14", "Stuck")])
-        first = items[0]
-        self.assertEqual((first["project"], first["title"], first["tone"]), ("website", "Store the delivery window", "amber"))
-        self.assertEqual(first["line"], "The review passed; the merge waits for your approval.")
-        self.assertEqual([(a["label"], a["attrs"]) for a in first["actions"]],
-                         [("Approve and merge", f'data-approve-open="{REPO}#8"'), ("Open", f'data-review="{REPO}#8"')])
-        asks = items[1]
-        self.assertEqual(asks["line"], "Should gift cards expire?")
-        self.assertEqual(asks["actions"][0]["attrs"], 'data-fly="didban" data-focus="website"')
-        split = items[2]
-        self.assertEqual(split["actions"][0], {"label": "Accept this split", "attrs": f'data-approve-open="{REPO}#10"', "primary": True})
-        by_hand = items[3]
-        self.assertEqual(by_hand["actions"][0]["attrs"], f'data-fly="{SHOP}#3"')
-        stuck = items[4]
-        self.assertEqual((stuck["tone"], stuck["stuck"]), ("red", True))
-        self.assertEqual(stuck["line"], "It failed and stopped: the tests time out. Read its log, then send it back.")
-        self.assertEqual(stuck["actions"][0]["attrs"], f'data-back-open="{REPO}#9"')  # Blocked: it can go back to work
-        self.assertEqual([a["attrs"] for a in items[5]["actions"]], [f'data-review="{REPO}#14"'])  # In review: only open
-
-    def test_the_queen_asking_to_drop_a_blocker_offers_her_yes(self):
-        s = state()
-        s["queen"]["drops"] = [{"task": f"{SHOP}#2", "blocker": f"{SHOP}#1", "reason": "It was done by hand."}]
-        items = self.run_js(self.given(s) + "return items.filter(i => i.task.endsWith('shop#2'));")
-        self.assertEqual(items[0]["kind"], "The queen asks")
-        self.assertEqual(items[0]["line"], f"She asks to drop the blocker {SHOP}#1: It was done by hand.")
-        self.assertEqual(items[0]["actions"][0], {"label": "Yes, drop it", "attrs": f'data-drop="{SHOP}#2" data-blocker="{SHOP}#1"', "primary": True})
-
-    def test_a_split_the_queen_accepts_and_a_finished_or_working_task_do_not_wait(self):
-        flowers = FLOWERS | {f"{SHOP}#5": mark(status=status("stuck", "failed", "x")),  # Done: it is not open any more
-                             f"{REPO}#4": mark(status=status("stuck", "failed", "x"))}
-        s = state(flowers=flowers, workers=state()["workers"] + [{"task": f"{REPO}#4", "phase": "fix round 1"}])
-        tasks = self.run_js(self.given(s) + "return items.map(i => i.task);")
-        self.assertNotIn(f"{SHOP}#2", tasks)  # its project's splits are the queen's
-        self.assertNotIn(f"{SHOP}#5", tasks)
-        self.assertNotIn(f"{REPO}#4", tasks)  # a worker is on it again
-
     def test_the_stepper_shows_one_item_at_a_time_with_its_place_and_its_neighbours(self):
         views = self.run_js(self.given() + """
 const pick = v => v && {at: v.current.task, place: v.place, prev: v.prev, next: v.next, rest: v.rest.map(i => i.task)};
@@ -462,6 +422,72 @@ return {first: pick(waitView(items, null)), third: pick(waitView(items, items[2]
         for tone, token in (("amber", "amber"), ("red", "red"), ("green", "green"), ("blue", "blue"), ("muted", "ink3")):
             self.assertRegex(self.style, rf"\.tone-{tone} \{{ color:var\(--{token}\); \}}")
             self.assertRegex(self.style, rf"i\.tone-{tone} \{{ background:var\(--{token}\); \}}")
+
+
+class ClassicNewPage(Page):
+    page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
+    text = json.loads(re.search(r'<script type="application/json" id="text">(.*?)</script>', page, re.DOTALL).group(1))
+    style = page.split("<style>")[1].split("</style>")[0]
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's script")
+class WaitsForYouTest(unittest.TestCase, ClassicNewPage):
+    """What waits for the user, as Classic new's own functions list it (its task sheet reads it)."""
+    LINES = ("const esc = ", "const locale = ", "const t = ", "const num = ", "const bdi = ", "const numberOf = ", "const repoOf = ",
+             "const fillIn = ", "const WAIT_ORDER = ")
+    FUNCTIONS = ("tr", "statusText", "waitItems")
+
+    def run_js(self, script, lang="en"):
+        """Runs the page's own functions in node, with its texts, in `lang`."""
+        prelude = (f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
+                   + "".join(self.line(start) for start in self.LINES) + "".join(self.function(name) for name in self.FUNCTIONS))
+        done = subprocess.run([NODE, "-"], input=prelude + f"\nconsole.log(JSON.stringify((() => {{ {script} }})()));",
+                              capture_output=True, text=True, timeout=30, env={**os.environ, "TZ": "UTC"})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def given(self, s=None, queue=QUEUE):
+        return f"const s = {json.dumps(s or state())}; const queue = {json.dumps(queue)}; const items = waitItems(s, queue);"
+
+    def test_waits_for_you_lists_what_waits_needs_first_with_kind_place_title_why_and_actions(self):
+        items = self.run_js(self.given() + "return items;")
+        self.assertEqual([(i["task"], i["kind"]) for i in items], [
+            (f"{REPO}#8", "Your approval"), (f"{REPO}#1", "The queen asks"), (f"{REPO}#10", "Needs split"),
+            (f"{SHOP}#3", "By hand, waits for you"), (f"{REPO}#9", "Stuck"), (f"{REPO}#14", "Stuck")])
+        first = items[0]
+        self.assertEqual((first["project"], first["title"], first["tone"]), ("website", "Store the delivery window", "amber"))
+        self.assertEqual(first["line"], "The review passed; the merge waits for your approval.")
+        self.assertEqual([(a["label"], a["attrs"]) for a in first["actions"]],
+                         [("Approve and merge", f'data-approve-open="{REPO}#8"'), ("Open", f'data-review="{REPO}#8"')])
+        asks = items[1]
+        self.assertEqual(asks["line"], "Should gift cards expire?")
+        self.assertEqual(asks["actions"][0]["attrs"], 'data-fly="didban" data-focus="website"')
+        split = items[2]
+        self.assertEqual(split["actions"][0], {"label": "Accept this split", "attrs": f'data-approve-open="{REPO}#10"', "primary": True})
+        by_hand = items[3]
+        self.assertEqual(by_hand["actions"][0]["attrs"], f'data-fly="{SHOP}#3"')
+        stuck = items[4]
+        self.assertEqual((stuck["tone"], stuck["stuck"]), ("red", True))
+        self.assertEqual(stuck["line"], "It failed and stopped: the tests time out. Read its log, then send it back.")
+        self.assertEqual(stuck["actions"][0]["attrs"], f'data-back-open="{REPO}#9"')  # Blocked: it can go back to work
+        self.assertEqual([a["attrs"] for a in items[5]["actions"]], [f'data-review="{REPO}#14"'])  # In review: only open
+
+    def test_the_queen_asking_to_drop_a_blocker_offers_her_yes(self):
+        s = state()
+        s["queen"]["drops"] = [{"task": f"{SHOP}#2", "blocker": f"{SHOP}#1", "reason": "It was done by hand."}]
+        items = self.run_js(self.given(s) + "return items.filter(i => i.task.endsWith('shop#2'));")
+        self.assertEqual(items[0]["kind"], "The queen asks")
+        self.assertEqual(items[0]["line"], f"She asks to drop the blocker {SHOP}#1: It was done by hand.")
+        self.assertEqual(items[0]["actions"][0], {"label": "Yes, drop it", "attrs": f'data-drop="{SHOP}#2" data-blocker="{SHOP}#1"', "primary": True})
+
+    def test_a_split_the_queen_accepts_and_a_finished_or_working_task_do_not_wait(self):
+        flowers = FLOWERS | {f"{SHOP}#5": mark(status=status("stuck", "failed", "x")),  # Done: it is not open any more
+                             f"{REPO}#4": mark(status=status("stuck", "failed", "x"))}
+        s = state(flowers=flowers, workers=state()["workers"] + [{"task": f"{REPO}#4", "phase": "fix round 1"}])
+        tasks = self.run_js(self.given(s) + "return items.map(i => i.task);")
+        self.assertNotIn(f"{SHOP}#2", tasks)  # its project's splits are the queen's
+        self.assertNotIn(f"{SHOP}#5", tasks)
+        self.assertNotIn(f"{REPO}#4", tasks)  # a worker is on it again
 
 
 class TodayPageTest(unittest.TestCase, Page):

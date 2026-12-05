@@ -78,7 +78,7 @@ class ReadTest(Base):
         self.assertIsNone(self.get("/api/v1/state")[1]["github_refused"])
 
     def test_the_header_says_while_github_refuses_calls(self):
-        page = (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
+        page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
         self.assertIn('const refused = githubRefused(s);', page)
         self.assertIn('refused ? "refused"', page)
 
@@ -855,7 +855,7 @@ class ControlTest(Base):
         self.assertIsNone(self.store.last_event("tests_again_requested"))
 
     def test_the_page_shows_the_wait_the_time_and_the_control_in_both_languages(self):
-        page = dashboard.PAGE.read_text(encoding="utf-8")
+        page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
         for text in ('data-test-again', 'pr.tests', 'tests.last_run', '/test-again?head='):
             self.assertIn(text, page)
         for key in ("tests_waiting", "tests_last_run", "test_again", "tests_asked"):
@@ -1106,14 +1106,14 @@ class DocsTest(unittest.TestCase):
         self.assertEqual(documented, {(method, path) for method, path, _ in dashboard.ROUTES})
 
     def test_the_page_uses_only_the_public_api(self):
-        page = dashboard.PAGE.read_text(encoding="utf-8")
+        page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
         self.assertNotIn("state/", page)
         self.assertIn('fetch("/api/v1"', page)
 
 
 class HiveTest(unittest.TestCase):
     def setUp(self):
-        self.page = dashboard.PAGE.read_text(encoding="utf-8")
+        self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
 
     def test_every_queue_column_has_a_flower(self):
         flowers = re.search(r"const FLOWERS = \{(.*?)\n\};", self.page, re.DOTALL).group(1)
@@ -1121,7 +1121,7 @@ class HiveTest(unittest.TestCase):
             self.assertIn(f'"{column}":', flowers)
 
     def test_a_finished_task_fills_the_comb_and_opens_its_cost(self):
-        self.assertIn('<div id="hivebox"', self.page)
+        self.assertIn('<div id="comb" class="comb">', self.page)
         self.assertIn('class="cell full" data-review=', self.page)
         self.assertIn('get(`/tasks/${repo}/${number}`)', self.page)
 
@@ -1178,7 +1178,7 @@ class HiveTest(unittest.TestCase):
 class ByHandPageTest(unittest.TestCase):
     """An open by-hand task reads as the user's own work on the page (issue #58)."""
     def setUp(self):
-        self.page = dashboard.PAGE.read_text(encoding="utf-8")
+        self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
         text = re.search(r'<script type="application/json" id="text">(.*?)</script>', self.page, re.DOTALL)
         self.text = json.loads(text.group(1))
 
@@ -1196,8 +1196,9 @@ class ByHandPageTest(unittest.TestCase):
         self.assertEqual(self.text["fa"]["by_hand_yours"], "دستی، منتظر توست")
         self.assertNotIn("ملکه", self.text["fa"]["by_hand_yours"])
         self.assertIn('item.yours ? t("by_hand_yours")', self.page)  # In place of the column's name.
-        rows = self.page.split("function taskRow(")[1].split("\n}\n")[0]
-        self.assertIn("stateText(item)", rows)
+        self.assertIn("const stateBadge = item => item.yours ? `<span class=\"badge\" style=\"--c:#e8590c\">${esc(t(\"by_hand_yours\"))}</span>`", self.page)
+        rows = self.page.split("function projectCard(")[1].split("\n}\n")[0]
+        self.assertIn("stateBadge(item)", rows)
         sheet = self.page.split("function sheetView(")[1].split("\n}\n")[0]
         self.assertIn("stateText(item)", sheet)  # With a PR and without one.
         self.assertNotIn("badge(item.column)", sheet)
@@ -1356,7 +1357,7 @@ class HeldByBlockerTest(Base):
 
 class LanguageTest(unittest.TestCase):
     def setUp(self):
-        self.page = dashboard.PAGE.read_text(encoding="utf-8")
+        self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
         text = re.search(r'<script type="application/json" id="text">(.*?)</script>', self.page, re.DOTALL)
         self.text = json.loads(text.group(1))
 
@@ -1380,7 +1381,7 @@ class LanguageTest(unittest.TestCase):
         self.assertNotEqual(self.text["values_fa"]["tests_failed_before_review"], self.text["values_fa"]["tests_failed"])
 
     def test_english_is_the_default(self):
-        self.assertIn('let lang = "en"', self.page)
+        self.assertIn('lang = "en"', self.page.split("\nlet field = ", 1)[1].split("\n", 1)[0])
 
     def test_what_the_api_says_has_a_persian_form(self):
         door = {"open": [], "door": "one-way"}
@@ -1929,9 +1930,11 @@ class CleanMergedTest(Base):
         self.assertEqual(self.store.last_event("clean_merged_changed")["enabled"], False)
 
     def test_the_settings_section_has_its_switch(self):
-        page = (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
-        self.assertIn('flag(s.clean_merged, "clean_merged", "/clean-merged"', page)
-        self.assertIn('data-switch="${esc(path)}"', page)
+        page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
+        settings = page.split("function renderSettings(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('<input type="checkbox" data-clean-merged${s.clean_merged ? " checked" : ""}> ${t("clean_merged")}', settings)
+        self.assertIn('if (e.target.matches?.("[data-clean-merged]")) changeCleanMerged(e.target);', page)
+        self.assertIn("act(box, `/clean-merged?enabled=${box.checked}`)", page)
 
 
 class RequestsTest(Base):
@@ -1977,7 +1980,7 @@ class RequestsTest(Base):
         self.assertEqual(self.store.last_event("requests_shown_changed")["enabled"], True)
 
     def test_the_page_shows_each_map_read_only_and_says_when_there_is_none(self):
-        page = dashboard.PAGE.read_text(encoding="utf-8")
+        page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
         body = page.split("function renderRequests")[1].split("\n}\n")[0]
         marks = page.split("const MAP_MARKS")[1].split("\n")[0]
         for mark in ("✅", "❓", "⏳", "✂️"):

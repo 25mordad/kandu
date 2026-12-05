@@ -218,10 +218,9 @@ class OffTest(Base):
         self.github.create_issue.assert_not_called()
 
     def test_the_page_draws_nothing_without_it(self):
-        page = dashboard.PAGE.read_text(encoding="utf-8")
-        card = page.split("function upstreamCard(")[1].split("\n}\n")[0]
-        self.assertIn('if (!u) return "";', card)
-        self.assertIn("upstreamCard(s.upstream)", page)
+        page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
+        stats = page.split("function renderStats(")[1].split("\n}\n")[0]
+        self.assertIn("const u = s.upstream;\n  if (u) {", stats)
 
 
 class BringInTest(Base):
@@ -367,7 +366,7 @@ class SetupTest(unittest.TestCase):
 
 class PageTest(unittest.TestCase):
     def setUp(self):
-        self.page = dashboard.PAGE.read_text(encoding="utf-8")
+        self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
         text = re.search(r'<script type="application/json" id="text">(.*?)</script>', self.page, re.DOTALL)
         self.text = json.loads(text.group(1))
 
@@ -384,7 +383,7 @@ class PageTest(unittest.TestCase):
             self.assertTrue(self.text["fa"][key], key)
 
     def test_its_buttons_go_through_the_token(self):
-        card = self.page.split("function upstreamCard(")[1].split("\n}\n")[0]
+        card = self.page.split("function renderStats(")[1].split("\n}\n")[0]
         self.assertIn("data-upstream-check", card)
         self.assertIn("data-upstream-bring", card)
         self.assertIn('act(hit("upstream-check"), "/upstream/check")', self.page)

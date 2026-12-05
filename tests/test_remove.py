@@ -271,7 +271,7 @@ async function refreshState() {}
 """
 
     def page(self):
-        return (ROOT / "kandu" / "dashboard.html").read_text(encoding="utf-8")
+        return (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
 
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_the_button_asks_first_and_acts_on_the_second_click(self):

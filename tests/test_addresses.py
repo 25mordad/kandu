@@ -33,7 +33,7 @@ class ServedAddressTest(Served):
                 self.assertEqual((status, kind, body), (200, "text/html; charset=utf-8", page.read_bytes()), f"{look}: {path}")
 
     def test_a_view_opened_with_a_query_is_still_the_page(self):
-        self.assertEqual(self.get("/tasks?from=chat")[2], dashboard.CLASSIC_PAGE.read_bytes())
+        self.assertEqual(self.get("/tasks?from=chat", "kandu-look=classic-new")[2], dashboard.CLASSIC_NEW_PAGE.read_bytes())
 
     def test_the_api_and_an_unknown_address_answer_as_before(self):
         self.assertEqual(json.loads(self.get("/api/v1/days")[2]), {"days": []})
@@ -49,12 +49,12 @@ class AddressScriptTest(unittest.TestCase):
     NAMES = ("viewAddress", "readAddress", "markView", "openAddress")
 
     def test_every_look_has_the_same_addresses(self):
-        clean = read(dashboard.PAGE)
+        classic_new = read(dashboard.CLASSIC_NEW_PAGE)
         for look, path in PAGES.items():
             page = read(path)
             for name in self.NAMES:
-                self.assertEqual(function(page, name), function(clean, name), f"{look}: {name}")
-            self.assertEqual(line(page, "const TAB_ADDRESS = "), line(clean, "const TAB_ADDRESS = "), look)
+                self.assertEqual(function(page, name), function(classic_new, name), f"{look}: {name}")
+            self.assertEqual(line(page, "const TAB_ADDRESS = "), line(classic_new, "const TAB_ADDRESS = "), look)
             self.assertIn('addEventListener("popstate", () => { openAddress(); });', page)
             self.assertIn("\nopenAddress();\n", page)
             for lang in ("en", "fa"):
@@ -63,7 +63,7 @@ class AddressScriptTest(unittest.TestCase):
 
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_an_address_reads_back_as_the_view_it_was_written_from(self):
-        page = read(dashboard.CLASSIC_PAGE)
+        page = read(dashboard.CLASSIC_NEW_PAGE)
         seen = run_js(line(page, "const TAB_ADDRESS = ") + function(page, "viewAddress") + function(page, "readAddress") + """
 let tab, shownTask, setEdit, shownRun;
 const views = [["meadow", null, null, null], ["work", "acme-org/website#12", null, null], ["settings", null, {name: "my site"}, null],
@@ -139,9 +139,9 @@ class BrowserAddressTest(Served):
             for look, seen in looks.items():
                 self.assertEqual((seen["look"], seen["address"]), (look, address), f"{address} in {look}")
                 self.assertIsNone(seen["note"], f"{address} in {look}")
-        self.assertEqual(report["pasted"][at_task + "/run/r-1"]["clean"]["run"], "r-1")
+        self.assertEqual(report["pasted"][at_task + "/run/r-1"]["classic-new"]["run"], "r-1")
         self.assertEqual(report["pasted"]["/settings/project/website"]["classic-new"]["project"], "website")
-        note = words(read(dashboard.CLASSIC_PAGE))["en"]["view_not_found"]
+        note = words(read(dashboard.CLASSIC_NEW_PAGE))["en"]["view_not_found"]
         for address, seen in report["lost"].items():
             self.assertEqual({k: seen[k] for k in ("address", "tab", "task", "project", "run", "note")},
                              {**view("/today", "today"), "note": note}, address)
