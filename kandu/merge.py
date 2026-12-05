@@ -57,10 +57,10 @@ TEST_TRIES = 2  # the first run and one more
 
 
 def tests_wait(events, key, head):
-    """True when this head's tests failed `TEST_TRIES` times in the merge gate since the last "test again" request.
+    """True when this head's tests failed `TEST_TRIES` times since the last "test again" request.
 
-    A new commit is a new head, so its count starts at none. A run before review is not the merge gate's, so it
-    never counts. `events` are the log's events, oldest first.
+    A new commit is a new head, so its count starts at none. A failed run before review counts as one of the merge
+    gate's tries on that head. `events` are the log's events, oldest first.
     """
     failed = 0
     for event in events:
@@ -68,6 +68,6 @@ def tests_wait(events, key, head):
             continue
         if event["type"] == "tests_again_requested":
             failed = 0
-        elif event["type"] == "tests_failed" and event.get("stage") != REVIEW_STAGE:
+        elif event["type"] == "tests_failed":
             failed += 1
     return failed >= TEST_TRIES

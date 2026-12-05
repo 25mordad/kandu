@@ -754,7 +754,8 @@ class Supervisor:
     def _test_before_review(self, task, cwd, head):
         """Runs the project's tests once on the head a first-round reviewer is about to read, as the merge gate runs
         them: after the project's setup, and one test run per project at a time. Returns what the reviewer is told.
-        A failure here is not the merge gate's: it never counts toward the gate's tries (`merge.tests_wait`)."""
+        A failure here counts as one of the merge gate's tries (`merge.tests_wait`), and a pass lets the gate skip its
+        own run on this head."""
         log = new_run_id(self.now())
         with self._test_locks[task.project.name]:  # waits its turn: the review cannot start without the result
             code = self.runner.run_test(task.project, cwd, log)
@@ -1060,6 +1061,8 @@ class Supervisor:
             reasons.append(mainred.RED_REASON)
         if reasons:
             return reasons
+        if self.store.last_event("tests_passed", task=task.key, head_sha=head) is not None:
+            return []  # this head's tests passed already, before review or in an earlier gate: no second run
         if self._tests_wait(task.key, head):
             return [merge.TESTS_WAIT]  # the tests are not run again on this head
         # One merge test at a time per project: slow tests time out when they share the machine. A PR whose turn
@@ -1083,7 +1086,8 @@ class Supervisor:
         return [merge.TESTS_WAIT if self._tests_wait(task.key, head) else merge.TESTS_FAIL]
 
     def _tests_wait(self, key, head):
-        """True when this head's tests failed twice in the merge gate and nothing has asked for them since."""
+        """True when this head's tests failed twice, before review or in the merge gate, and nothing has asked for
+        them since."""
         events = [e for day in self.store.days() for e in self.store.events(day)]
         return merge.tests_wait(events, key, head)
 

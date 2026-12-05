@@ -805,13 +805,16 @@ class ControlTest(Base):
         self.assertEqual((tests["failed"], tests["can_test_again"]), (True, True))
         self.assertEqual(tests["last_run"], self.store.last_event("tests_failed")["ts"])
 
-    def test_a_failed_run_before_review_is_not_shown_as_a_failed_test_run(self):
+    def test_a_failed_run_before_review_counts_as_one_of_the_gates_tries(self):
         self.reviewed()
-        for _ in range(2):  # more than the merge gate would need to hold the head
-            self.store.record("tests_failed", task=f"{REPO}#1", project="website", head_sha="abc", stage="review")
+        self.store.record("tests_failed", task=f"{REPO}#1", project="website", head_sha="abc", stage="review")
         tests = self.get(f"/api/v1/reviews/{REPO}/1")[1]["pr"]["tests"]
         self.assertEqual((tests["failed"], tests["can_test_again"], tests["last_run"]), (False, False, None))
         self.assertEqual(self.post(f"/api/v1/reviews/{REPO}/1/test-again?head=abc")[0], 409)
+        self.ran_tests(False)
+        tests = self.get(f"/api/v1/reviews/{REPO}/1")[1]["pr"]["tests"]
+        self.assertEqual((tests["failed"], tests["can_test_again"]), (True, True))
+        self.assertEqual(tests["last_run"], self.store.last_event("tests_failed")["ts"])
 
     def test_test_again_is_not_offered_for_a_pr_not_waiting_on_failed_tests(self):
         self.reviewed()

@@ -2539,8 +2539,8 @@ class MergeTest(Base):
         self.runner.steps = [report(SHA1), self.PASS]
         self.cycle()
         self.assertEqual(self.github.merges, [SHA1])
-        # the run before review, then the merge gate's
-        self.assertEqual(self.runner.commands, [("npm test", False), ("npm test", False), (self.deploy, True)])
+        # the run before review only: the merge gate trusts its pass
+        self.assertEqual(self.runner.commands, [("npm test", False), (self.deploy, True)])
         self.assertEqual(self.github.status(1), "Done")
 
     def test_a_deploy_with_no_live_url_is_done_without_a_live_check(self):
@@ -2548,8 +2548,8 @@ class MergeTest(Base):
         self.runner.steps = [report(SHA1)]
         self.cycle()
         self.assertEqual(self.github.merges, [SHA1])
-        # the run before review, then the merge gate's
-        self.assertEqual(self.runner.commands, [("npm test", False), ("npm test", False), (self.deploy, True)])
+        # the run before review only: the merge gate trusts its pass
+        self.assertEqual(self.runner.commands, [("npm test", False), (self.deploy, True)])
         self.assertEqual(self.github.status(1), "Done")
 
     def test_only_the_deploy_gets_secrets(self):
@@ -2896,9 +2896,9 @@ class MergeTest(Base):
         self.assertEqual(self.github.merges, [])
 
     def test_the_users_yes_still_needs_the_tests(self):
+        self.runner.failing = {"npm test"}
         self.waits("one-way", report(SHA1, door="one-way"))
         self.approve()
-        self.runner.failing = {"npm test"}
         self.cycle()
         self.assertEqual(self.github.merges, [])
         self.assertIn("tests fail", self.events("decision")[-1]["reason"])
@@ -2916,6 +2916,7 @@ class MergeTest(Base):
         return self.sup.cycle()
 
     def test_a_pr_waits_while_another_merge_test_of_its_project_runs(self):
+        self.runner.failing = {"npm test"}  # the run before review fails, so the gate has its own run to make
         self.runner.steps = [report(SHA1)]
         self.cycle_while_testing("website")
         self.assertEqual(self.github.merges, [])
@@ -2946,9 +2947,38 @@ class MergeTest(Base):
         for _ in range(5):
             self.cycle()
         runs = [c for c in self.runner.commands if c[0] == "npm test"]
-        self.assertEqual(len(runs), 1 + merge.TEST_TRIES)  # the failed run before review is not one of the gate's tries
+        self.assertEqual(len(runs), merge.TEST_TRIES)  # the failed run before review is one of the gate's tries
         self.assertEqual(self.github.merges, [])
         self.assertEqual(self.events("decision")[-1]["reason"], merge.TESTS_WAIT)
+
+    def test_a_head_that_passed_before_review_merges_with_no_second_test_run(self):
+        self.runner.steps = [report(SHA1)]
+        self.cycle()
+        self.cycle()
+        self.assertEqual(self.github.merges, [SHA1])
+        self.assertEqual(len([c for c in self.runner.commands if c[0] == "npm test"]), 1)
+        self.assertEqual([e["stage"] for e in self.events("tests_passed")], [merge.REVIEW_STAGE])
+
+    def test_a_head_that_failed_before_review_and_once_in_the_gate_waits_for_the_user(self):
+        self.runner.failing = {"npm test"}
+        self.runner.steps = [report(SHA1)]
+        for _ in range(4):
+            self.cycle()
+        stages = [e["stage"] for e in self.events("tests_failed")]
+        self.assertEqual(stages, [merge.REVIEW_STAGE, "merge"])
+        self.assertEqual(self.github.merges, [])
+        self.assertEqual(self.events("decision")[-1]["reason"], merge.TESTS_WAIT)
+
+    def test_a_new_commit_after_a_pass_before_review_is_tested_in_the_gate(self):
+        def fixes():
+            self.github.prs[(REPO, 1)]["headRefOid"] = SHA2
+            return '{"status": "pushed"}'
+        self.runner.steps = [report(SHA1, [BLOCKER]), fixes, report(SHA2, earlier=[{"n": 1, "result": "fixed", "body": "ok"}])]
+        self.cycle()
+        self.cycle()
+        passed = [(e["head_sha"], e["stage"]) for e in self.events("tests_passed")]
+        self.assertEqual(passed, [(SHA1, merge.REVIEW_STAGE), (SHA2, "merge")])
+        self.assertEqual(self.github.merges, [SHA2])
 
     def fail_twice(self):
         self.runner.failing = {"npm test"}
@@ -2980,22 +3010,20 @@ class MergeTest(Base):
         self.assertEqual(refused, [])
 
     def test_the_gate_logs_each_run_of_the_tests_on_a_head(self):
+        self.runner.failing = {"npm test"}  # before review too: a head that passed then is not tested again
         self.waits("one-way", report(SHA1, door="one-way"))
         self.approve()
-        self.runner.failing = {"npm test"}
-        self.cycle()
-        self.assertEqual(self.events("tests_failed")[-1]["head_sha"], SHA1)
         self.runner.failing = set()
         self.cycle()
-        self.assertEqual(self.events("tests_passed")[-1]["head_sha"], SHA1)
+        self.assertEqual([(e["head_sha"], e["stage"]) for e in self.events("tests_failed")], [(SHA1, merge.REVIEW_STAGE)])
+        self.assertEqual([(e["head_sha"], e["stage"]) for e in self.events("tests_passed")], [(SHA1, "merge")])
 
     def test_a_test_again_request_makes_the_next_cycle_run_the_tests_on_a_waiting_head(self):
+        self.runner.failing = {"npm test"}
         self.waits("one-way", report(SHA1, door="one-way"))
         self.approve()
-        self.runner.failing = {"npm test"}
         self.cycle()
-        self.cycle()
-        self.assertEqual(len(self.events("tests_failed")), 2)
+        self.assertEqual(len(self.events("tests_failed")), 2)  # the run before review, then the gate's
         self.cycle()
         self.assertEqual(len(self.events("tests_failed")), 2)  # waiting: nothing runs
         self.store.record("tests_again_requested", task=f"{REPO}#1", project="website", head_sha=SHA1)
