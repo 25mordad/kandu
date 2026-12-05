@@ -234,7 +234,7 @@ def worker_prompt(project, repo, number, branch, run_id, findings=None, pr=None,
              f"- Your branch: `{branch}`", f"- For the `Kandu-Run:` line: `{run_id}`", *_project_facts(project)]
     if tokens:
         facts += _token_facts(project)
-    parts = [_read("worker.md"), "## This task", *facts, *_memory(project, local_dir),
+    parts = [_read("worker.md"), _read("turns.md"), "## This task", *facts, *_memory(project, local_dir),
              *_spec(spec, WORKER_SPEC_RULE)]
     if open_blockers:
         parts += ["## Blockers not merged yet",
@@ -270,7 +270,7 @@ def reviewer_prompt(project, repo, number, pr, head_sha, language, companions, c
                     local_dir=DEFAULT_LOCAL_DIR, copy=None, reference=None, spec=None):
     facts = [*_pr_facts(repo, number, pr, head_sha, base, copy), f"- Language of `user_brief`: {language}",
              f"- Number new findings from {first_n}", *_project_facts(project)]
-    parts = [_read("reviewer.md"), "## This PR", *facts, *_memory(project, local_dir),
+    parts = [_read("reviewer.md"), _read("turns.md"), "## This PR", *facts, *_memory(project, local_dir),
              *_spec(spec, REVIEWER_SPEC_RULE)]
     if criteria:
         parts += ["## Acceptance criteria", *[f"{i}. {text}" for i, text in enumerate(criteria, 1)]]
@@ -283,7 +283,7 @@ def reviewer_prompt(project, repo, number, pr, head_sha, language, companions, c
 def second_review_prompt(repo, number, pr, head_sha, language, items, base, copy=None, reference=None, spec=None):
     """Only what the first review listed: this round needs no memory, criteria or companions."""
     facts = [*_pr_facts(repo, number, pr, head_sha, base, copy), f"- Language of `user_brief`: {language}"]
-    return "\n".join([_read("second-review.md"), "## This PR", *facts, *_spec(spec, REVIEWER_SPEC_RULE),
+    return "\n".join([_read("second-review.md"), _read("turns.md"), "## This PR", *facts, *_spec(spec, REVIEWER_SPEC_RULE),
                       "## The items", "```json",
                       json.dumps(items, ensure_ascii=False, indent=2), "```",
                       *([reference] if reference else []), *_copies(copy, [(repo, number), (repo, pr)])])
@@ -292,7 +292,7 @@ def second_review_prompt(repo, number, pr, head_sha, language, items, base, copy
 def splitter_prompt(project, repo, number, language, local_dir=DEFAULT_LOCAL_DIR, copy=None, spec=None):
     facts = [f"- Repo: `{repo}`", f"- Issue: #{number}", f"- {_how(repo, number, copy)}",
              f"- Language of `user_text`: {language}", *_project_facts(project)]
-    return "\n".join([_read("splitter.md"), "## This task", *facts, "## The size scale", *sizing.describe(),
+    return "\n".join([_read("splitter.md"), _read("turns.md"), "## This task", *facts, "## The size scale", *sizing.describe(),
                       "## Issue template", _read("templates/issue.md"), *_memory(project, local_dir),
                       *_spec(spec), *_copies(copy, [(repo, number)])])
 
@@ -300,7 +300,7 @@ def splitter_prompt(project, repo, number, language, local_dir=DEFAULT_LOCAL_DIR
 def notes_prompt(project, repo, number, pr, notes, local_dir=DEFAULT_LOCAL_DIR, copy=None):
     facts = [f"- Repo: `{repo}`", f"- Issue: #{number}", f"- {_how(repo, number, copy)}",
              f"- PR: #{pr}", f"- {_how(repo, pr, copy)}", *_project_facts(project)]
-    return "\n".join([_read("splitter-notes.md"), "## This PR", *facts, "## The size scale", *sizing.describe(),
+    return "\n".join([_read("splitter-notes.md"), _read("turns.md"), "## This PR", *facts, "## The size scale", *sizing.describe(),
                       "## The notes", "```json", json.dumps(notes, ensure_ascii=False, indent=2), "```",
                       *_memory(project, local_dir), *_copies(copy, [(repo, number), (repo, pr)])])
 
@@ -311,7 +311,7 @@ def queen_prompt(events, projects, steps, step_limit, language, logs_dir, today,
              f"- Each of {', '.join(f'`{a}`' for a in ('retry', 'rework', 'verify', 'new_task', 'block_on'))} "
              f"may be taken {step_limit} times per task",
              f"- `drop_blocker` is {'on' if drop_blockers else 'off: code refuses it, so do not use it'}"]
-    parts = [_read("queen.md"), "## This look", *facts, "## Projects", "```json",
+    parts = [_read("queen.md"), _read("turns.md"), "## This look", *facts, "## Projects", "```json",
              json.dumps(projects, ensure_ascii=False, indent=2), "```", "## Your steps so far on these tasks", "```json",
              json.dumps(steps, ensure_ascii=False, indent=2), "```", "## Events since your last look", "```json",
              json.dumps(events, ensure_ascii=False, indent=2), "```"]
@@ -326,7 +326,7 @@ def check_prompt(project, repo, number, pr, head_sha, question, base, local_dir=
     facts += [f"- PR: #{pr}", f"- {_how(repo, pr, copy)}", f"- Your checkout is its head `{head_sha}`",
               _diff(base, head_sha)] \
         if pr else ["- The task has no open PR: your checkout is the default branch"]
-    return "\n".join([_read("check.md"), "## This check", *facts, "## The queen's question", question,
+    return "\n".join([_read("check.md"), _read("turns.md"), "## This check", *facts, "## The queen's question", question,
                       *_memory(project, local_dir), *_copies(copy, [(repo, number)] + ([(repo, pr)] if pr else []))])
 
 
@@ -346,7 +346,7 @@ def parse_check(text):
 def live_check_prompt(project, repo, number, local_dir=DEFAULT_LOCAL_DIR, copy=None):
     facts = [f"- Repo: `{repo}`", f"- Issue: #{number}", f"- {_how(repo, number, copy)}",
              f"- Live URL: {project.deploy.live_url}"]
-    return "\n".join([_read("live-check.md"), "## This check", *facts, *_memory(project, local_dir),
+    return "\n".join([_read("live-check.md"), _read("turns.md"), "## This check", *facts, *_memory(project, local_dir),
                       *_copies(copy, [(repo, number)])])
 
 

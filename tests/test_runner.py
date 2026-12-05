@@ -12,7 +12,7 @@ from unittest import mock
 
 from kandu import ghmeter
 from kandu.config import Config, Machine, Project, Setup
-from kandu.runner import (KEPT_CHECKED_OUT, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, Host, LocalWork, Runner,
+from kandu.runner import (READ_TOOLS, WORK_TOOLS, KEPT_CHECKED_OUT, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, Host, LocalWork, Runner,
                           RunnerError, SCOPE_PROBE, Unreachable, child_env, repo_path)
 
 import tempfile as _tempfile
@@ -24,6 +24,7 @@ RESULT = {"type": "result", "result": "the reply", "duration_ms": 5, "is_error":
 FAKE_CLAUDE = f"""#!/bin/sh
 pwd > "$HOME/claude.cwd"
 printf '%s\\n' "$@" > "$HOME/claude.args"
+env | grep ^CLAUDE_CODE_DISABLE_ > "$HOME/claude.lean"
 cat > "$HOME/claude.stdin"
 echo 'not json'
 echo '{{"type": "assistant"}}'
@@ -574,6 +575,21 @@ class RunnerTest(GitCase):
         self.assertNotIn("--dangerously-skip-permissions", args)
         self.assertEqual((self.home / "claude.stdin").read_text(), "the prompt")
         self.assertEqual((self.home / "claude.cwd").read_text().strip(), str(self.home))
+
+    def test_a_run_starts_lean(self):
+        self.agent()
+        args = (self.home / "claude.args").read_text().splitlines()
+        self.assertIn("--strict-mcp-config", args)
+        self.assertIn("--disable-slash-commands", args)
+        self.assertEqual(args[args.index("--tools") + 1], ",".join(WORK_TOOLS))
+        env = (self.home / "claude.lean").read_text().splitlines()
+        self.assertIn("CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", env)
+        self.assertIn("CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", env)
+        self.runner.run_agent("box", str(self.home), "p", None, [], "r-2", lambda: False, tools=READ_TOOLS,
+                              persist=False)
+        args = (self.home / "claude.args").read_text().splitlines()
+        self.assertEqual(args[args.index("--tools") + 1], "Bash,Read,Grep,Glob")
+        self.assertIn("--no-session-persistence", args)
 
     def test_with_no_allow_list_the_run_may_do_everything(self):
         self.runner.run_agent("box", str(self.home), "p", None, [], "r-1", lambda: False)

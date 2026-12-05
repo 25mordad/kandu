@@ -20,7 +20,7 @@ from kandu.config import Rules, load_config
 from kandu.flights import Flights, task_key
 from kandu.notify import Notifier
 from kandu.github import BoardItem, GitHubError, is_breaking
-from kandu.runner import AgentResult, LocalWork, RunnerError, Unreachable
+from kandu.runner import READ_TOOLS, WORK_TOOLS, AgentResult, LocalWork, RunnerError, Unreachable
 from kandu.state import StateStore
 from kandu.supervisor import CycleStop, Supervisor, read_tasks
 from kandu.usage import Usage, UsageError
@@ -281,13 +281,14 @@ class FakeRunner:
         return 1 if command in self.failing else 0
 
     def run_agent(self, machine, cwd, prompt, allowed, denied, run_id, should_stop, model=None, tokens=None,
-                  schema=None, resume=None):
+                  schema=None, resume=None, tools=None, persist=True):
         with self.lock:
             self.running += 1
             self.most_running = max(self.most_running, self.running)
             step = self.steps.pop(0)
         self.runs.append(SimpleNamespace(machine=machine, cwd=cwd, prompt=prompt, allowed=allowed, denied=denied,
-                                         model=model, tokens=tokens, schema=schema, resume=resume))
+                                         model=model, tokens=tokens, schema=schema, resume=resume, tools=tools,
+                                         persist=persist))
         result = step() if callable(step) else step
         with self.lock:
             self.running -= 1
@@ -1021,6 +1022,8 @@ class QueenTest(Base):
         self.assertEqual(len(run), 1)
         self.assertIsNone(run[0]["task"])
         self.assertEqual(self.runner.runs[-1].schema, agents.QUEEN_SCHEMA)
+        self.assertEqual((self.runner.runs[-1].tools, self.runner.runs[-1].persist), (READ_TOOLS, False))
+        self.assertEqual((self.runner.runs[0].tools, self.runner.runs[0].persist), (WORK_TOOLS, True))
 
     def test_she_cannot_send_back_what_the_user_stopped(self):
         def user_stops():

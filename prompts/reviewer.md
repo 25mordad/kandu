@@ -38,6 +38,7 @@ Evidence you produce counts more than what the PR says about itself.
 - minor coupling or design issues
 - product decisions, such as who may access what, as findings: if one is open, see "Wait for the user"
 - everything under "Do not flag" in the project's memory
+- the order in which PRs must merge: the issue's `## Blocked by` and the queen hold it, so it is never a note
 
 ## Tests
 - For every new function, branch and error path, find a test that really runs it. No test is a blocker. If only part is covered, the blocker names the exact untested path, not "add more tests".
@@ -59,7 +60,7 @@ Decide for yourself whether this is a two-way door or a one-way door (data migra
 
 ## Wait for the user
 Add one short question to `wait_for_user` for each of these. Do not add anything else there.
-- work the PR defers to a later PR
+- work the issue asks for that the PR defers to a later PR, when no open task names it. Work outside the issue's scope is never a question: say it in a note, or not at all
 - a risky area, such as auth, payments or data migrations, changed with no tests
 - something the issue's own work depends on that neither the issue nor the project's memory settles: state what you found and what the choice changes, for example "this script now has no caller; should it stay for later?"
 - a criterion that, as built, goes against how the project already does the same kind of thing, whether the PR's `Clash with the project:` line names it or you find it: name the criterion and the existing case, and ask which one the user wants

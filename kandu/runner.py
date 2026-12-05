@@ -37,6 +37,12 @@ RUN_FOLDER_OWNER = ".kandu-run"
 STALE_RUN_FOLDER_MINUTES = 24 * 60  # an older folder whose owner is gone was left when Kandu itself was stopped
 MAX_REFERENCE_BYTES = 20 * 1024 * 1024  # what the copy of a task's reference may weigh
 SECRET_PREFIX = "KANDU_"
+# What an agent run leaves out, as each is read again on every turn (DESIGN §14): the user's CLAUDE.md and the
+# auto-memory of the folder it runs in, MCP servers, skills and slash commands, and every built-in tool its role
+# does not use. In the command itself, so a run over SSH leaves them out too. The user's settings still hold.
+LEAN_ENV = ("CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+WORK_TOOLS = ("Bash", "Read", "Edit", "Write", "Grep", "Glob", "Monitor", "TaskStop", "WebFetch", "WebSearch")
+READ_TOOLS = ("Bash", "Read", "Grep", "Glob")
 SETUP_MARK = "kandu-setup"  # in a checkout's git folder: what its last setup was for (`Runner.run_test`)
 # What `Runner.clean_task` says of each folder and branch it finds: removed, or why it stays.
 REMOVED = "removed"
@@ -626,7 +632,7 @@ class Runner:
             pass
 
     def run_agent(self, machine, cwd, prompt, allowed, denied, run_id, should_stop, model=None, tokens=None,
-                  schema=None, resume=None):
+                  schema=None, resume=None, tools=WORK_TOOLS, persist=True):
         """Runs one `claude` process to its end; `should_stop` is polled while it runs.
 
         The run is in its own scope (`Host.scoped`): when it ends, or is
@@ -638,13 +644,17 @@ class Runner:
         missing the run ends with an error. With a `schema`, `claude` holds the
         reply to that JSON Schema, and the text is the object it returns.
         With `resume`, the prompt goes to that earlier session in `cwd`.
+        `tools` are the only built-in tools the run has (`LEAN_ENV` says what else it goes without). With
+        `persist` false, the session is not saved, for a run that is never resumed.
         """
         # With no allow list the run may do everything; the deny list still holds.
         mode = ["--permission-mode", "bypassPermissions"] if allowed is None else \
             ["--permission-mode", "dontAsk", "--allowedTools", *allowed]
-        command = ["claude", "-p", "--output-format", "stream-json", "--verbose", *mode,
+        command = ["env", *LEAN_ENV, "claude", "-p", "--output-format", "stream-json", "--verbose", *mode,
                    # A repo's own settings must not change what this run may do.
                    "--setting-sources", "user",
+                   "--strict-mcp-config", "--disable-slash-commands", "--tools", ",".join(tools),
+                   *([] if persist else ["--no-session-persistence"]),
                    *(["--model", model] if model else []),
                    *(["--resume", resume] if resume else []),
                    *(["--json-schema", json.dumps(schema)] if schema else []),

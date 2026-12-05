@@ -28,7 +28,8 @@ from .flights import Flights
 from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, branch_for, task_blockers, transient
 from .mirror import open_github
 from .notify import CHECK_NOT_RUN, LIVE_DOWN, TESTS_FAIL_IN, notifier_for
-from .runner import DEFAULT_LOGS_DIR, LocalWork, ReferenceTooBig, Runner, RunnerError, Unreachable
+from .runner import (DEFAULT_LOGS_DIR, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
+                     Unreachable)
 from .state import StateStore
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries
@@ -41,6 +42,7 @@ RESUMED = (IN_PROGRESS, IN_REVIEW)
 MERGEABLE = ("approved", "approved_with_notes")
 END_CHECK_MERGES = 2  # This many merges in a project in one cycle earn a check of the whole project.
 LANDING_FAILED = ("deploy_failed", "live_check_failed")
+READ_ROLES = {"splitter": READ_TOOLS}  # roles that only read and answer; every other task role does the work
 BROKEN_REPLY = (agents.ReplyError, review.ReportError, split.ReportError)
 BASE_MOVED = "Base branch was modified"  # another merge landed first; GitHub asks to try once more
 MERGE_TRIES = 3  # Kandu's own trouble is tried this often in a row before the task stops for a look.
@@ -533,7 +535,7 @@ class Supervisor:
         stop_one = self.store.worker_stop_file(run_id)
         result = self.runner.run_agent(task.project.machine, cwd, prompt, allowed, denied, run_id,
                                        lambda: self._hard_stop() or stop_one.exists(), self._model(role, task.project), tokens,
-                                       schema, resume)
+                                       schema, resume, tools=READ_ROLES.get(role, WORK_TOOLS))
         self.store.record("run_finished", task=task.key, project=task.project.name, run_id=run_id, role=role,
                           models=result.models, duration_ms=result.duration_ms, is_error=result.is_error)
         if stop_one.exists():
@@ -1872,7 +1874,7 @@ class Supervisor:
         try:
             result = self.runner.run_agent(self.config.settings.brain.machine, str(ROOT), prompt, allowed, denied,
                                            run_id, self._hard_stop, self._model("queen"),
-                                           schema=agents.QUEEN_SCHEMA)
+                                           schema=agents.QUEEN_SCHEMA, tools=READ_TOOLS, persist=False)
         finally:
             self.queen_run = None
             self._snapshot("awake")

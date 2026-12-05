@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import agents
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
-from .runner import DEFAULT_LOGS_DIR, Runner, RunnerError, repo_path
+from .runner import DEFAULT_LOGS_DIR, READ_TOOLS, Runner, RunnerError, repo_path
 from .state import StateStore
 from .usage import UsageError, over_limit, read_usage
 
@@ -437,7 +437,8 @@ def judge(config, store, runner, project, result, cwd, run_id, local_dir, now, u
         denied.append(f"Read({'/' + project.secrets_from if project.secrets_from.startswith('/') else project.secrets_from})")
     prompt = judge_prompt(project, result, merged_lately(store, project.name, now), local_dir, now.date().isoformat())
     agent = runner.run_agent(project.machine, cwd, prompt, list(TOOLS), denied, run_id,
-                             lambda: False, config.model_for(project, ROLE), schema=SCHEMA)  # a stop lets it finish
+                             lambda: False, config.model_for(project, ROLE), schema=SCHEMA,
+                             tools=READ_TOOLS, persist=False)  # a stop lets it finish
     store.record("run_finished", task=None, project=project.name, run_id=run_id, role=ROLE, models=agent.models,
                  duration_ms=agent.duration_ms, is_error=agent.is_error)
     if agent.is_error or agent.stopped:
