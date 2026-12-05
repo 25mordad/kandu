@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.0 - 2026-12-05
+
+### Features
+- Agents start lean: only their role's tools, no CLAUDE.md, memory, MCP or skills (#162)
+
 ## 2.0.0 - 2026-12-05
 
 ### Breaking
