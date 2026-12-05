@@ -67,6 +67,11 @@ class ConfigTest(unittest.TestCase):
         set_weekly_pace(True, self.local)
         self.assertTrue(load_config(self.local).settings.claude.limits.weekly_pace)
 
+    def test_the_weekly_limit_is_50_when_left_out(self):
+        path = self.local / "kandu.yaml"
+        path.write_text("\n".join(l for l in path.read_text().splitlines() if "weekly_percent:" not in l) + "\n")
+        self.assertEqual(load_config(self.local).settings.claude.limits.weekly_percent, 50)
+
     def test_a_bad_week_start_is_a_config_problem(self):
         path = self.local / "kandu.yaml"
         path.write_text(path.read_text().replace("    weekly_pace: false", "    weekly_pace: false\n    week_starts: friday 8pm"))

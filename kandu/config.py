@@ -80,7 +80,7 @@ class Machine:
 @dataclass
 class ClaudeLimits:
     session_5h_percent: int
-    weekly_percent: int
+    weekly_percent: int = 50         # when kandu.yaml names none
     weekly_pace: bool = False        # spread weekly_percent over the 7 days of Claude's week: day n allows n/7 of it
     week_starts: str | None = None   # "fri 20:00", this machine's time; without it the week starts 7 days before
                                      # the weekly reset `/usage` names

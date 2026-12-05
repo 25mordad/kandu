@@ -62,7 +62,7 @@ class ReadTest(Base):
         self.store.write_current({"supervisor": "asleep", "usage": USAGE})
         status, body = self.get("/api/v1/state")
         self.assertEqual((status, body["supervisor"], body["stop_requested"]), (200, "asleep", False))
-        self.assertEqual(body["limits"], {"session": 70, "week": 60, "weekly_pace": False, "pace": None})
+        self.assertEqual(body["limits"], {"session": 70, "week": 50, "weekly_pace": False, "pace": None})
         self.assertEqual(body["language"], "en")
 
     def test_state_says_while_github_refuses_calls_and_when_kandu_tries_again(self):

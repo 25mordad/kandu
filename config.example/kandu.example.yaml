@@ -28,7 +28,7 @@ claude:
   auth: subscription           # subscription | api_key (api_key: set ANTHROPIC_API_KEY in local/.env)
   limits:
     session_5h_percent: 70     # stop when the 5-hour usage window reaches this
-    weekly_percent: 60         # stop when weekly usage reaches this
+    weekly_percent: 50         # stop when weekly usage reaches this, 1 to 100; 50 when left out
     weekly_pace: false         # spread weekly_percent over the week: day n of Claude's week allows n/7 of it
     # week_starts: fri 20:00    # when the week starts, this machine's time; by default from the reset /usage names
   login_warn_days: 7           # warn this many days before the Claude login expires
