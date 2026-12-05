@@ -618,13 +618,16 @@ class GitHub:
 
     def merged_change(self, repo, number):
         """A merged PR as a change: its title, whether it or the issue it closes carries the breaking mark, and the
-        `Kind` of that issue on its board (None when no closed issue has one)."""
+        `Kind` of that issue on its board, else the PR's own `feature`, `bug` or `chore` label (None when neither)."""
         owner, name = repo.split("/")
         pr = self._graphql(CHANGE_QUERY, owner=owner, name=name, number=int(number))["data"]["repository"]["pullRequest"]
         if pr is None:
             return None
         issues = pr["closingIssuesReferences"]["nodes"]
         kinds = [(item.get("kind") or {}).get("name") for issue in issues for item in issue["projectItems"]["nodes"]]
+        # A PR that closes no issue with a Kind may name its kind as a label: Feature, Bug or Chore.
+        kinds += [label["name"].capitalize() for label in pr["labels"]["nodes"]
+                  if label["name"].capitalize() in ("Feature", "Bug", "Chore")]
         return {"number": pr["number"], "title": pr["title"],
                 "breaking": any(is_breaking({"labels": node["labels"]["nodes"]}) for node in [pr, *issues]),
                 "kind": next((kind for kind in kinds if kind), None)}
