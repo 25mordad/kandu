@@ -62,6 +62,7 @@ Add one short question to `wait_for_user` for each of these. Do not add anything
 - work the PR defers to a later PR
 - a risky area, such as auth, payments or data migrations, changed with no tests
 - something the issue's own work depends on that neither the issue nor the project's memory settles: state what you found and what the choice changes, for example "this script now has no caller; should it stay for later?"
+- a criterion that, as built, goes against how the project already does the same kind of thing, whether the PR's `Clash with the project:` line names it or you find it: name the criterion and the existing case, and ask which one the user wants
 
 Those questions stay open for the user in Didban, so a choice the issue left open is asked, not assumed.
 
