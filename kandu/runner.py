@@ -43,6 +43,7 @@ SECRET_PREFIX = "KANDU_"
 LEAN_ENV = ("CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
 WORK_TOOLS = ("Bash", "Read", "Edit", "Write", "Grep", "Glob", "Monitor", "TaskStop", "WebFetch", "WebSearch")
 READ_TOOLS = ("Bash", "Read", "Grep", "Glob")
+NO_TOOLS = ()  # for a run that decides from its prompt alone, in one turn
 SETUP_MARK = "kandu-setup"  # in a checkout's git folder: what its last setup was for (`Runner.run_test`)
 # What `Runner.clean_task` says of each folder and branch it finds: removed, or why it stays.
 REMOVED = "removed"

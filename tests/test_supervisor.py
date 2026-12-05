@@ -20,7 +20,7 @@ from kandu.config import Rules, load_config
 from kandu.flights import Flights, task_key
 from kandu.notify import Notifier
 from kandu.github import BoardItem, GitHubError, is_breaking
-from kandu.runner import READ_TOOLS, WORK_TOOLS, AgentResult, LocalWork, RunnerError, Unreachable
+from kandu.runner import WORK_TOOLS, AgentResult, LocalWork, RunnerError, Unreachable
 from kandu.state import StateStore
 from kandu.supervisor import CycleStop, Supervisor, read_tasks
 from kandu.usage import Usage, UsageError
@@ -1083,7 +1083,7 @@ class QueenTest(Base):
         self.assertEqual(len(run), 1)
         self.assertIsNone(run[0]["task"])
         self.assertEqual(self.runner.runs[-1].schema, agents.QUEEN_SCHEMA)
-        self.assertEqual((self.runner.runs[-1].tools, self.runner.runs[-1].persist), (READ_TOOLS, False))
+        self.assertEqual((self.runner.runs[-1].tools, self.runner.runs[-1].persist), ((), False))
         self.assertEqual((self.runner.runs[0].tools, self.runner.runs[0].persist), (WORK_TOOLS, True))
 
     def test_she_cannot_send_back_what_the_user_stopped(self):

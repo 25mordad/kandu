@@ -28,7 +28,7 @@ from .flights import Flights
 from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, branch_for, task_blockers, transient
 from .mirror import open_github
 from .notify import CHECK_NOT_RUN, LIVE_DOWN, TESTS_FAIL_IN, notifier_for
-from .runner import (DEFAULT_LOGS_DIR, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
+from .runner import (DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
                      Unreachable, final_result)
 from .state import StateStore
 from .tasks import TaskError
@@ -231,7 +231,7 @@ class Supervisor:
     def __init__(self, config, store, github, runner, usage_reader, local_dir=DEFAULT_LOCAL_DIR, now=None,
                  sleep=time.sleep, flights=None, logs_dir=DEFAULT_LOGS_DIR):
         self.config = config
-        self.logs_dir = Path(logs_dir)  # where the runner keeps each run's log, which the queen is given the end of
+        self.logs_dir = Path(logs_dir)  # where the runner keeps each run's log, whose end code puts in the queen's prompt
         self.flights = flights or Flights(config, store)  # the free flights, which the merge cleanup may end
         self.store = store
         self.github = github
@@ -1867,7 +1867,7 @@ class Supervisor:
         stopped = queen.stopped_tasks(news, [w["task"] for p in view for w in p["waiting"]])
         prompt = agents.queen_prompt(queen.prompt_events(news), view, steps,
                                      settings.queen_max_retries, self.config.settings.language,
-                                     self.logs_dir, self.store.today(), queen.unparked(events),
+                                     self.store.today(), queen.unparked(events),
                                      settings.queen_drop_blockers,
                                      [(key, self._item_text(item.repo, item.number)) for key, (_, item) in zip(keys, backlog)],
                                      [self._stopped_texts(key, events) for key in stopped])
@@ -1878,7 +1878,7 @@ class Supervisor:
         try:
             result = self.runner.run_agent(self.config.settings.brain.machine, str(ROOT), prompt, allowed, denied,
                                            run_id, self._hard_stop, self._model("queen"),
-                                           schema=agents.QUEEN_SCHEMA, tools=READ_TOOLS, persist=False)
+                                           schema=agents.QUEEN_SCHEMA, tools=NO_TOOLS, persist=False)
         finally:
             self.queen_run = None
             self._snapshot("awake")

@@ -590,6 +590,9 @@ class RunnerTest(GitCase):
         args = (self.home / "claude.args").read_text().splitlines()
         self.assertEqual(args[args.index("--tools") + 1], "Bash,Read,Grep,Glob")
         self.assertIn("--no-session-persistence", args)
+        self.runner.run_agent("box", str(self.home), "p", None, [], "r-3", lambda: False, tools=(), persist=False)
+        args = (self.home / "claude.args").read_text().splitlines()
+        self.assertEqual(args[args.index("--tools") + 1], "")
 
     def test_with_no_allow_list_the_run_may_do_everything(self):
         self.runner.run_agent("box", str(self.home), "p", None, [], "r-1", lambda: False)

@@ -332,16 +332,16 @@ def _queen_texts(candidates, stopped):
     return parts
 
 
-def queen_prompt(events, projects, steps, step_limit, language, logs_dir, today, debts=(), drop_blockers=False,
+def queen_prompt(events, projects, steps, step_limit, language, today, debts=(), drop_blockers=False,
                  candidates=(), stopped=()):
-    """`candidates` holds (task, issue text) of each task she may release; `stopped` holds, for each stopped or
+    """She runs with no tools, so everything she decides from is in this prompt.
+    `candidates` holds (task, issue text) of each task she may release; `stopped` holds, for each stopped or
     waiting task, its `task`, `issue` text, `pr` text or None, and `last_run`: what its last run ended with."""
-    facts = [f"- Today: {today}", f"- Language of the brief: {language}", f"- Logs folder: `{logs_dir}`",
-             f"- Read an issue or a PR with: `{show_command('OWNER/REPO', 'NUMBER')}`",
+    facts = [f"- Today: {today}", f"- Language of the brief: {language}",
              f"- Each of {', '.join(f'`{a}`' for a in ('retry', 'rework', 'verify', 'new_task', 'block_on'))} "
              f"may be taken {step_limit} times per task",
              f"- `drop_blocker` is {'on' if drop_blockers else 'off: code refuses it, so do not use it'}"]
-    parts = [_read("queen.md"), _read("turns.md"), "## This look", *facts, "## Projects", "```json",
+    parts = [_read("queen.md"), "## This look", *facts, "## Projects", "```json",
              json.dumps(projects, ensure_ascii=False, indent=2), "```", "## Your steps so far on these tasks", "```json",
              json.dumps(steps, ensure_ascii=False, indent=2), "```", "## Events since your last look", "```json",
              json.dumps(events, ensure_ascii=False, indent=2), "```"]
