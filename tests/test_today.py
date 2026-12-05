@@ -104,7 +104,7 @@ LINES = ("const esc = ", "const locale = ", "const t = ", "const num = ", "const
          "const fillIn = ", "const overLimit = ", "const ON_THE_WAY = ", "const STAGES = ", "const STAGE_OF = ",
          "const DOTS_SHOWN = ", "const HIVE_CELLS = ", "const DOT_ORDER = ", "const WAIT_ORDER = ", "const EVENT_TONES = ")
 FUNCTIONS = ("tr", "stopWord", "stateChip", "gauge", "mergeMode", "fields", "statusText", "waitItems", "waitView", "todaySentence",
-             "healthItems", "dotKind", "flightPaths", "hiveCells", "eventTone", "eventLine", "todayEvents", "briefMeta",
+             "healthItems", "weekLabel", "weekLimit", "dotKind", "flightPaths", "hiveCells", "eventTone", "eventLine", "todayEvents", "briefMeta",
              "healthHtml", "sentenceHtml", "waitsHtml", "pathsHtml", "hiveHtml", "eventsHtml", "briefHtml")
 
 

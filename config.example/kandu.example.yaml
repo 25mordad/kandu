@@ -29,6 +29,8 @@ claude:
   limits:
     session_5h_percent: 70     # stop when the 5-hour usage window reaches this
     weekly_percent: 60         # stop when weekly usage reaches this
+    weekly_pace: false         # spread weekly_percent over the week: day n of Claude's week allows n/7 of it
+    # week_starts: fri 20:00    # when the week starts, this machine's time; by default from the reset /usage names
   login_warn_days: 7           # warn this many days before the Claude login expires
   models:                      # optional; worker, reviewer, splitter, live_check, queen or bazras. A role not named runs on Claude's default.
                                # A project's own `models` in projects.yaml wins for its runs, except the queen's

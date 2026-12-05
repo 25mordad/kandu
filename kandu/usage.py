@@ -86,10 +86,60 @@ def read_usage():
         raise UsageError("claude gave no JSON result") from e
 
 
-def over_limit(usage, limits):
-    """Returns why usage is over a limit, or None if it is under both."""
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+@dataclass
+class Pace:
+    day: int            # the day of Claude's week, 1 to 7
+    allowed: int        # the weekly percent usage may reach until the next step
+    next_step: str      # when the next day starts and `allowed` grows, as an ISO time
+
+
+def week_start(limits, week_resets, now):
+    """When this week of Claude's started: from `week_starts` when set, else 7 days before the weekly reset `/usage`
+    named. None when neither is known."""
+    if limits.week_starts:
+        day, at = limits.week_starts.split()
+        hour, minute = (int(x) for x in at.split(":"))
+        start = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        start -= timedelta(days=(now.weekday() - DAYS.index(day)) % 7)
+        return start - timedelta(days=7) if start > now else start
+    if not week_resets:
+        return None
+    try:
+        start = datetime.fromisoformat(week_resets) - timedelta(days=7)
+    except ValueError:
+        return None
+    while start > now:  # a reset already past, or one read long ago, still names the same weekday and hour
+        start -= timedelta(days=7)
+    while start + timedelta(days=7) <= now:
+        start += timedelta(days=7)
+    return start
+
+
+def pace(limits, week_resets, now=None):
+    """The weekly pace now, or None when it is off or the week's start is not known.
+
+    Day n of the week allows n/7 of `weekly_percent`, so what a day leaves unused carries to the next ones."""
+    if not limits.weekly_pace:
+        return None
+    now = now or datetime.now().astimezone()
+    start = week_start(limits, week_resets, now)
+    if start is None:
+        return None
+    day = min(7, int((now - start) / timedelta(days=1)) + 1)
+    return Pace(day, round(limits.weekly_percent * day / 7), (start + timedelta(days=day)).isoformat(timespec="seconds"))
+
+
+def over_limit(usage, limits, now=None):
+    """Returns why usage is over a limit, or None if it is under every one."""
     if usage.session >= limits.session_5h_percent:
         return f"5-hour usage at {usage.session}%, limit {limits.session_5h_percent}%"
     if usage.week >= limits.weekly_percent:
         return f"weekly usage at {usage.week}%, limit {limits.weekly_percent}%"
+    today = pace(limits, usage.week_resets, now)
+    if today is not None and usage.week >= today.allowed:
+        return (f"weekly usage at {usage.week}%, day {today.day} of 7 allows {today.allowed}% "
+                f"until {today.next_step}")
     return None

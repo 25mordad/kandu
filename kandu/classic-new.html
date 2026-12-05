@@ -1041,6 +1041,9 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "memory_declined": "No PR with its memory, as you chose; it is archived here.",
   "memory_none": "Kandu had no memory of it.",
   "clean_merged": "Clean up after a merge",
+  "weekly_pace": "Spread the weekly limit over the week",
+  "weekly_pace_hint": "On: day n of Claude's week (it starts when /usage says the weekly limit resets, or at week_starts in kandu.yaml) allows n/7 of the weekly limit, so new work holds once today's share is used. What a day leaves unused carries to the next.",
+  "pace_day": "day {d} of 7",
   "switch_reference_copy": "Give runs a read-only copy of a task's reference",
   "reference_copy_hint": "On: a task whose Reference names paths in another project's repo from your registry gets a read-only copy of only those paths in its run's own folder, removed when the run ends. Never from a private repo into a run on a public one.",
   "clean_merged_hint": "On: once a task's PR is merged, its folders beside the repo and its kandu/ branches, here and on GitHub, are removed. A folder with work that is not in the PR stays, and its task says why.",
@@ -1599,6 +1602,9 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "memory_declined": "به انتخاب تو، PR حافظه ساخته نشد؛ حافظه‌اش این‌جا بایگانی شد.",
   "memory_none": "کندو حافظه‌ای از آن نداشت.",
   "clean_merged": "پاک‌سازی بعد از ادغام",
+  "weekly_pace": "تقسیم سقف هفتگی بر روزهای هفته",
+  "weekly_pace_hint": "روشن: روز n از هفتهٔ Claude (از وقتی که /usage می‌گوید سقف هفتگی ریست می‌شود، یا week_starts در kandu.yaml) تا n/7 از سقف هفتگی اجازه دارد، پس وقتی سهم امروز تمام شد کار تازه‌ای شروع نمی‌شود. آنچه یک روز مصرف نکند به روزهای بعد می‌رسد.",
+  "pace_day": "روز {d} از ۷",
   "switch_reference_copy": "به اجراها نسخه‌ی فقط‌خواندنیِ مرجع تسک داده شود",
   "reference_copy_hint": "روشن: تسکی که «مرجع»ش مسیرهایی از ریپوی پروژه‌ی دیگری از رجیستری را نام می‌برد، فقط همان مسیرها را به‌صورت نسخه‌ی فقط‌خواندنیِ در پوشه‌ی خودِ اجرا می‌گیرد و با پایان اجرا پاک می‌شود. هیچ‌وقت از ریپوی خصوصی به اجرایی روی ریپوی عمومی نمی‌رود.",
   "clean_merged_hint": "روشن: وقتی PR یک تسک ادغام شد، پوشه‌هایش کنار ریپو و شاخه‌های kandu/ آن، این‌جا و در گیت‌هاب، پاک می‌شوند. پوشه‌ای که کاری بیرون از PR دارد می‌ماند و تسکش می‌گوید چرا.",
@@ -1966,6 +1972,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "reference_copied": "به اجرا نسخه‌ی فقط‌خواندنیِ مرجع داده شد",
   "reference_note": "مرجع کپی نشد (یادداشت روی تسک)",
   "clean_merged_changed": "پاک‌سازی بعد از ادغام روشن یا خاموش شد",
+  "weekly_pace_changed": "تقسیم سقف هفتگی روشن یا خاموش شد",
   "run_tmp_changed": "پوشهٔ موقت اجرای یک ماشین روشن، خاموش یا عوض شد",
   "flight_ended": "پرواز آزاد خودش بسته شد",
   "flight_left_open": "تسک بدون ادغام بسته شد و پرواز آزادش هنوز باز است",
@@ -2706,7 +2713,7 @@ function renderStats(s) {
   const use = (key, long, value, limit) => value === undefined || value === null
     ? schip(t(key), "—", {after: `<bdi class="of">${pct(limit)}</bdi>`, attrs: "data-limits", title: `${long} · ${t("limit")} ${pct(limit)}`})
     : schip(t(key), pct(value), {after: `<bdi class="of">${pct(limit)}</bdi>`, attrs: "data-limits", tone: value >= limit ? "over" : "", bar: {value, limit, over: value >= limit}, title: `${long} · ${t("limit")} ${pct(limit)}`});
-  const chips = [use("s_session", t("session"), s.usage?.session, s.limits.session), use("s_week", t("week"), s.usage?.week, s.limits.week),
+  const chips = [use("s_session", t("session"), s.usage?.session, s.limits.session), use("s_week", weekLabel(s), s.usage?.week, weekLimit(s)),
     schip(t("s_bees"), s.parallel ? `${num(workers.length)}/${num(s.parallel.total)}` : num(workers.length), {attrs: s.parallel ? "data-parallel" : "", title: t("active_workers")}),
     schip(t("s_yours"), num(s.waits_for_you || 0), {tone: s.waits_for_you ? "hot" : "", title: t("waits_for_you_count")}),
     schip(t("s_debt"), lastQueue ? num(debtCount()) : "—", {title: t("debt")}),
@@ -3169,10 +3176,19 @@ async function saveTelegram(button) {
   await refreshState().catch(() => {});
 }
 
+// With the weekly pace on, the weekly gauge measures against today's share, and says which day of the week it is.
+function weekLimit(s) { return s.limits?.pace?.allowed ?? s.limits?.week; }
+function weekLabel(s) { return s.limits?.pace ? `${t("week")} · ${fillIn("pace_day", {d: num(s.limits.pace.day)})}` : t("week"); }
+
+async function changeWeeklyPace(box) {
+  renderSettings.key = null;  // Whatever the answer, the next state draws what the server kept.
+  if (!await act(box, `/weekly-pace?enabled=${box.checked}`)) refreshState().catch(() => {});
+}
+
 function renderSettings(s) {
   if (tab !== "settings") return;
   const rows = s.project_settings || [];
-  const key = JSON.stringify([lang, s.archived_projects, rows, s.clean_merged, s.reference_copy, s.default_look, s.pace, s.parallel?.total, s.machines]);
+  const key = JSON.stringify([lang, s.archived_projects, rows, s.limits, s.clean_merged, s.reference_copy, s.default_look, s.pace, s.parallel?.total, s.machines]);
   if (key === renderSettings.key) return;
   renderSettings.key = key;
   const name = p => encodeURIComponent(p.name);
@@ -3194,7 +3210,7 @@ function renderSettings(s) {
     ${pace.wake_every_minutes ? `<div class="pace-row"><span>${t("pace_wake")}</span>${stepper(pace.wake_every_minutes, "/pace?wake_every_minutes={n}", t("pace_wake"), 5)}</div>` : ""}
     ${pace.max_cycle_minutes ? `<div class="pace-row"><span>${t("pace_cycle")}</span>${stepper(pace.max_cycle_minutes, "/pace?max_cycle_minutes={n}", t("pace_cycle"), 5)}</div>` : ""}
 `;
-  $("cleanmerged").innerHTML = `<label title="${esc(t("clean_merged_hint"))}"><input type="checkbox" data-clean-merged${s.clean_merged ? " checked" : ""}> ${t("clean_merged")}</label><label title="${esc(t("reference_copy_hint"))}"><input type="checkbox" data-reference-copy${s.reference_copy ? " checked" : ""}> ${t("switch_reference_copy")}</label>`;
+  $("cleanmerged").innerHTML = `<label title="${esc(t("weekly_pace_hint"))}"><input type="checkbox" data-weekly-pace${s.limits?.weekly_pace ? " checked" : ""}> ${t("weekly_pace")}</label><label title="${esc(t("clean_merged_hint"))}"><input type="checkbox" data-clean-merged${s.clean_merged ? " checked" : ""}> ${t("clean_merged")}</label><label title="${esc(t("reference_copy_hint"))}"><input type="checkbox" data-reference-copy${s.reference_copy ? " checked" : ""}> ${t("switch_reference_copy")}</label>`;
   $("defaultlook").innerHTML = defaultLookHtml(s.default_look);
   $("runtmpsettings").innerHTML = runTmpCard(s.machines || []);
   const heads = ["setting_pause", "setting_workers", "setting_priority", "setting_tokens", "setting_auto_merge", "setting_frozen", "set_multi_user", "queen_accepts_splits", "queen_answers_one_way", "set_watch_main"];
@@ -4062,6 +4078,7 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => {
   if (e.target.matches?.("[data-setting-pause], [data-setting-splits], [data-setting-one-way], [data-setting-watch-main], [data-setting-auto-merge], [data-setting-frozen], [data-setting-multi-user], [data-setting-tokens]")) changeSetting(e.target);
   if (e.target.matches?.("[data-clean-merged]")) changeCleanMerged(e.target);
+  if (e.target.matches?.("[data-weekly-pace]")) changeWeeklyPace(e.target);
   if (e.target.matches?.("[data-reference-copy]")) changeReferenceCopy(e.target);
   if (e.target.matches?.("[data-default-look]")) changeDefaultLook(e.target);
 });

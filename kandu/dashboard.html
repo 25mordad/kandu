@@ -1162,6 +1162,9 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
   "memory_declined": "No PR with its memory, as you chose; it is archived here.",
   "memory_none": "Kandu had no memory of it.",
   "clean_merged": "Clean up after a merge",
+  "weekly_pace": "Spread the weekly limit over the week",
+  "weekly_pace_hint": "On: day n of Claude's week (it starts when /usage says the weekly limit resets, or at week_starts in kandu.yaml) allows n/7 of the weekly limit, so new work holds once today's share is used. What a day leaves unused carries to the next.",
+  "pace_day": "day {d} of 7",
   "clean_merged_hint": "On: once a task's PR is merged, its folders beside the repo and its kandu/ branches, here and on GitHub, are removed. A folder with work that is not in the PR stays, and its task says why.",
   "kept_after_merge": "Stayed after the merge",
   "bazras_all_well": "All was well",
@@ -1744,6 +1747,9 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
   "memory_declined": "به انتخاب تو، PR حافظه ساخته نشد؛ حافظه‌اش این‌جا بایگانی شد.",
   "memory_none": "کندو حافظه‌ای از آن نداشت.",
   "clean_merged": "پاک‌سازی بعد از ادغام",
+  "weekly_pace": "تقسیم سقف هفتگی بر روزهای هفته",
+  "weekly_pace_hint": "روشن: روز n از هفتهٔ Claude (از وقتی که /usage می‌گوید سقف هفتگی ریست می‌شود، یا week_starts در kandu.yaml) تا n/7 از سقف هفتگی اجازه دارد، پس وقتی سهم امروز تمام شد کار تازه‌ای شروع نمی‌شود. آنچه یک روز مصرف نکند به روزهای بعد می‌رسد.",
+  "pace_day": "روز {d} از ۷",
   "clean_merged_hint": "روشن: وقتی PR یک تسک ادغام شد، پوشه‌هایش کنار ریپو و شاخه‌های kandu/ آن، این‌جا و در گیت‌هاب، پاک می‌شوند. پوشه‌ای که کاری بیرون از PR دارد می‌ماند و تسکش می‌گوید چرا.",
   "kept_after_merge": "بعد از ادغام ماند",
   "bazras_all_well": "همه درست بود",
@@ -2075,6 +2081,7 @@ button.pdot:focus-visible { outline:2px solid var(--honey); outline-offset:1px; 
   "clean_kept": "بعد از ادغام نگه داشته شد",
   "clean_finished": "پاک‌سازی بعد از ادغام تمام شد",
   "clean_merged_changed": "پاک‌سازی بعد از ادغام روشن یا خاموش شد",
+  "weekly_pace_changed": "تقسیم سقف هفتگی روشن یا خاموش شد",
   "run_tmp_changed": "پوشهٔ موقت اجرای یک ماشین روشن، خاموش یا عوض شد",
   "flight_ended": "پرواز آزاد خودش بسته شد",
   "flight_left_open": "تسک بدون ادغام بسته شد و پرواز آزادش هنوز باز است",
@@ -2756,7 +2763,7 @@ function renderStats(s) {
   const wake = `<div class="card stat"><div class="stat-label">${t("next_wake")}</div><div class="stat-value stat-small">${wakeText(s)}</div></div>`;
   const parked = debtCount();
   const debt = `<div class="card stat"><div class="stat-label">${t("debt")}</div><div class="stat-value${lastQueue ? "" : " muted"}">${lastQueue ? num(parked) : "—"}</div></div>`;
-  $("stats").innerHTML = meter(t("session"), s.usage?.session, s.limits.session) + meter(t("week"), s.usage?.week, s.limits.week) + bees + yours + debt + wake + backupCard(s.backup) + upstreamCard(s.upstream) + dropCard(s.drop_blockers) + requestsCard(s.show_requests) + releaseCard(s.version);
+  $("stats").innerHTML = meter(t("session"), s.usage?.session, s.limits.session) + meter(weekLabel(s), s.usage?.week, weekLimit(s)) + bees + yours + debt + wake + backupCard(s.backup) + upstreamCard(s.upstream) + dropCard(s.drop_blockers) + requestsCard(s.show_requests) + releaseCard(s.version);
 }
 
 // Kandu's version, and «Cut a release», which shows the proposal first.
@@ -3000,7 +3007,7 @@ function healthItems(s) {
   return [
     {kind: "state", tone: {awake: "green", holding: "amber", refused: "amber", stopped: "red"}[chip.kind] || "muted", text: chip.long, tab: "activity"},
     {kind: "bar", name: t("session"), value: s.usage?.session ?? null, limit: s.limits.session, tab: "days"},
-    {kind: "bar", name: t("week"), value: s.usage?.week ?? null, limit: s.limits.week, tab: "days"},
+    {kind: "bar", name: weekLabel(s), value: s.usage?.week ?? null, limit: weekLimit(s), tab: "days"},
     {kind: "bees", tone: "muted", text: fillIn("health_bees", {n: num((s.workers || []).length), most: most ? num(most) : "—"}), tab: "tasks"},
     ...(s.unreachable_machines || []).map(m => ({kind: "machine", tone: "red", text: fillIn("health_machine", {machine: m.machine, since: when(m.since)}), tab: "tasks"})),
   ];
@@ -3145,7 +3152,7 @@ function stopWord(s) {
 function stateChip(s) {
   const refused = githubRefused(s);
   const usage = s.usage || {}, limits = s.limits || {};
-  const holding = usage.session >= limits.session || usage.week >= limits.week;
+  const holding = usage.session >= limits.session || usage.week >= (limits.pace?.allowed ?? limits.week);
   const kind = s.stop_requested ? "stopped" : refused ? "refused" : holding ? "holding" : s.supervisor === "awake" ? "awake" : "asleep";
   const short = s.stop_requested ? stopWord(s) : t(s.supervisor === "awake" ? "chip_awake" : s.supervisor ? "chip_asleep" : "chip_never");
   const next = s.stop_requested ? "" : !s.timer_on ? t("chip_timer_off") : s.next_wake ? t("chip_wakes").replace("{at}", clock(s.next_wake)) : "";
@@ -3160,7 +3167,7 @@ function gauge(name, value, limit) {
 }
 
 function gauges(s) {
-  return gauge(t("session"), s.usage?.session, s.limits.session) + gauge(t("week"), s.usage?.week, s.limits.week);
+  return gauge(t("session"), s.usage?.session, s.limits.session) + gauge(weekLabel(s), s.usage?.week, weekLimit(s));
 }
 
 // Didban in the wide header: one button, marked while its session is open, when it goes to the session. More
@@ -3522,6 +3529,10 @@ async function changeStep(button) {
 
 // The Settings page: the projects, in the registry's order, each opening its settings in a pop-up; beside them the
 // usage limits, the machines, and Kandu's own switches and pace, which change at once as before.
+// With the weekly pace on, the weekly gauge measures against today's share, and says which day of the week it is.
+function weekLimit(s) { return s.limits?.pace?.allowed ?? s.limits?.week; }
+function weekLabel(s) { return s.limits?.pace ? `${t("week")} · ${fillIn("pace_day", {d: num(s.limits.pace.day)})}` : t("week"); }
+
 function renderSettings(s) {
   if (tab !== "settings") return;
   const projects = settingsProjects(s, lastQueue);
@@ -3876,7 +3887,7 @@ function kanduHtml(s) {
     <button type="button" class="textbtn" data-backup>${t("change")}</button></div>` : "";
   const paceRow = (label, value, path, step) => value ? `<div class="side-row"><span class="side-label">${t(label)}</span>${stepper(value, path, t(label), step)}</div>` : "";
   return `<div class="side-head"><b>${t("kandu_itself")}</b></div>
-    ${flag(s.clean_merged, "clean_merged", "/clean-merged", "clean_merged_hint")}${flag(s.drop_blockers, "switch_drop_blockers", "/drop-blockers")}${flag(s.reference_copy, "switch_reference_copy", "/reference-copy", "reference_copy_hint")}${flag(s.show_requests, "switch_requests", "/requests")}${s.default_look ? defaultLookHtml(s.default_look) : ""}${backup}
+    ${flag(s.limits?.weekly_pace, "weekly_pace", "/weekly-pace", "weekly_pace_hint")}${flag(s.clean_merged, "clean_merged", "/clean-merged", "clean_merged_hint")}${flag(s.drop_blockers, "switch_drop_blockers", "/drop-blockers")}${flag(s.reference_copy, "switch_reference_copy", "/reference-copy", "reference_copy_hint")}${flag(s.show_requests, "switch_requests", "/requests")}${s.default_look ? defaultLookHtml(s.default_look) : ""}${backup}
     ${paceRow("pace_workers", s.parallel?.total, "/parallel?total={n}", 1)}${paceRow("pace_wake", pace.wake_every_minutes, "/pace?wake_every_minutes={n}", 5)}${paceRow("pace_cycle", pace.max_cycle_minutes, "/pace?max_cycle_minutes={n}", 5)}
     <div class="side-note">${t("pace_hint")}</div>`;
 }

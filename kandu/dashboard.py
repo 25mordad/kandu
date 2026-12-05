@@ -21,11 +21,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
-                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
+                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
                      set_default_look, set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
 from .github import AGENT_LABEL, GitHubError, task_blockers
 from . import telegram_bot
+from .usage import pace as pace_now
 from .mirror import FRESH_SECONDS, open_github
 from .runner import DEFAULT_LOGS_DIR
 from .state import PROJECT_SETTINGS, StateStore, is_project_setting
@@ -367,7 +368,8 @@ class Api:
             "archived_projects": [{"name": p.name, "description": p.description} for p in self.config.archived],
             "language": self.config.settings.language,
             "machines": self._machines(),
-            "limits": {"session": limits.session_5h_percent, "week": limits.weekly_percent},
+            "limits": {"session": limits.session_5h_percent, "week": limits.weekly_percent,
+                       "weekly_pace": limits.weekly_pace, "pace": self._weekly_pace()},
             "parallel": self._parallel(),
             "pace": self._pace(),
             "main_red": self._main_red(),
@@ -1212,6 +1214,24 @@ class Api:
         self.store.record("reference_copy_changed", enabled=enabled == "true")
         return {"reference_copy": enabled == "true"}
 
+    def _weekly_pace(self):
+        """Today's step of the weekly pace, from the week's reset the last cycle read; None when it is off or unknown."""
+        today = pace_now(self.config.settings.claude.limits, (self.store.read_current().get("usage") or {}).get("week_resets"))
+        return today and {"day": today.day, "allowed": today.allowed, "next_step": today.next_step}
+
+    def change_weekly_pace(self, query):
+        """Turns the weekly pace on or off, through the config. The next cycle uses it."""
+        enabled = query.get("enabled", [""])[0]
+        if enabled not in ("true", "false"):
+            raise ApiError(400, "give enabled=true or enabled=false")
+        try:
+            set_weekly_pace(enabled == "true", self.local_dir)
+        except ConfigError as e:
+            raise ApiError(400, e.problems[0]) from None
+        self.config.settings.claude.limits.weekly_pace = enabled == "true"
+        self.store.record("weekly_pace_changed", enabled=enabled == "true")
+        return {"weekly_pace": enabled == "true", "pace": self._weekly_pace()}
+
     def change_clean_merged(self, query):
         """Turns the cleanup after a merge on or off, through the config. The next cycle uses it."""
         enabled = query.get("enabled", [""])[0]
@@ -1617,6 +1637,7 @@ ROUTES = [
     ("POST", "/telegram/test", Api.telegram_test),
     ("POST", "/telegram/buttons", Api.telegram_buttons),
     ("POST", "/clean-merged", Api.change_clean_merged),
+    ("POST", "/weekly-pace", Api.change_weekly_pace),
     ("POST", "/drop-blockers/{owner}/{repo}/{number}", Api.drop_blocker),
     ("POST", "/stop", Api.stop),
     ("POST", "/resume", Api.resume),

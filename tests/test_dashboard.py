@@ -62,7 +62,7 @@ class ReadTest(Base):
         self.store.write_current({"supervisor": "asleep", "usage": USAGE})
         status, body = self.get("/api/v1/state")
         self.assertEqual((status, body["supervisor"], body["stop_requested"]), (200, "asleep", False))
-        self.assertEqual(body["limits"], {"session": 70, "week": 60})
+        self.assertEqual(body["limits"], {"session": 70, "week": 60, "weekly_pace": False, "pace": None})
         self.assertEqual(body["language"], "en")
 
     def test_state_says_while_github_refuses_calls_and_when_kandu_tries_again(self):
@@ -637,7 +637,7 @@ class ControlTest(Base):
         limits = load_config(self.root / "local").settings.claude.limits
         self.assertEqual((limits.session_5h_percent, limits.weekly_percent), (85, 40))
         self.assertIn("# stop when weekly usage", (self.root / "local" / "kandu.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(self.get("/api/v1/state")[1]["limits"], {"session": 85, "week": 40})
+        self.assertEqual(self.get("/api/v1/state")[1]["limits"], {"session": 85, "week": 40, "weekly_pace": False, "pace": None})
         self.assertEqual(self.store.last_event("limits_changed")["week"], 40)
 
     def test_a_wrong_limit_changes_nothing(self):
@@ -1501,7 +1501,7 @@ class FrameTest(unittest.TestCase):
     def test_the_usage_bars_show_each_usage_against_its_limit(self):
         gauges = self.function("gauges")
         self.assertIn('gauge(t("session"), s.usage?.session, s.limits.session)', gauges)
-        self.assertIn('gauge(t("week"), s.usage?.week, s.limits.week)', gauges)
+        self.assertIn('gauge(weekLabel(s), s.usage?.week, weekLimit(s))', gauges)
         self.assertIn('$("gauges").innerHTML = gauges(s);', self.page)
 
     @unittest.skipUnless(NODE, "needs node to run the page's script")

@@ -27,6 +27,7 @@ CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MODEL = re.compile(r"[a-z][\w.\[\]-]*")  # It reaches `claude --model`, so it cannot be a flag.
 GIT_NAME = re.compile(r"\w[\w./-]*")  # a remote or branch that reaches git as an argument, so never a flag
 TECHNICAL_DEBT = "Technical debt"
+WEEK_STARTS = re.compile(r"(mon|tue|wed|thu|fri|sat|sun) ([01]\d|2[0-3]):[0-5]\d")
 SPLIT_APPROVALS = ("user", "queen")   # who accepts a split proposal; the dashboard's switch wins over the registry
 BOARD_COLUMNS = ("Backlog", TECHNICAL_DEBT, "Ready", "In progress", "In review", "Needs info", "Needs split", "Blocked", "Done")
 BOARD_FIELDS = {"Priority": ("High", "Medium", "Low"), "Kind": ("Bug", "Feature", "Chore"),
@@ -80,6 +81,9 @@ class Machine:
 class ClaudeLimits:
     session_5h_percent: int
     weekly_percent: int
+    weekly_pace: bool = False        # spread weekly_percent over the 7 days of Claude's week: day n allows n/7 of it
+    week_starts: str | None = None   # "fri 20:00", this machine's time; without it the week starts 7 days before
+                                     # the weekly reset `/usage` names
 
 
 @dataclass
@@ -421,6 +425,9 @@ def _check_settings(s, problems):
     _check_one_of(s.claude.auth, ("subscription", "api_key"), "claude.auth", problems)
     _check_percent(s.claude.limits.session_5h_percent, "claude.limits.session_5h_percent", problems)
     _check_percent(s.claude.limits.weekly_percent, "claude.limits.weekly_percent", problems)
+    if s.claude.limits.week_starts is not None and not WEEK_STARTS.fullmatch(s.claude.limits.week_starts):
+        problems.append(f"claude.limits.week_starts: give a day and a time such as 'fri 20:00', "
+                        f"got {s.claude.limits.week_starts!r}")
     _check_positive(s.claude.login_warn_days, "claude.login_warn_days", problems)
     for role, model in s.claude.models.items():
         _check_one_of(role, MODEL_ROLES, "claude.models", problems)
@@ -554,6 +561,21 @@ def _check_upstream(s, projects, problems):
         project = next((p for p in projects if p.name == u.project), None)
         if project is None or project.board is None:
             problems.append(f"upstream.project: must name a project with a board, Kandu's own repo, got {u.project!r}")
+
+
+def set_weekly_pace(enabled, local_dir=DEFAULT_LOCAL_DIR):
+    """Turns the weekly pace on or off in `kandu.yaml`'s `claude.limits`, line by line: the line goes right after
+    `weekly_percent`, at its indent, when it is not there yet."""
+    path = Path(local_dir) / "kandu.yaml"
+    text, value = path.read_text(encoding="utf-8"), "true" if enabled else "false"
+    text, found = re.subn(r"^(\s+weekly_pace:\s*)(true|false)", rf"\g<1>{value}", text, flags=re.MULTILINE)
+    if found == 0:
+        text, found = re.subn(r"^(\s+)(weekly_percent:.*)$", rf"\g<1>\g<2>\n\g<1>weekly_pace: {value}", text,
+                              count=1, flags=re.MULTILINE)
+    loaded = ((yaml.safe_load(text) or {}).get("claude") or {}).get("limits") or {}
+    if found != 1 or loaded.get("weekly_pace") is not enabled:
+        raise ConfigError(["claude.limits.weekly_pace: could not be written; change it in kandu.yaml by hand"])
+    _replace_file(path, text)
 
 
 def set_limits(session, week, local_dir=DEFAULT_LOCAL_DIR):

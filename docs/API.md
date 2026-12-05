@@ -51,6 +51,7 @@ Reads are open on the bound address. Every `POST` needs `Authorization: Bearer <
 | POST | `/api/v1/projects/detect` | read the copy at `?machine=&path=` (and optional `repo=owner/name`) and propose a project entry; changes nothing |
 | POST | `/api/v1/projects` | add a project from the fields of a proposal, with `run` (`clone` or `in-place`) chosen by the user; clones the copy and creates the family's board when missing, then runs the doctor's checks for it |
 | POST | `/api/v1/clean-merged` | `enabled=true` or `false`: turn the cleanup after a merge on or off, in `kandu.yaml`; on is the default; answers `{"clean_merged": false}` |
+| POST | `/api/v1/weekly-pace` | turn the weekly pace on or off (`enabled=true` or `false`), written to `claude.limits.weekly_pace` in `kandu.yaml`; the next cycle uses it; logged as `weekly_pace_changed`. `/state`'s `limits.pace` gives today's step: `day`, `allowed` and `next_step`, or null when it is off or the week's start is unknown |
 | POST | `/api/v1/reference-copy` | `enabled=true` or `false`: turn the read-only copy of a task's reference on or off, in `kandu.yaml`; off is the default; answers `{"reference_copy": true}` |
 | POST | `/api/v1/stop` | stop the supervisor; running agents are killed |
 | POST | `/api/v1/resume` | allow the next cycle to run |
