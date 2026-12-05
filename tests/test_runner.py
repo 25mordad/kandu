@@ -13,7 +13,7 @@ from unittest import mock
 from kandu import ghmeter
 from kandu.config import Config, Machine, Project, Setup
 from kandu.runner import (READ_TOOLS, WORK_TOOLS, KEPT_CHECKED_OUT, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, Host, LocalWork, Runner,
-                          RunnerError, SCOPE_PROBE, Unreachable, child_env, repo_path)
+                          RunnerError, SCOPE_PROBE, Unreachable, child_env, final_result, repo_path)
 
 import tempfile as _tempfile
 from kandu import ghmeter as _ghmeter
@@ -1048,6 +1048,31 @@ class RunFolderTest(GitCase):
         orphan = self.old_folder("kandu-left-1")
         self.assertEqual(self.runner.run_command(self.project(), str(self.home), "true", "run-n"), 0)
         self.assertFalse(orphan.exists())
+
+
+class FinalResultTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def log(self, *events):
+        path = self.dir / "run.jsonl"
+        path.write_text("".join(json.dumps(e) + "\n" for e in events) + "not json\n")
+        return path
+
+    def test_a_structured_output_comes_back_as_json(self):
+        path = self.log({"type": "assistant"},
+                        {"type": "result", "result": "", "structured_output": {"status": "blocked", "reason": "no key"}})
+        self.assertEqual(json.loads(final_result(path)), {"status": "blocked", "reason": "no key"})
+
+    def test_a_plain_result_comes_back_as_its_text(self):
+        self.assertEqual(final_result(self.log({"type": "result", "result": "the reply"})), "the reply")
+
+    def test_a_log_with_no_result_gives_an_empty_text(self):
+        self.assertEqual(final_result(self.log({"type": "assistant"})), "")
+
+    def test_a_missing_log_gives_none(self):
+        self.assertIsNone(final_result(self.dir / "missing.jsonl"))
 
 
 if __name__ == "__main__":

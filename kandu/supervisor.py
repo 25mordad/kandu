@@ -29,7 +29,7 @@ from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, bran
 from .mirror import open_github
 from .notify import CHECK_NOT_RUN, LIVE_DOWN, TESTS_FAIL_IN, notifier_for
 from .runner import (DEFAULT_LOGS_DIR, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
-                     Unreachable)
+                     Unreachable, final_result)
 from .state import StateStore
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries
@@ -229,8 +229,9 @@ def _at_work(item, events, github):
 
 class Supervisor:
     def __init__(self, config, store, github, runner, usage_reader, local_dir=DEFAULT_LOCAL_DIR, now=None,
-                 sleep=time.sleep, flights=None):
+                 sleep=time.sleep, flights=None, logs_dir=DEFAULT_LOGS_DIR):
         self.config = config
+        self.logs_dir = Path(logs_dir)  # where the runner keeps each run's log, which the queen is given the end of
         self.flights = flights or Flights(config, store)  # the free flights, which the merge cleanup may end
         self.store = store
         self.github = github
@@ -1863,10 +1864,13 @@ class Supervisor:
         view = self._project_view(items, backlog, events, by_hand, splits)
         tasks = sorted({e["task"] for e in news if e.get("task")} | {w["task"] for p in view for w in p["waiting"]})
         steps = {task: done for task, done in queen.steps_on(events, tasks).items() if done}
+        stopped = queen.stopped_tasks(news, [w["task"] for p in view for w in p["waiting"]])
         prompt = agents.queen_prompt(queen.prompt_events(news), view, steps,
                                      settings.queen_max_retries, self.config.settings.language,
-                                     DEFAULT_LOGS_DIR, self.store.today(), queen.unparked(events),
-                                     settings.queen_drop_blockers)
+                                     self.logs_dir, self.store.today(), queen.unparked(events),
+                                     settings.queen_drop_blockers,
+                                     [(key, self._item_text(item.repo, item.number)) for key, (_, item) in zip(keys, backlog)],
+                                     [self._stopped_texts(key, events) for key in stopped])
         allowed, denied = agents.role_tools(self._rules("queen"))
         run_id = new_run_id(self.now())
         self.queen_run = run_id
@@ -1898,6 +1902,32 @@ class Supervisor:
             return False
         self._finish_look(run_id, report["brief"], report["decisions"], events, keys, hand_keys, split_keys)
         return True
+
+    def _item_text(self, repo, number):
+        """An issue or a PR as `kandu.show` prints it, from Kandu's copy."""
+        try:
+            return show.render(self.github.item(repo, number))
+        except GitHubError:
+            return f"Kandu could not read {repo}#{number} from its copy."
+
+    def _stopped_texts(self, key, events):
+        """What she needs to judge a stopped or waiting task: its issue, its PR if it has one, and what its last
+        run ended with."""
+        repo, _, number = key.rpartition("#")
+        number = int(number)
+        try:
+            pr = self.github.find_pr(repo, number)
+        except GitHubError:
+            pr = None
+        run_id = queen.last_run(events, key)
+        if run_id is None:
+            last = "The task has no run yet."
+        else:
+            result = final_result(self.logs_dir / f"{run_id}.jsonl")
+            last = (f"The log of run {run_id} is missing." if result is None
+                    else result or f"Run {run_id} ended with no result message.")
+        return {"task": key, "issue": self._item_text(repo, number),
+                "pr": self._item_text(repo, pr["number"]) if pr else None, "last_run": last}
 
     def _finish_look(self, run_id, brief, decisions, events, keys, hand_keys, split_keys):
         refused, released = self._carry_out(decisions, events)

@@ -305,7 +305,37 @@ def notes_prompt(project, repo, number, pr, notes, local_dir=DEFAULT_LOCAL_DIR, 
                       *_memory(project, local_dir), *_copies(copy, [(repo, number), (repo, pr)])])
 
 
-def queen_prompt(events, projects, steps, step_limit, language, logs_dir, today, debts=(), drop_blockers=False):
+QUEEN_ITEM_CHARS = 4000  # an issue's or a PR's text in her prompt is cut here
+QUEEN_RESULT_CHARS = 2000  # a last run's result in her prompt is cut here
+
+
+def _cut(text, limit):
+    text = text.rstrip("\n")
+    return text if len(text) <= limit else f"{text[:limit]}\n[cut at {limit} characters]"
+
+
+def _queen_texts(candidates, stopped):
+    """From Kandu's copy: the issue of each task she may release, and the issue, PR and last run's result of each
+    stopped or waiting task, so she need not read them herself."""
+    parts = []
+    if candidates:
+        parts.append("## Issues of the tasks you may release")
+        for task, issue in candidates:
+            parts += [f"### {task}", _cut(issue, QUEEN_ITEM_CHARS)]
+    if stopped:
+        parts.append("## Stopped and waiting tasks")
+        for entry in stopped:
+            parts += [f"### {entry['task']}", "#### Its issue", _cut(entry["issue"], QUEEN_ITEM_CHARS)]
+            if entry.get("pr"):
+                parts += ["#### Its PR", _cut(entry["pr"], QUEEN_ITEM_CHARS)]
+            parts += ["#### What its last run ended with", _cut(entry["last_run"], QUEEN_RESULT_CHARS)]
+    return parts
+
+
+def queen_prompt(events, projects, steps, step_limit, language, logs_dir, today, debts=(), drop_blockers=False,
+                 candidates=(), stopped=()):
+    """`candidates` holds (task, issue text) of each task she may release; `stopped` holds, for each stopped or
+    waiting task, its `task`, `issue` text, `pr` text or None, and `last_run`: what its last run ended with."""
     facts = [f"- Today: {today}", f"- Language of the brief: {language}", f"- Logs folder: `{logs_dir}`",
              f"- Read an issue or a PR with: `{show_command('OWNER/REPO', 'NUMBER')}`",
              f"- Each of {', '.join(f'`{a}`' for a in ('retry', 'rework', 'verify', 'new_task', 'block_on'))} "
@@ -317,7 +347,7 @@ def queen_prompt(events, projects, steps, step_limit, language, logs_dir, today,
              json.dumps(events, ensure_ascii=False, indent=2), "```"]
     if debts:
         parts += ["## Notes to park", "```json", json.dumps(list(debts), ensure_ascii=False, indent=2), "```"]
-    return "\n".join(parts)
+    return "\n".join(parts + _queen_texts(candidates, stopped))
 
 
 def check_prompt(project, repo, number, pr, head_sha, question, base, local_dir=DEFAULT_LOCAL_DIR, copy=None):

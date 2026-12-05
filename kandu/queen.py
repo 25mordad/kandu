@@ -113,6 +113,17 @@ def worth_a_look(before, news, backlog, today, paused_repos=(), by_hand=(), spli
             or sorted(seen) != sorted(backlog) or not looks[-1]["ts"].startswith(today))
 
 
+def stopped_tasks(news, waiting):
+    """The tasks she must see through: each that stopped since her last look, and each that waits."""
+    return sorted({e["task"] for e in news if e["type"] == "task_finished" and e["outcome"] in NEEDS_A_LOOK}
+                  | set(waiting))
+
+
+def last_run(events, task):
+    """The run id of the task's newest run, or None."""
+    return next((e["run_id"] for e in reversed(events) if e["type"] == "run_finished" and e.get("task") == task), None)
+
+
 def prompt_events(news):
     # Her own runs and Bazras's belong to no task she judges.
     return [event for event in news if event["type"] in PROMPT_EVENTS and event.get("role") not in ("queen", "bazras")]

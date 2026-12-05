@@ -329,6 +329,17 @@ class QueenReportTest(unittest.TestCase):
         self.assertIn("`drop_blocker` is on", agents.queen_prompt([], [], {}, 3, "en", "/logs", "2026-01-01",
                                                                  drop_blockers=True))
 
+    def test_her_texts_are_cut_to_their_caps(self):
+        long_issue, long_result = "i" * (agents.QUEEN_ITEM_CHARS + 50), "r" * (agents.QUEEN_RESULT_CHARS + 50)
+        prompt = agents.queen_prompt([], [], {}, 3, "en", "/logs", "2026-01-01",
+                                     candidates=[("o/r#1", long_issue)],
+                                     stopped=[{"task": "o/r#2", "issue": long_issue, "pr": long_issue,
+                                               "last_run": long_result}])
+        self.assertIn("i" * agents.QUEEN_ITEM_CHARS, prompt)
+        self.assertNotIn("i" * (agents.QUEEN_ITEM_CHARS + 1), prompt)
+        self.assertIn("r" * agents.QUEEN_RESULT_CHARS, prompt)
+        self.assertNotIn("r" * (agents.QUEEN_RESULT_CHARS + 1), prompt)
+
     def test_a_bad_report_is_refused(self):
         for text in ('no', '{}', '{"brief": "", "decisions": []}', '{"brief": "b"}',
                      '{"brief": "b", "decisions": [{"task": "o/r#1", "action": "merge", "note": "n"}]}',

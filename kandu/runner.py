@@ -226,6 +226,22 @@ def _last_result(line, found):
     return event if isinstance(event, dict) and event.get("type") == "result" else found
 
 
+def final_result(log_path):
+    """The final result message of a run's log: its structured output as JSON, else its text. None when the log
+    is missing; "" when the run left no result, as a stopped run does."""
+    try:
+        with open(log_path, encoding="utf-8") as log:
+            result = None
+            for line in log:
+                result = _last_result(line, result)
+    except FileNotFoundError:
+        return None
+    if result is None:
+        return ""
+    structured = result.get("structured_output")
+    return json.dumps(structured, ensure_ascii=False) if structured is not None else result.get("result") or ""
+
+
 class Runner:
     def __init__(self, config, logs_dir=DEFAULT_LOGS_DIR):
         self.hosts = {m.name: Host(m) for m in config.settings.machines}

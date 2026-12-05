@@ -96,7 +96,12 @@ class FakeGitHub:
         return None if issue is None else {"title": issue.title, "body": issue.body}
 
     def item(self, repo, number):
-        issue = next(i for i in self.items if (i.repo, i.number) == (repo, number))
+        pr = next((p for (r, _), p in self.prs.items() if r == repo and p["number"] == number), None)
+        if pr is not None:
+            return {"kind": "pr", "repo": repo, "title": "A PR", **pr}
+        issue = next((i for i in self.items if (i.repo, i.number) == (repo, number)), None)
+        if issue is None:
+            raise GitHubError(f"no {repo}#{number} in the copy")
         return {"kind": "issue", "repo": repo, "number": number, "title": issue.title, "state": "OPEN",
                 "labels": [{"name": n} for n in issue.labels], "url": issue.url, "body": issue.body, "comments": []}
 
@@ -326,7 +331,7 @@ class Base(unittest.TestCase):
 
     def new_supervisor(self):
         return Supervisor(self.config, self.store, self.github, self.runner, lambda: self.usage, self.local,
-                          now=lambda: self.clock[0])
+                          now=lambda: self.clock[0], logs_dir=self.root / "logs")
 
     def cycle(self):
         self.sup = self.new_supervisor()
@@ -1015,6 +1020,62 @@ class QueenTest(Base):
         self.cycle()
         self.assertIn("The test needs a fixture.", self.runner.runs[2].prompt)
 
+    def stopped_with_a_pr_and_a_candidate(self, log=True, run=True, result=True):
+        """Task 1 stopped after a worker run, with an open PR; task 2 waits in Backlog."""
+        self.github.statuses[self.github.items[0].url] = "Blocked"
+        self.github.items[0] = replace(self.github.items[0], body="STOPPED-ISSUE-TEXT")
+        self.github.open_pr(REPO, 1)["body"] = "STOPPED-PR-TEXT"
+        self.github.add(2, status="Backlog", body="CANDIDATE-ISSUE-TEXT")
+        if run:
+            self.store.record("run_finished", task=f"{REPO}#1", project="website", run_id="r-worker", role="worker",
+                              models={}, duration_ms=1, is_error=False)
+        self.store.record("task_finished", task=f"{REPO}#1", project="website", outcome="blocked")
+        if log:
+            lines = [{"type": "assistant", "message": "thinking"}]
+            if result:
+                lines.append({"type": "result", "result": "LAST-RUN-RESULT: no fixture"})
+            (self.root / "logs").mkdir()
+            (self.root / "logs" / "r-worker.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
+        self.runner.steps = [self.reply()]
+        self.cycle()
+        return self.runner.runs[0].prompt
+
+    def test_her_prompt_holds_the_texts_of_a_candidate_and_of_a_stopped_task(self):
+        prompt = self.stopped_with_a_pr_and_a_candidate()
+        for text in ("CANDIDATE-ISSUE-TEXT", "STOPPED-ISSUE-TEXT", "STOPPED-PR-TEXT", "LAST-RUN-RESULT: no fixture"):
+            self.assertIn(text, prompt)
+
+    def test_her_prompt_says_when_a_stopped_task_s_last_run_log_is_missing(self):
+        prompt = self.stopped_with_a_pr_and_a_candidate(log=False)
+        self.assertIn("The log of run r-worker is missing.", prompt)
+
+    def test_her_prompt_says_when_a_stopped_task_has_no_run_yet(self):
+        prompt = self.stopped_with_a_pr_and_a_candidate(run=False)
+        self.assertIn("The task has no run yet.", prompt)
+
+    def test_her_prompt_says_when_a_stopped_task_s_last_run_left_no_result(self):
+        prompt = self.stopped_with_a_pr_and_a_candidate(result=False)
+        self.assertIn("Run r-worker ended with no result message.", prompt)
+
+    def test_her_prompt_says_when_kandu_cannot_read_a_stopped_task_s_issue(self):
+        read = self.github.item
+
+        def item(repo, number):
+            if number == 1:
+                raise GitHubError("not in the copy")
+            return read(repo, number)
+        with mock.patch.object(self.github, "item", side_effect=item):
+            prompt = self.stopped_with_a_pr_and_a_candidate()
+        self.assertIn(f"Kandu could not read {REPO}#1 from its copy.", prompt)
+        self.assertIn("CANDIDATE-ISSUE-TEXT", prompt)
+
+    def test_her_prompt_still_holds_a_stopped_task_s_issue_when_its_pr_cannot_be_found(self):
+        with mock.patch.object(self.github, "find_pr", side_effect=GitHubError("GitHub is down")):
+            prompt = self.stopped_with_a_pr_and_a_candidate()
+        self.assertIn("STOPPED-ISSUE-TEXT", prompt)
+        self.assertIn("LAST-RUN-RESULT: no fixture", prompt)
+        self.assertNotIn("STOPPED-PR-TEXT", prompt)
+
     def test_her_run_counts_as_a_queen_run_with_no_task(self):
         self.runner.steps = [GAVE_UP, self.reply()]
         self.cycle()
@@ -1432,9 +1493,9 @@ class QueenPacesTest(Base):
         self.github.add(1, "Backlog", body="SECRET BODY", priority="High", deadline="2030-01-02")
         self.runner.steps = [self.reply()]
         self.cycle()
-        prompt = self.runner.runs[0].prompt
-        self.assertIn("2030-01-02", prompt)
-        self.assertNotIn("SECRET BODY", prompt)
+        projects = self.runner.runs[0].prompt.split("## Projects\n```json\n", 1)[1].split("\n```", 1)[0]
+        self.assertIn("2030-01-02", projects)
+        self.assertNotIn("SECRET BODY", projects)  # the body comes once, under the candidate's issue
 
     def test_a_hundred_tasks_start_only_as_she_releases_them(self):
         for number in range(1, 101):
