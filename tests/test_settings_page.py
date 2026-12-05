@@ -1,5 +1,4 @@
-"""The Settings page (#46): the projects as a list, each opening its settings in a pop-up that changes only on Save,
-and beside them the usage limits, the machines and Kandu's own switches and pace. The page's own functions run in node
+"""A project's settings pop-up (#46), which changes only on Save. The page's own functions run in node
 on the state the API gives; the calls a Save makes go to the real API, as the page sends them."""
 import json
 import os
@@ -18,10 +17,10 @@ from tests import test_tasks_page as tasks
 from tests import test_today as today
 from tests.test_today import NODE, QUEUE, ROOT, Page, state
 
-LINES = ("const MODEL_KEYS = ", "const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ", "const LIMIT_STEP = ")
-FUNCTIONS = ("settingsProjects", "settingsProjectsHtml", "settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep",
-             "applySettings", "settingsBody", "settingsFoot", "settingControl", "stepper", "limitsHtml", "machinesHtml",
-             "kanduHtml", "runTmpRow", "switchRow", "defaultLookHtml", "kandubanOf", "flightControls", "kandubanControls")
+LINES = ("const MODEL_KEYS = ", "const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ")
+FUNCTIONS = ("settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep", "applySettings", "settingsBody",
+             "settingsFoot", "settingControl", "stepper", "defaultLookHtml", "kandubanOf", "flightControls",
+             "kandubanControls")
 TOKEN = "secret-token"
 
 
@@ -61,30 +60,6 @@ class SettingsPageTest(unittest.TestCase, Page):
 
     def given(self, s=None):
         return f"const s = {json.dumps(s or settings_state())}; const queue = {json.dumps(QUEUE)};"
-
-    # The list of projects.
-
-    def test_projects_show_as_a_list_in_the_registrys_order_with_their_state_line_and_a_summary(self):
-        found = self.run_js(self.given() + "return settingsProjects(s, queue);")
-        self.assertEqual([(p["name"], p["line"], p["tone"]) for p in found],
-                         [("website", "2 stuck", "red"), ("blog", "Paused", "muted"), ("shop", "1 waits for you", "amber")])
-        self.assertEqual([p["summary"] for p in found],
-                         ["Running · 2 bees at most · merges itself", "Paused · 1 bee at most · waits for you",
-                          "Running · 1 bee at most · frozen"])
-
-    def test_each_project_has_a_button_that_opens_its_settings(self):
-        html = self.run_js(self.given() + "return settingsProjectsHtml(settingsProjects(s, queue));")
-        for name in ("website", "blog", "shop"):
-            self.assertIn(f'data-settings-open="{name}"', html)
-        self.assertEqual(html.count("data-settings-open="), 3)
-        self.assertIn("2 bees at most", html)
-
-    def test_add_a_project_opens_todays_add_flow_from_the_list(self):
-        section = self.page.split('<section data-panel="settings"')[1].split("</section>")[0]
-        self.assertIn('id="addopen"', section)
-        self.assertEqual(self.text["en"]["add_a_project"], "+ Add a project")
-        self.assertIn(f'data-t="add_a_project"', section)
-        self.assertIn('$("addopen").onclick = () => openAdd();', self.page)
 
     # The pop-up.
 
@@ -172,11 +147,6 @@ return {now: {...setEdit.now}, calls: settingsCalls("website", setEdit.was, setE
         self.assertIn('<b class="number">۲</b>', html)
         self.assertIn('dir="ltr"', html.split('data-draft="daily_token_limit"')[0].rsplit("<input", 1)[1])
 
-    def test_the_pop_up_rises_from_the_bottom_on_a_phone_and_is_centred_on_a_wide_screen(self):
-        self.assertRegex(self.page, r'<dialog id="setsheet" class="sheet"')
-        self.assertRegex(self.style, r"dialog\.sheet \{[^}]*width:min\(600px")
-        phone = self.style.split("@media (max-width: 760px) {")[1].split("\n}\n")[0]
-        self.assertRegex(phone, r"dialog\.sheet \{[^}]*margin:auto 0 0")
 
     # Save, Cancel and the calls.
 
@@ -493,99 +463,6 @@ sent.length = 0; server = () => true; await saveSettings({}); return {first, aga
                         "stop or wait for the running work first", rename.NOT_A_NAME, rename.KEPT,
                         "change the name in a call of its own", "project_renamed"):
             self.assertIn(message, self.text["values_fa"], message)
-
-    # Beside the projects.
-
-    def test_the_usage_limits_hold_new_work_with_a_minus_and_a_plus(self):
-        html = self.run_js(self.given() + "return limitsHtml(s);")
-        self.assertIn('data-step-path="/limits?session={n}&amp;week=90" data-step-from="80"', html)
-        self.assertIn('data-step-path="/limits?session=80&amp;week={n}" data-step-from="90"', html)
-        self.assertIn('data-step="5"', html)
-        self.assertIn('data-step-most="100"', html)
-        full = self.run_js(self.given(settings_state(limits={"session": 100, "week": 50})) + "return limitsHtml(s);")
-        self.assertRegex(full, r'data-step="5" data-step-path="/limits\?session=\{n\}[^>]*disabled')
-        self.assertIn(self.text["en"]["limit_session"], html)
-
-    def test_a_stepper_stops_at_its_highest_value(self):
-        self.assertIn("Math.min(Number(button.dataset.stepMost || Infinity)", self.function("changeStep"))
-
-    def test_the_machines_show_their_state_and_add_opens_todays_flow(self):
-        html = self.run_js(self.given() + "return machinesHtml(s);")
-        self.assertIn("hive-box", html)
-        self.assertIn(self.text["en"]["machine_answers"], html)
-        self.assertIn("studio", html)
-        self.assertIn("Not answering since", html)
-        self.assertIn("data-add-machine", html)
-        self.assertIn('if (hit("add-machine")) { openAdd(""); return; }', self.page)
-        self.assertIn("machineOptions(machine)", self.function("openAdd"))
-
-    def test_each_machine_shows_its_run_temporary_folder_and_change_opens_it(self):
-        html = self.run_js(self.given() + "return machinesHtml(s);")
-        self.assertIn('<bdi dir="ltr">~/kandu-tmp</bdi>', html)
-        self.assertIn(self.text["en"]["run_tmp_off"], html)
-        self.assertIn('data-run-tmp="hive-box"', html)
-        self.assertIn('data-run-tmp="studio"', html)
-        self.assertIn('if (hit("run-tmp")) { changeRunTmp(hit("run-tmp")); return; }', self.page)
-        self.assertIn("/run-tmp?", self.function("changeRunTmp"))
-        for key in ("run_tmp", "run_tmp_off", "run_tmp_why", "run_tmp_folder", "run_tmp_saved_on", "run_tmp_saved_off"):
-            self.assertNotEqual(self.text["fa"][key], self.text["en"][key], key)
-
-    def test_kandus_own_switches_and_pace_work_as_today(self):
-        html = self.run_js(self.given() + "return kanduHtml(s);")
-        self.assertIn('role="switch" aria-checked="true" data-switch="/clean-merged?enabled=false"', html)
-        self.assertIn('role="switch" aria-checked="false" data-switch="/drop-blockers?enabled=true"', html)
-        self.assertIn('role="switch" aria-checked="false" data-switch="/requests?enabled=true"', html)
-        self.assertIn("data-backup", html)
-        self.assertIn("Daily at 03:00", html)
-        for path in ("/parallel?total={n}", "/pace?wake_every_minutes={n}", "/pace?max_cycle_minutes={n}"):
-            self.assertIn(f'data-step-path="{path}"', html)
-        self.assertIn('if (hit("switch")) { flipSwitch(hit("switch")); return; }', self.page)
-
-    def test_the_default_look_shows_and_each_choice_saves_it_with_the_token(self):
-        html = self.run_js(self.given(settings_state(default_look="classic")) + "return kanduHtml(s);")
-        self.assertIn(self.text["en"]["default_look"], html)
-        self.assertIn(f'<button type="button" data-switch="/default-look?look=classic" aria-pressed="true">'
-                      f'{self.text["en"]["default_look_classic"]}</button>', html)
-        self.assertIn(f'<button type="button" data-switch="/default-look?look=clean" aria-pressed="false">'
-                      f'{self.text["en"]["default_look_clean"]}</button>', html)
-        clean = self.run_js(self.given(settings_state(default_look="clean")) + "return kanduHtml(s);")
-        self.assertIn('data-switch="/default-look?look=clean" aria-pressed="true"', clean)
-        self.assertIn('data-switch="/default-look?look=classic" aria-pressed="false"', clean)
-        self.assertIn("act(button, button.dataset.switch)", self.function("flipSwitch"))  # act sends the token
-        self.assertIn("s.default_look", self.function("renderSettings"))
-        self.assertEqual((self.text["en"]["default_look_classic"], self.text["en"]["default_look_clean"]),
-                         ("Classic", "Kandu Clean"))
-        fa = self.run_js(self.given(settings_state(default_look="clean")) + "return kanduHtml(s);", "fa")
-        for key in ("default_look", "default_look_hint", "default_look_classic", "default_look_clean"):
-            self.assertIn(key, self.text["fa"], key)
-            self.assertNotEqual(self.text["fa"][key], self.text["en"][key], key)
-        self.assertIn(self.text["fa"]["default_look"], fa)
-
-    def test_the_side_reads_in_persian(self):
-        html = self.run_js(self.given() + "return limitsHtml(s) + machinesHtml(s) + kanduHtml(s);", "fa")
-        for key in ("limits_title", "machines_title", "kandu_itself", "clean_merged", "pace_wake"):
-            self.assertIn(self.text["fa"][key], html, key)
-        self.assertIn("۸۰٪", html)
-
-    def test_the_page_stands_the_list_beside_the_side_and_stacks_them_on_a_phone(self):
-        section = self.page.split('<section data-panel="settings"')[1].split("</section>")[0]
-        for part in ('id="projectsettings"', 'id="limitsettings"', 'id="machinesettings"', 'id="kandusettings"'):
-            self.assertIn(part, section)
-        self.assertRegex(self.style, r"\.settings \{[^}]*flex-wrap:wrap")
-        self.assertRegex(self.style, r"\.settings-main \{[^}]*min-width:0")
-        self.assertRegex(self.style, r"\.settings-side \{[^}]*min-width:0")
-        self.assertRegex(self.style, r'body\[data-page="settings"\] #stats, body\[data-page="settings"\] #asks \{ display:none; \}')
-
-    def test_every_new_word_is_there_in_both_languages(self):
-        for key in ("set_group_work", "set_group_merge", "set_group_queen", "set_running", "set_bees", "set_bees_one",
-                    "set_run_label", "set_split_by", "set_one_way_by", "set_me", "set_the_queen", "set_merge_ask",
-                    "set_merge_yes", "set_merge_no", "set_refused", "set_saved", "set_open", "set_danger",
-                    "projects_title", "add_a_project", "limit_session", "limit_week", "machines_title", "machine_answers",
-                    "machine_silent", "add_machine_short", "kandu_itself", "backup", "switch_drop_blockers",
-                    "switch_requests", "set_name", "set_name_hint"):
-            self.assertIn(key, self.text["en"], key)
-            self.assertIn(key, self.text["fa"], key)
-
 
 class SaveThroughTheApiTest(unittest.TestCase):
     """The calls a Save makes are today's calls: the API takes each, and logs it as today."""

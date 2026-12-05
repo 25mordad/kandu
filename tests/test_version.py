@@ -154,7 +154,7 @@ class RepoTest(unittest.TestCase):
         self.assertRegex(version.installed(ROOT), r"^\d+\.\d+\.\d+$")
 
 
-PAGES = {"clean": dashboard.PAGE, "classic": dashboard.CLASSIC_PAGE, "classic-new": dashboard.CLASSIC_NEW_PAGE}
+PAGES = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 TEXT = re.compile(r'<script type="application/json" id="text">(.*?)</script>', re.DOTALL)
 
 
@@ -177,7 +177,7 @@ class PageTest(unittest.TestCase):
     def test_design_says_it_in_every_look(self):
         design = (ROOT / "DESIGN.md").read_text(encoding="utf-8")
         self.assertIn("once a day", design)
-        self.assertRegex(design, r"(?i)version badge[^\n]*Kandu Clean, Classic and Classic new")
+        self.assertRegex(design, r"(?i)\*\*version badge:\*\* the version badge sits in the header")
 
 
 class VersionTest(unittest.TestCase):

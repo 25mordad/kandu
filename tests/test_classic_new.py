@@ -17,13 +17,8 @@ def js(*parts):
 
 
 class ClassicNewPageTest(unittest.TestCase):
-    def test_it_is_its_own_look_in_the_menu_and_the_config(self):
+    def test_it_is_marked_as_classic_new(self):
         self.assertIn('<html lang="en" data-look="classic-new">', PAGE)
-        self.assertIn('const LOOK_HERE = "classic-new";', PAGE)
-        self.assertEqual(list(dashboard.LOOKS)[1], "classic-new")
-        for lang in ("en", "fa"):
-            self.assertIn("default_look_classic-new", words(read(dashboard.CLASSIC_PAGE))[lang])
-            self.assertIn("default_look_classic-new", words(read(dashboard.PAGE))[lang])
         self.assertNotEqual(TEXT["fa"]["default_look_classic-new"], TEXT["en"]["default_look_classic-new"])
 
     def test_every_explanation_in_its_markup_has_words_in_both_languages(self):
@@ -158,8 +153,8 @@ class ClassicNewBrowserTest(Served):
                               models={"m": {"input": tokens, "output": 0, "cache_read": 0, "cache_creation": 0}}, duration_ms=1, is_error=False)
 
     def test_the_header_is_one_row_at_every_width_and_explains_its_buttons(self):
-        cases = [{"lang": lang, "width": w, "height": h, "mobile": False} for w, h in self.WIDTHS for lang in ("en", "fa")]
-        cases += [{"lang": lang, "width": 390, "height": 844, "mobile": True} for lang in ("en", "fa")]
+        cases = [{"lang": lang, "width": w, "height": h, "mobile": False, "patches": 2} for w, h in self.WIDTHS for lang in ("en", "fa")]
+        cases += [{"lang": lang, "width": 390, "height": 844, "mobile": True, "patches": 2} for lang in ("en", "fa")]
         with tempfile.TemporaryDirectory() as profile:
             done = subprocess.run([NODE, str(ROOT / "tests" / "drive_classic_new.js"), browser(), self.base, profile, json.dumps(cases)],
                                   capture_output=True, text=True, timeout=180)
@@ -192,14 +187,30 @@ class ServedClassicNewTest(Served):
         self.assertEqual(self.open("kandu-look=classic-new")[1], dashboard.CLASSIC_NEW_PAGE.read_bytes())
 
 
+class RunTmpTest(unittest.TestCase):
+    """Classic new lists the machines' run temporary folders (#120); Change opens their pop-up."""
+
+    def test_each_machine_shows_its_folder_and_change_opens_its_pop_up(self):
+        machines = [{"name": "hive-box", "run_tmp": True, "run_tmp_dir": "~/kandu-tmp"},
+                    {"name": "studio", "run_tmp": False, "run_tmp_dir": None}]
+        html = run_js(js(line(PAGE, "const t = "), line(PAGE, "const esc = "), line(PAGE, "const bdi = "), function(PAGE, "runTmpCard"),
+                         f"\nconsole.log(JSON.stringify(runTmpCard({json.dumps(machines)})));"))
+        self.assertIn('<bdi dir="ltr">~/kandu-tmp</bdi>', html)
+        self.assertIn(TEXT["en"]["run_tmp_off"], html)
+        self.assertIn('data-run-tmp="studio"', html)
+        self.assertIn('if (hit("run-tmp")) { changeRunTmp(hit("run-tmp")); return; }', PAGE)
+        self.assertIn('id="runtmpsettings"', PAGE)
+        self.assertIn("function changeRunTmp(", PAGE)
+
+
 if __name__ == "__main__":
     unittest.main()
 
 
-class StoppingInTheClassicLooksTest(unittest.TestCase):
-    """After Stop, both classic looks say Kandu is stopping, with the bees still at work, and then stopped."""
+class StoppingTest(unittest.TestCase):
+    """After Stop, Classic new says Kandu is stopping, with the bees still at work, and then stopped."""
 
-    PAGES = {"classic": read(dashboard.CLASSIC_PAGE), "classic-new": PAGE}
+    PAGES = {"classic-new": PAGE}
 
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_the_state_says_stopping_with_how_many_bees_still_work_then_stopped(self):
@@ -223,4 +234,3 @@ class StoppingInTheClassicLooksTest(unittest.TestCase):
         self.assertIn("finish their step, nothing new starts", TEXT["en"]["hint_stop_queen"])
         self.assertNotIn("the running cycle ends", TEXT["en"]["hint_stop_queen"])
         self.assertIn("قدمشان را تمام می‌کنند", TEXT["fa"]["hint_stop_queen"])
-        self.assertIn('$("stop").title = t("hint_stop");', function(self.PAGES["classic"], "refreshState"))

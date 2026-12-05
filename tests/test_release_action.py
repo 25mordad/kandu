@@ -23,7 +23,7 @@ from tests.test_looks import NODE, browser
 
 ROOT = Path(__file__).resolve().parent.parent
 TEXT = re.compile(r'<script type="application/json" id="text">(.*?)</script>', re.DOTALL)
-LOOKS = {"clean": dashboard.PAGE, "classic": dashboard.CLASSIC_PAGE, "classic-new": dashboard.LOOKS["classic-new"]}
+LOOKS = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 
 ENTRY = "## 1.1.0 - 2026-11-19\n\n### Features\n- Show the queen's brief (#12)\n\n### Fixes\n- Keep the meadow still (#13)\n"
 PROPOSAL = ("Changes since 1.0.0:\n  #12 Show the queen's brief (Feature)\n  #13 Keep the meadow still (Bug)\n\n"

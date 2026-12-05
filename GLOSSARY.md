@@ -26,8 +26,8 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Free flight** | A session the user opens on a task from the dashboard, with full access; Kandu's agents keep running beside it |
 | **Zanbourdar** | Persian for "beekeeper": a session the user opens beside Didban from the dashboard, with full access and tied to no task; it may change Kandu itself |
 | **Kanduban** | A session the user opens on one project from the dashboard, with full access, on the project's own machine in a worktree of its own; it works only in that project and brings its change in through a PR |
-| **Upgrade notice** | The dashboard's notice at the top of every look, «Kandu was upgraded to X.Y.Z», with the changelog entry of each version the user has not marked as read, until «Mark as read» |
-| **Version badge** | The header's mark of the install's version, in every look, and whether it is the newest release of the public upstream, read once a day; it never updates the install |
+| **Upgrade notice** | The dashboard's notice at the top of the dashboard, «Kandu was upgraded to X.Y.Z», with the changelog entry of each version the user has not marked as read, until «Mark as read» |
+| **Version badge** | The header's mark of the install's version, and whether it is the newest release of the public upstream, read once a day; it never updates the install |
 | **Handoff** | A job Didban hands to Zanbourdar, or to a project's Kanduban, on the user's yes, typed into that session by `kandu.handoff`, and the short report it sends back to Didban |
 | **Brief** | One short private file per project, `local/brief/<project>.md`, that Didban reads when the user names the project; it changes only through `kandu.brief` |
 | **Repo note** | `KANDU.md` in a project's repo, rendered by `kandu.note`: it says Kandu changes the repo, where its tasks are and how a breakage goes back to Kandu |
@@ -45,7 +45,7 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Task** | A GitHub issue on a board; only those with the label `agent` enter the loop |
 | **Token task** | An `agent` task labelled `uses-tokens`; its worker gets the project's `task_tokens` |
 | **Version** | Kandu's version number, such as `1.0.0`, held in the repo's `VERSION` file; the install reads it and reports it in `GET /state` |
-| **Cut a release** | The dashboard's action, in every look, and Didban's flow that show the next release's proposal, its version and changelog entry, and open the release PR only on the user's yes |
+| **Cut a release** | The dashboard's action and Didban's flow that show the next release's proposal, its version and changelog entry, and open the release PR only on the user's yes |
 | **Release** | A new version of Kandu: a PR on the private copy that `kandu.release` opens on the user's yes, with the next `VERSION` and its changelog entry |
 | **Changelog** | `CHANGELOG.md`, one entry for each release, newest first, its changes grouped as Breaking, Features, Fixes and Other |
 | **Breaking mark** | The `breaking` label, given to a task when it is defined (`kandu.tasks --breaking`) and carried to its PR, so a merged PR still says it was a breaking change |
@@ -67,10 +67,8 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Check** | A read-only run the queen sends to find one thing out about a task; the run is the checker |
 | **Drop ask** | The queen's question to the user to drop one task from another's `Blocked by`, with her reason; only the user's yes on the dashboard takes it out of the issue. Off until the user turns it on |
 | **Loop guard** | The per-task limit on each of the queen's steps; past it the task stops for the user |
-| **Look** | One of the dashboard's appearances each browser chooses between, Classic, Classic new or Kandu Clean. Avoid: template, theme, skin |
-| **Classic look** | The dashboard as this install had it before Kandu Clean. Avoid: old look, original look, cards look |
-| **Classic new look** | Classic made compact: one header row, the numbers as a strip of chips, an explanation on every part. Avoid: new classic, classic 2 |
+| **Look** | The dashboard's appearance. The dashboard has one look, Classic new, on every address. Avoid: template, theme, skin |
+| **Classic new look** | The dashboard's one look, compact: one header row, the numbers as a strip of chips, an explanation on every part. Avoid: new classic, classic 2 |
 | **Token gauge** | In the Classic new look, the small gauge under a project's name on the meadow: its tokens today against its daily token limit, red once it reaches the limit |
-| **Kandu Clean look** | The dashboard built to the Kandu Clean design. Avoid: new look, redesign |
-| **Calm** | A switch in every look's header, each browser's own choice: nothing moves, the live stream closes and the state is read once a minute. Avoid: quiet mode, low-power mode |
-| **View address** | A dashboard view's own URL, the same in every look: its tab, then the task's sheet, project's settings pop-up or run's log open over it, as `/tasks/task/<owner>/<repo>/<number>`. Avoid: route, deep link |
+| **Calm** | A switch in the dashboard's header, each browser's own choice: nothing moves, the live stream closes and the state is read once a minute. Avoid: quiet mode, low-power mode |
+| **View address** | A dashboard view's own URL: its tab, then the task's sheet, project's settings pop-up or run's log open over it, as `/tasks/task/<owner>/<repo>/<number>`. Avoid: route, deep link |

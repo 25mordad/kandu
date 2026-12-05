@@ -271,13 +271,12 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .top .btn { min-height:30px; padding:3px 10px; font-size:13px; border-radius:8px; }
 .top .btn.icon { width:32px; padding:0; font-size:15px; }
 .top .btn .crown { width:17px; height:17px; }
-/* Read the board shows a board, Restart Kandu a turning arrow, the Look menu a painter's palette: signs that do not look alike. */
+/* Read the board shows a board, Restart Kandu a turning arrow: signs that do not look alike. */
 .ico { flex:none; width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 #wake[data-mode="stop"] { color:var(--bad); }
 #wake[data-mode="stop"] .crown { fill:var(--bad); stroke:var(--bad); }
 .top .flightbox { gap:2px; }
 .top .flightbox .btn { padding:3px 8px; }
-dialog.menu { margin-top:44px; }
 
 /* The header never wraps on a screen: as it narrows, the state's words go first (the hive on the strip says it too),
    then the buttons' words (their explanation still shows on hover), and the tabs scroll. A phone puts the tabs on a
@@ -289,7 +288,7 @@ dialog.menu { margin-top:44px; }
 .top .version { flex:0 1 auto; min-width:40px; }  /* the version badge gives way like the state's words; its title keeps it whole */
 .top .btn { gap:5px; }
 @media (max-width: 1560px) { .top .pulse > span { display:none; } }
-@media (max-width: 1400px) { .top #reload .lbl, .top #restart .lbl, .top #calm .lbl, .top #look .lbl { display:none; } .top #reload, .top #restart, .top #calm { width:32px; padding:0; } }
+@media (max-width: 1400px) { .top #reload .lbl, .top #restart .lbl, .top #calm .lbl { display:none; } .top #reload, .top #restart, .top #calm { width:32px; padding:0; } }
 @media (max-width: 1080px) { .top #wakelabel { display:none; } .top .tab { padding-inline:7px; } }
 @media (max-width: 760px) { .top .bar { flex-wrap:wrap; row-gap:0; } .top .tabs { order:10; flex:1 0 100%; } .top .spacer { flex:1; } }
 .cells { direction:ltr; }
@@ -364,17 +363,6 @@ button.schip, a.schip { cursor:pointer; } button.schip:hover, a.schip:hover { ba
 .legend span { gap:2px; }
 main { gap:8px; padding-top:8px; }
 @media (prefers-reduced-motion: reduce) { .awake-ring { animation:none; } }
-/* The Look menu: under the header on a wide screen, from the bottom on a phone. */
-dialog.menu { width:min(320px, calc(100vw - 24px)); margin:64px 20px auto auto; padding:8px; border-radius:14px; box-shadow:0 20px 50px #00000033; }
-[dir="rtl"] dialog.menu { margin:64px auto auto 20px; }
-.menu-item { all:unset; box-sizing:border-box; cursor:pointer; width:100%; display:flex; align-items:center; gap:10px; min-height:46px; padding:0 12px; border-radius:10px; font-size:15px; color:var(--ink); }
-.menu-item:hover { background:var(--sunken); }
-.menu-item:focus-visible { outline:2px solid var(--honey); outline-offset:-2px; }
-.menu-item:disabled { opacity:.6; cursor:default; }
-.menu-item > span { flex:1; min-width:0; }
-.menu-item small { font-size:12px; color:var(--muted); }
-.menu-head { padding:8px 12px 4px; font-size:12px; font-weight:700; color:var(--muted); }
-.menu-hint { margin:4px 12px 6px; font-size:12px; color:var(--muted); }
 /* Wake the queen carries her crown, in honey. */
 .crown { flex:none; width:18px; height:18px; fill:var(--honey); stroke:var(--hive-dark); stroke-width:1.4; stroke-linejoin:round; }
 /* A task's sheet, the Kandu Clean look's: its colours named as there, from the Classic look's own. */
@@ -449,7 +437,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
 .model-row .name-field { flex:1; min-width:0; }
 .patch-name.clickable:hover { text-decoration:underline; }
 @media (max-width: 640px) {
-  dialog.menu, [dir="rtl"] dialog.menu { width:100%; max-width:100%; margin:auto 0 0; border-radius:20px 20px 0 0; padding:8px 8px calc(14px + env(safe-area-inset-bottom)); }
   dialog.sheet { width:100%; max-width:100%; height:94dvh; max-height:94dvh; margin:auto 0 0; border-radius:22px 22px 0 0; border-bottom:0; }
   .sheet-grip { display:block; }
   #projectsettings th, #projectsettings .fit { white-space:normal; }
@@ -494,7 +481,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
     <span id="zanbourdarbox" class="flightbox"></span>
     <button id="telegram" class="btn plain icon" aria-haspopup="dialog" data-hint="hint_telegram" data-t-attr="aria-label" data-t="telegram" hidden><svg class="tg-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11"/><path d="M5.4 11.6 17.3 7c.6-.2 1 .1.9.9l-2 9.5c-.1.7-.6.9-1.2.5l-3.1-2.3-1.5 1.5c-.2.2-.4.3-.7.3l.2-3.2 5.8-5.2c.3-.2-.1-.4-.4-.2l-7.2 4.5-3.1-1c-.7-.2-.7-.7.1-1z"/></svg></button>
     <button id="calm" class="btn plain" aria-pressed="false" data-hint="hint_calm"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 1 1 9.5 4 6.5 6.5 0 0 0 20 14.5z"/></svg><span class="lbl" data-t="calm"></span></button>
-    <button id="look" class="btn plain" aria-haspopup="dialog" data-hint="look_hint"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-1 2-2 0-1.3-1-1.6-1-2.8 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2" fill="currentColor"/><circle cx="10" cy="7" r="1.2" fill="currentColor"/><circle cx="14.5" cy="7" r="1.2" fill="currentColor"/></svg><span class="lbl" data-t="look"></span> ▾</button>
     <button id="lang" class="btn plain" lang="" data-hint="hint_lang" data-t="other_language_short"></button>
   </div>
 </header>
@@ -536,7 +522,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   </section>
   <section data-panel="activity" class="card" hidden><div id="live" class="feed-scroll"></div></section>
 </main>
-<dialog id="lookmenu" class="menu" data-t-attr="aria-label" data-t="look"><div class="menu-head" data-t="look"></div><div id="lookitems"></div><p class="menu-hint" data-t="look_hint"></p></dialog>
 <dialog id="modal"><div class="dialog-head"><h2 id="modaltitle"></h2><button class="btn plain small" data-close data-t-attr="aria-label" data-t="close">×</button></div><div id="modalbody" class="dialog-body"></div></dialog>
 <dialog id="sheet" class="sheet" data-t-attr="aria-label" data-t="task_sheet"><div id="sheetbody" class="sheet-body"></div><div id="sheetfoot" class="sheet-foot"></div></dialog>
 <dialog id="tgsheet" class="sheet" data-t-attr="aria-label" data-t="tg_title"><div id="tgbody" class="sheet-body"></div><div id="tgfoot" class="sheet-foot"></div></dialog>
@@ -639,10 +624,8 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "bee_reviewer": "Reviewer bee",
   "bee_scout": "Scout bee",
   "other_language": "فارسی",
-  "look": "Look",
   "calm": "Calm",
   "hint_calm": "Stops all motion and live updates; the state is read once a minute. This browser keeps your choice.",
-  "look_hint": "This browser keeps the look you choose.",
   "loading": "loading",
   "github_refused": "GitHub refuses calls: Kandu tries again at {at}",
   "control_token": "control token",
@@ -1200,10 +1183,8 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "bee_reviewer": "زنبور بازبین",
   "bee_scout": "زنبور پیشاهنگ",
   "other_language": "English",
-  "look": "نما",
   "calm": "آرام",
   "hint_calm": "همهٔ حرکت‌ها و به‌روزرسانی زنده را می‌ایستاند و وضعیت را دقیقه‌ای یک بار می‌خواند. این مرورگر انتخابت را نگه می‌دارد.",
-  "look_hint": "این مرورگر نمایی را که انتخاب کنی نگه می‌دارد.",
   "loading": "در حال بارگذاری",
   "github_refused": "GitHub تماس‌ها را رد می‌کند: کندو ساعت {at} دوباره امتحان می‌کند",
   "control_token": "توکن کنترل",
@@ -2133,14 +2114,6 @@ function applyLanguage() {
   renderLegend();
 }
 
-// The look: each browser keeps the one it chose in a cookie, so the dashboard sends that look's page. The Look button
-// beside the language switch opens the Look menu.
-const LOOK_COOKIE = "kandu-look", LOOK_DAYS = 400;
-function chooseLook(chosen) {
-  document.cookie = `${LOOK_COOKIE}=${chosen}; path=/; max-age=${LOOK_DAYS * 86400}; samesite=strict`;
-  location.reload();
-}
-
 function setLanguage(chosen) {
   lang = chosen;
   save(LANGUAGE_KEY, lang);
@@ -2152,7 +2125,7 @@ function setLanguage(chosen) {
   refresh();
 }
 
-// The tabs' names in the Kandu Clean look, so a browser that saved one there opens the same page here.
+// The tabs' names Kandu Clean used, so an old link or a tab saved there opens the same page here.
 const CLEAN_TABS = {today: "meadow", tasks: "work"};
 
 function showTab(chosen) {
@@ -4025,8 +3998,6 @@ document.addEventListener("click", e => {
   if (hit("tg-cancel")) { $("tgsheet").close(); return; }
   if (hit("field")) { field = hit("field").dataset.field; save(FIELD_KEY, field); sceneKey = null; renderScene(lastState, lastQueue); return; }
   if (hit("close")) { $("modal").close(); return; }
-  if (hit("choose-look")) { pickLook(hit("choose-look")); return; }
-  if (e.target === $("lookmenu")) { $("lookmenu").close(); return; }
   if (hit("close-sheet")) { $("sheet").close(); return; }
   if (hit("test-again")) { testAgain(hit("test-again")); return; }
   if (hit("settings-open")) { e.preventDefault(); openSettings(hit("settings-open").dataset.settingsOpen); return; }  // A name in a summary would fold it.
@@ -4177,24 +4148,6 @@ $("restart").onclick = e => act(e.currentTarget, "/restart");
 $("releasenow").onclick = e => cutRelease(e.currentTarget);
 $("telegram").onclick = openTelegram;
 
-// The Look menu lists every look the dashboard has, from the state, and marks the one this page is. A page that has
-// not read the state yet knows the two it came with. A choice is kept in this browser's cookie.
-const LOOK_NAMES = ["classic", "classic-new", "clean"];
-const LOOK_HERE = "classic-new";  // the look this page is
-function lookItems(looks, current) {
-  return (looks?.length ? looks : LOOK_NAMES).map(look => `<button class="menu-item" data-choose-look="${esc(look)}" aria-current="${look === current}"><span>${esc(TEXT[lang][`default_look_${look}`] || look)}</span>${look === current ? '<small aria-hidden="true">✓</small>' : ""}</button>`).join("");
-}
-
-function openLooks() {
-  $("lookitems").innerHTML = lookItems(lastState?.looks, LOOK_HERE);
-  $("lookmenu").showModal();
-}
-
-function pickLook(button) {
-  $("lookmenu").close();
-  if (button.dataset.chooseLook !== LOOK_HERE) chooseLook(button.dataset.chooseLook);
-}
-
 // Adding a project: a few facts from the user, the rest read from the copy and shown before anything is written.
 const fillIn = (key, values) => Object.entries(values).reduce((text, [k, v]) => text.replaceAll(`{${k}}`, v), t(key));
 
@@ -4272,7 +4225,6 @@ $("usagerange").onchange = () => refreshUsage().catch(() => {});
 $("usagefrom").onchange = $("usageto").onchange = () => refreshUsage().catch(() => {});
 $("search").oninput = renderProjects;
 $("lang").onclick = () => setLanguage(lang === "fa" ? "en" : "fa");
-$("look").onclick = openLooks;
 addEventListener("resize", () => { if (lastState) renderScene(lastState, lastQueue); });
 
 // The reads a tab needs of its own, only while it shows; it reads them again when it is opened.

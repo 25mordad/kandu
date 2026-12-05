@@ -15,7 +15,7 @@ from tests.test_dashboard import Base, TOKEN
 from tests.test_looks import NODE, function, line, read, run_js, words
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
-PAGES = {"classic": dashboard.CLASSIC_PAGE, "classic-new": dashboard.CLASSIC_NEW_PAGE, "clean": dashboard.PAGE}
+PAGES = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 
 
 def some_words(page):
@@ -206,29 +206,6 @@ class NotifyPagesTest(unittest.TestCase):
         self.assertTrue(seen["chat"])
         self.assertEqual(seen["field"], "")
         self.assertEqual(seen["drawn"], 3)  # an empty token field sends nothing and draws nothing
-
-    @unittest.skipUnless(NODE, "needs node to run the page's script")
-    def test_classic_and_kandu_clean_flip_one_kind_at_a_time(self):
-        clean = read(dashboard.PAGE)
-        seen = run_js(f"const TEXT = {json.dumps(some_words(clean))};\nlet lang = \"en\";\n" + line(clean, "const esc = ") + line(clean, "const t = ")
-                      + line(clean, "const NOTIFY_ORDER = ") + line(clean, "const notifyKinds = ") + line(clean, "const notifyPath = ")
-                      + function(clean, "switchRow") + function(clean, "notifyHtml")
-                      + 'console.log(JSON.stringify(notifyHtml({adapter: "telegram", events: ["pr_ready", "failure"], kinds: ["failure", "pr_ready", "task_done"], language: "en"})));')
-        self.assertEqual(re.findall(r'aria-checked="(\w+)" data-switch="([^"]+)"', seen),
-                         [("true", "/notify?events=failure"), ("false", "/notify?events=pr_ready%2Cfailure%2Ctask_done"), ("true", "/notify?events=pr_ready")])
-        with_bot = run_js(f"const TEXT = {json.dumps(some_words(clean))};\nlet lang = \"en\";\n" + line(clean, "const esc = ") + line(clean, "const t = ")
-                          + line(clean, "const NOTIFY_ORDER = ") + line(clean, "const notifyKinds = ") + line(clean, "const notifyPath = ")
-                          + TG_FUNCTIONS(clean) + function(clean, "switchRow") + function(clean, "notifyHtml")
-                          + 'console.log(JSON.stringify(notifyHtml({adapter: "telegram", events: [], kinds: ["pr_ready"], language: "en", telegram: {token_set: false, chat_set: false, bot: null, buttons: false, listening: false, error: "Telegram answered 401"}})));')
-        self.assertIn('aria-checked="false" data-switch="/telegram/buttons?enabled=true"', with_bot)
-        self.assertIn('id="tg-token" type="password"', with_bot)
-        self.assertIn("Telegram answered 401", with_bot)
-        classic = read(dashboard.CLASSIC_PAGE)
-        self.assertIn('<div id="notifysettings" class="card pad"></div>', classic)
-        self.assertIn('if (e.target.matches?.("[data-notify-kind]")) changeNotify(e.target);', classic)
-        self.assertIn('if (e.target.matches?.("[data-tg-buttons]")) changeTgButtons(e.target);', classic)
-        self.assertIn("data-tg-buttons", function(classic, "notifyCard"))
-        self.assertIn("s.notify", function(classic, "renderSettings").split("const key = ")[1].split("\n")[0])
 
 
 if __name__ == "__main__":

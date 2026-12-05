@@ -221,7 +221,7 @@ class KandubanTest(unittest.TestCase):
         self.assertNotIn(key, self.machines.running)
 
 
-LOOKS = {"clean": dashboard.PAGE, "classic": dashboard.CLASSIC_PAGE, "classic-new": dashboard.CLASSIC_NEW_PAGE}
+LOOKS = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 
 
 @unittest.skipUnless(test_looks.NODE, "needs node to run the page's script")

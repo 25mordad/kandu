@@ -16,7 +16,7 @@ from tests.test_version import NOW, Installed
 
 ROOT = Path(__file__).resolve().parent.parent
 TEXT = re.compile(r'<script type="application/json" id="text">(.*?)</script>', re.DOTALL)
-LOOKS = {"clean": dashboard.PAGE, "classic": dashboard.CLASSIC_PAGE, "classic-new": dashboard.CLASSIC_NEW_PAGE}
+LOOKS = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 
 E120 = "## 1.2.0 - 2026-11-20\n\n### Features\n- Show the **queen's** brief (#12)\n\n### Fixes\n- Keep the <meadow> still (#13)"
 E111 = "## 1.1.1 - 2026-11-15\n\n### Fixes\n- Count tokens once (#11)"

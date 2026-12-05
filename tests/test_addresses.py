@@ -12,7 +12,7 @@ from kandu.github import GitHubError
 from tests.test_dashboard import REPO
 from tests.test_looks import NODE, ROOT, Served, browser, function, line, read, run_js, words
 
-PAGES = {"classic": dashboard.CLASSIC_PAGE, "classic-new": dashboard.CLASSIC_NEW_PAGE, "clean": dashboard.PAGE}
+PAGES = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 OWNER, NAME = REPO.split("/")
 # A tab, and each thing that opens over a tab, as a user would copy them.
 VIEWS = ["/today", "/tasks", "/bazras", "/settings", "/days", "/activity", "/meadow", "/work", "/today/",
@@ -86,8 +86,8 @@ class DesignTest(unittest.TestCase):
     def test_design_says_every_view_has_its_own_address_in_every_look(self):
         section = read(ROOT / "DESIGN.md").split("## 7. Dashboard")[1].split("\n## 8.")[0]
         said = next(each for each in section.splitlines() if each.startswith("- **Addresses:**"))
-        for part in ("Kandu Clean", "Classic", "Classic new", "reload", "Back and Forward", "copied", "task", "project", "run",
-                     "not found", "token", "look and the language"):
+        for part in ("reload", "Back and Forward", "copied", "task", "project", "run",
+                     "not found", "token", "language"):
             self.assertIn(part.lower(), said.lower(), part)
 
 
