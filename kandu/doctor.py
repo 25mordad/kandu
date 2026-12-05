@@ -1,5 +1,6 @@
 """Checks that a Kandu install can work (DESIGN §1C). Uses no tokens and changes nothing."""
 import argparse
+import getpass
 import os
 import re
 import shutil
@@ -11,8 +12,10 @@ from .boards import missing_columns, missing_fields
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .dashboard import TOKEN_ENV
 from .github import GitHub, GitHubError
+from .install import DASHBOARD_UNIT, VENV_PYTHON, linger
 from .privateterms import all_terms
 from .runner import Runner, RunnerError, repo_path
+from .timer import UNITS_DIR
 from .usage import UsageError, read_usage
 
 REPO_DIR = Path(__file__).resolve().parent.parent
@@ -50,6 +53,24 @@ def _env_is_set(name, local_dir):
     env_file = Path(local_dir) / ".env"
     lines = env_file.read_text(encoding="utf-8").splitlines() if env_file.exists() else []
     return bool(os.environ.get(name)) or any(re.fullmatch(rf"{name}=\S+", line) for line in lines)
+
+
+def check_venv(repo_dir=REPO_DIR):
+    if os.access(Path(repo_dir) / VENV_PYTHON, os.X_OK):
+        return OK, "venv: .venv/bin/python exists"
+    return FAIL, "venv: no .venv/bin/python; run: bin/install"
+
+
+def check_linger(user, read=linger):
+    if read(user) == "yes":
+        return OK, "linger: user services start at boot"
+    return WARN, f"linger is off: the dashboard stops when you log out; run: sudo loginctl enable-linger {user}"
+
+
+def check_dashboard_service(units_dir=UNITS_DIR):
+    if (Path(units_dir) / DASHBOARD_UNIT).exists():
+        return OK, f"{DASHBOARD_UNIT} is installed"
+    return WARN, f"{DASHBOARD_UNIT} is not installed; run: bin/install"
 
 
 def check_dashboard_token(local_dir):
@@ -126,6 +147,9 @@ def run_checks(config, local_dir, runner, github):
     results.append(check_gh_scope(auth.stdout + auth.stderr))
     hooks = subprocess.run(["git", "config", "core.hooksPath"], capture_output=True, text=True, cwd=REPO_DIR)
     results += check_guard(hooks.stdout.strip(), local_dir)
+    results.append(check_venv())
+    results.append(check_linger(getpass.getuser()))
+    results.append(check_dashboard_service())
     results.append(check_usage(settings.claude.auth))
     results.append(check_dashboard_token(local_dir))
     results.append(check_notify(settings.notify, local_dir))

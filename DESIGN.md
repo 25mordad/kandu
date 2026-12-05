@@ -25,6 +25,9 @@ Everything that belongs to one person's setup (machines, paths, accounts, projec
 
 Everything is configured by talking to an LLM in a Claude Code session. The one form is the quick way to add a project or a machine (§1B), and it follows the same rule: code reads the system first and the user confirms. The LLM **first inspects the system itself** and only asks what it cannot find out. For example, given a project path it reads the git remote, looks for existing boards, finds the test command in the project's files and works out how the project deploys, then asks the user to confirm. The result is plain YAML files in `local/` that can also be edited by hand. Each step ends with a real check that everything works.
 
+### Install — once per machine (`bin/install`)
+On Linux with `systemd`, after `git clone`, `bin/install` installs Kandu. It builds `.venv` and installs `requirements.txt` into it (once per version of that file, kept as a stamp in `.venv`), and sets `core.hooksPath` to `.githooks`; then [kandu/install.py](kandu/install.py), run from that venv, does the rest. It checks `python3`, `git`, `claude` (installed and logged in), `gh` (logged in, with the `project` scope), `tmux` and `systemd` user services with linger; for each one missing it prints one line naming it and the exact command that fixes it, and it never installs a system package or logs in by itself. With no config it writes a minimal `local/kandu.yaml` that loads (this machine as the brain, the `gh` login as account and owner, notifications off, the dashboard on `127.0.0.1:8790`), an empty `local/projects.yaml`, and `local/.env` with a new dashboard token, mode 600; it never overwrites a config, a token or a registry that is there, and a config that does not load is named, not replaced. It writes the dashboard's unit only and enables and starts it, and prints the dashboard's address; the supervisor and its timers stay off until the user turns them on (`kandu.timer --enable`). Run again, it changes nothing that is already right and says so. A missing prerequisite still lets the rest be done, and the run ends non-zero. Windows and macOS are not covered. `/kandu-setup` below then fills in the rest.
+
 ### A. Initial setup — once per install (`/kandu-setup`)
 1. Where does Kandu's brain (the supervisor) run: this machine or another one? Is that machine always on?
 2. Which other machines are on the network, how are they reached (SSH alias), and which of them are always on? Should any give each run its own temporary folder on its own disk (`run_tmp`, off by default, §9)?
@@ -82,7 +85,7 @@ After the questions, `/kandu-add` names a backup of what the project cannot rebu
 ### C. Other conversational commands
 - `/kandu-task` — define a task; writes the issue with the standard template onto the right board (§2).
 - `/kandu-config` — change config: "pause project X for a week", "set the weekly limit to 50%", "remove this project".
-- `/kandu-doctor` — health check in code (`python -m kandu.doctor`, no tokens): access, machines, `gh`, `claude`, the private guard, each project's copy, test tool and board columns.
+- `/kandu-doctor` — health check in code (`python -m kandu.doctor`, no tokens): access, machines, `gh`, `claude`, the private guard, the venv, linger, the dashboard's service, each project's copy, test tool and board columns.
 
 The rules shared by these commands are in [docs/COMMANDS.md](docs/COMMANDS.md). What must hold for a task is enforced in `kandu/tasks.py`: the template's sections, and no private word in a public repo.
 
