@@ -558,6 +558,13 @@ class Runner:
                 return code
         return self.run_command(project, cwd, project.test, log_name)
 
+    def log_text(self, log_name):
+        """The whole local log of the run `log_name`; empty if it has none."""
+        try:
+            return (self.logs_dir / f"{log_name}.log").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+
     def test_failures(self, log_name):
         """The names of the tests that failed in the run `log_name`, read from its local log; none if it names none."""
         try:

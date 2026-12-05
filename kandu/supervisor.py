@@ -721,10 +721,11 @@ class Supervisor:
                 criteria = sizing.criteria_list(self.github.issue_text(task.repo, task.number)["body"])
                 first_n = 1 + max((f["n"] for r in reviews for f in r["open"]), default=0)
                 companions = self.github.companions(task.repo, pr, self._family_repos(task.project))
+                tests = self._test_before_review(task, cwd, head)
                 prompt = agents.reviewer_prompt(task.project, task.repo, task.number, pr["number"], head, language,
                                                 companions, criteria, first_n, self.github.default_branch(task.repo),
                                                 local_dir=self.local_dir, copy=self._copy(task.project),
-                                                reference=copied, spec=self._spec(task))
+                                                reference=copied, spec=self._spec(task), tests=tests)
             tools = agents.reviewer_tools(task.project, self._rules("reviewer"), self._remote(task.project), folder)
             result = self._agent(task, "reviewer", cwd, prompt, tools, run_id, schema=review.REPORT_SCHEMA)
             try:
@@ -749,6 +750,18 @@ class Supervisor:
                           blockers=len(review.blockers(findings)), door=report["door"],
                           criteria_met=all(c["result"] == "met" for c in report["criteria"]),
                           wait_for_user=report["wait_for_user"], user_brief=report["user_brief"])
+
+    def _test_before_review(self, task, cwd, head):
+        """Runs the project's tests once on the head a first-round reviewer is about to read, as the merge gate runs
+        them: after the project's setup, and one test run per project at a time. Returns what the reviewer is told.
+        A failure here is not the merge gate's: it never counts toward the gate's tries (`merge.tests_wait`)."""
+        log = new_run_id(self.now())
+        with self._test_locks[task.project.name]:  # waits its turn: the review cannot start without the result
+            code = self.runner.run_test(task.project, cwd, log)
+        passed = code == 0
+        self.store.record("tests_passed" if passed else "tests_failed", task=task.key, project=task.project.name,
+                          head_sha=head, stage=merge.REVIEW_STAGE)
+        return {"passed": passed, "output": "" if passed else self.runner.log_text(log)}
 
     def _sized_notes(self, task, pr, last):
         """The splitter sizes a review's notes once. If it cannot, they must still not hold the PR."""
@@ -1060,9 +1073,9 @@ class Supervisor:
         finally:
             lock.release()
         if code == 0:
-            self.store.record("tests_passed", task=task.key, project=task.project.name, head_sha=head)
+            self.store.record("tests_passed", task=task.key, project=task.project.name, head_sha=head, stage="merge")
             return []
-        self.store.record("tests_failed", task=task.key, project=task.project.name, head_sha=head)
+        self.store.record("tests_failed", task=task.key, project=task.project.name, head_sha=head, stage="merge")
         if self.store.project_setting(task.project, "watch_main"):
             self._check_main(task.project, task.repo)
             if self._main_is_red(task):

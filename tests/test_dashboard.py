@@ -792,7 +792,8 @@ class ControlTest(Base):
         self.assertTrue(pr["approved"])
 
     def ran_tests(self, passed, head="abc"):
-        self.store.record("tests_passed" if passed else "tests_failed", task=f"{REPO}#1", project="website", head_sha=head)
+        self.store.record("tests_passed" if passed else "tests_failed", task=f"{REPO}#1", project="website", head_sha=head,
+                          stage="merge")
 
     def test_a_head_whose_tests_failed_is_shown_so_with_the_time_of_the_run(self):
         self.reviewed()
@@ -803,6 +804,14 @@ class ControlTest(Base):
         tests = self.get(f"/api/v1/reviews/{REPO}/1")[1]["pr"]["tests"]
         self.assertEqual((tests["failed"], tests["can_test_again"]), (True, True))
         self.assertEqual(tests["last_run"], self.store.last_event("tests_failed")["ts"])
+
+    def test_a_failed_run_before_review_is_not_shown_as_a_failed_test_run(self):
+        self.reviewed()
+        for _ in range(2):  # more than the merge gate would need to hold the head
+            self.store.record("tests_failed", task=f"{REPO}#1", project="website", head_sha="abc", stage="review")
+        tests = self.get(f"/api/v1/reviews/{REPO}/1")[1]["pr"]["tests"]
+        self.assertEqual((tests["failed"], tests["can_test_again"], tests["last_run"]), (False, False, None))
+        self.assertEqual(self.post(f"/api/v1/reviews/{REPO}/1/test-again?head=abc")[0], 409)
 
     def test_test_again_is_not_offered_for_a_pr_not_waiting_on_failed_tests(self):
         self.reviewed()
@@ -1364,6 +1373,11 @@ class LanguageTest(unittest.TestCase):
         for pair in re.findall(r'\bt\([^()]*\? "(\w+)" : "(\w+)"\)', self.page):
             used |= set(pair)
         self.assertEqual(used - set(self.text["en"]), set())
+
+    def test_a_failed_run_before_review_has_its_own_name_in_the_history(self):
+        self.assertIn('"tests_failed_before_review"', self.page)
+        self.assertIn("tests_failed_before_review", self.text["values_fa"])
+        self.assertNotEqual(self.text["values_fa"]["tests_failed_before_review"], self.text["values_fa"]["tests_failed"])
 
     def test_english_is_the_default(self):
         self.assertIn('let lang = "en"', self.page)

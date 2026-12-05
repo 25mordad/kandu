@@ -242,9 +242,13 @@ class FakeRunner:
         self.on_push = lambda: None
         self.heads_at_merge = {}
         self.failure_names = []  # what the failing test run's log names
+        self.test_output = ""  # what every test run's log holds
 
     def test_failures(self, log_name):
         return list(self.failure_names)
+
+    def log_text(self, log_name):
+        return self.test_output
 
     def merge_base(self, project, repo, directory, branch, base, message, kept=None):
         self.merged.append((directory, base))
@@ -2392,6 +2396,31 @@ class ReviewRoundsTest(Base):
         self.assertIn("1. It stops", self.runner.runs[1].prompt)
         self.assertIn("- It stops: met", self.comments()[-1]["body"])
 
+    def review_test_events(self):
+        return [(e["type"], e["head_sha"]) for kind in ("tests_passed", "tests_failed") for e in self.events(kind)
+                if e.get("stage") == merge.REVIEW_STAGE]
+
+    def test_a_passing_head_gives_the_reviewer_a_pass(self):
+        self.runner.steps = [self.worker_makes_pr(), report(SHA1)]
+        self.cycle()
+        prompt = self.runner.runs[1].prompt
+        self.assertIn("## Tests on this head", prompt)
+        self.assertIn("They passed.", prompt)
+        self.assertNotIn("They failed.", prompt)
+        self.assertEqual(self.review_test_events(), [("tests_passed", SHA1)])
+
+    def test_a_failing_head_gives_the_reviewer_the_end_of_its_output(self):
+        self.runner.failing = {"npm test"}
+        end = "E" * agents.TEST_TAIL_CHARS
+        self.runner.test_output = "START" + end
+        self.runner.steps = [self.worker_makes_pr(), report(SHA1)]
+        self.cycle()
+        prompt = self.runner.runs[1].prompt
+        self.assertIn("They failed.", prompt)
+        self.assertIn(f"```\n{end}\n```", prompt)
+        self.assertNotIn("START", prompt)
+        self.assertEqual(self.review_test_events(), [("tests_failed", SHA1)])
+
     def test_a_finding_outside_the_pr_is_dropped_and_logged(self):
         self.runner.steps = [self.worker_makes_pr(), report(SHA1, [NOTE | {"path": "elsewhere.py"}])]
         self.cycle()
@@ -2510,7 +2539,8 @@ class MergeTest(Base):
         self.runner.steps = [report(SHA1), self.PASS]
         self.cycle()
         self.assertEqual(self.github.merges, [SHA1])
-        self.assertEqual(self.runner.commands, [("npm test", False), (self.deploy, True)])
+        # the run before review, then the merge gate's
+        self.assertEqual(self.runner.commands, [("npm test", False), ("npm test", False), (self.deploy, True)])
         self.assertEqual(self.github.status(1), "Done")
 
     def test_a_deploy_with_no_live_url_is_done_without_a_live_check(self):
@@ -2518,7 +2548,8 @@ class MergeTest(Base):
         self.runner.steps = [report(SHA1)]
         self.cycle()
         self.assertEqual(self.github.merges, [SHA1])
-        self.assertEqual(self.runner.commands, [("npm test", False), (self.deploy, True)])
+        # the run before review, then the merge gate's
+        self.assertEqual(self.runner.commands, [("npm test", False), ("npm test", False), (self.deploy, True)])
         self.assertEqual(self.github.status(1), "Done")
 
     def test_only_the_deploy_gets_secrets(self):
@@ -2873,16 +2904,22 @@ class MergeTest(Base):
         self.assertIn("tests fail", self.events("decision")[-1]["reason"])
 
     def cycle_while_testing(self, project):
-        """One cycle while another PR's merge test of `project` is going."""
+        """One cycle in which another PR's merge test of `project` starts once the review has begun, after the
+        review's own test run."""
         self.sup = self.new_supervisor()
-        self.sup._test_locks[project].acquire()
+        lock, step = self.sup._test_locks[project], self.runner.steps[0]
+
+        def review():
+            lock.acquire()
+            return step() if callable(step) else step
+        self.runner.steps[0] = review
         return self.sup.cycle()
 
     def test_a_pr_waits_while_another_merge_test_of_its_project_runs(self):
         self.runner.steps = [report(SHA1)]
         self.cycle_while_testing("website")
         self.assertEqual(self.github.merges, [])
-        self.assertNotIn("npm test", [c for c, _ in self.runner.commands])
+        self.assertEqual([c for c, _ in self.runner.commands].count("npm test"), 1)  # only the run before review
         reason = self.events("decision")[-1]["reason"]
         self.assertIn("another merge test of this project is running", reason)
         self.assertNotIn("tests fail", reason)
@@ -2909,7 +2946,7 @@ class MergeTest(Base):
         for _ in range(5):
             self.cycle()
         runs = [c for c in self.runner.commands if c[0] == "npm test"]
-        self.assertEqual(len(runs), 2)
+        self.assertEqual(len(runs), 1 + merge.TEST_TRIES)  # the failed run before review is not one of the gate's tries
         self.assertEqual(self.github.merges, [])
         self.assertEqual(self.events("decision")[-1]["reason"], merge.TESTS_WAIT)
 

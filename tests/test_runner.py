@@ -874,6 +874,18 @@ class SetupTest(GitCase):
         self.assertEqual(self.checked()[0], 0)
         self.assertEqual(self.setups(), 2)
 
+    def test_log_text_holds_a_failed_runs_setup_and_test_output(self):
+        self.project_.setup.command = "echo set-up-said-this"
+        self.project_.test = "echo test-said-this; exit 1"
+        code, _ = self.checked()
+        self.assertNotEqual(code, 0)
+        text = self.runner.log_text("run-test")
+        self.assertIn("set-up-said-this", text)
+        self.assertIn("test-said-this", text)
+
+    def test_log_text_of_a_run_with_no_log_is_empty(self):
+        self.assertEqual(self.runner.log_text("run-never"), "")
+
 
 # Over SSH the remote script runs here: options and the host are skipped, the script goes to sh, as sshd would.
 FAKE_SSH = """#!/bin/sh

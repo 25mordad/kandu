@@ -26,6 +26,7 @@ LIVE_RESULTS = ("pass", "fail")
 QUEEN_ACTIONS = ("release", "retry", "rework", "verify", "new_task", "block_on", "approve", "ask_user", "park",
                  "drop_blocker", "accept_split")
 CHECK_RESULTS = ("pass", "fail", "unclear")
+TEST_TAIL_CHARS = 4000  # how much of the end of a failed test run before review the reviewer's prompt holds
 NEW_TASK_FIELDS = ("title", "body", "priority", "kind", "size")
 # Given to `claude`, so her reply is always one JSON object. parse_queen_report still checks the rest.
 QUEEN_SCHEMA = {
@@ -266,12 +267,25 @@ def _pr_facts(repo, number, pr, head_sha, base, copy):
             _diff(base, head_sha)]
 
 
+def _tests(tests):
+    """What the run before review found: whether the tests passed, and if not, the end of their output."""
+    if tests is None:
+        return []
+    if tests["passed"]:
+        return ["## Tests on this head", "Kandu ran the project's test command on this head before your review. "
+                "They passed."]
+    tail = tests["output"][-TEST_TAIL_CHARS:]
+    return ["## Tests on this head", "Kandu ran the project's test command on this head before your review. "
+            f"They failed. The last {len(tail)} characters of their output:", "```", tail, "```"]
+
+
 def reviewer_prompt(project, repo, number, pr, head_sha, language, companions, criteria, first_n, base,
-                    local_dir=DEFAULT_LOCAL_DIR, copy=None, reference=None, spec=None):
+                    local_dir=DEFAULT_LOCAL_DIR, copy=None, reference=None, spec=None, tests=None):
+    """`tests` is the run before review: {"passed": bool, "output": the test command's output}."""
     facts = [*_pr_facts(repo, number, pr, head_sha, base, copy), f"- Language of `user_brief`: {language}",
              f"- Number new findings from {first_n}", *_project_facts(project)]
     parts = [_read("reviewer.md"), _read("turns.md"), "## This PR", *facts, *_memory(project, local_dir),
-             *_spec(spec, REVIEWER_SPEC_RULE)]
+             *_spec(spec, REVIEWER_SPEC_RULE), *_tests(tests)]
     if criteria:
         parts += ["## Acceptance criteria", *[f"{i}. {text}" for i, text in enumerate(criteria, 1)]]
     if companions:

@@ -203,7 +203,7 @@ def tests_state(store, task, head, is_open):
     last = None
     asked = False  # the last thing on this head is a request made while it waited
     for i, event in enumerate(events):
-        if event["type"] in ("tests_failed", "tests_passed"):
+        if event["type"] in ("tests_failed", "tests_passed") and event.get("stage") != merge.REVIEW_STAGE:
             last, asked = event, False
         elif event["type"] == "tests_again_requested":
             asked = merge.tests_wait(events[:i], task, head)

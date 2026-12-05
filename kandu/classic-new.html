@@ -1835,6 +1835,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "decision": "تصمیم",
   "merge_held": "ادغام منتظر تسک‌های مانع ماند",
   "tests_failed": "تست‌های ادغام روی این نسخه رد شدند",
+  "tests_failed_before_review": "تست‌ها پیش از بازبینی روی این نسخه رد شدند",
   "tests_again_requested": "درخواست آزمون دوباره‌ی تست‌ها ثبت شد",
   "worker_pushed": "کارگر شاخه‌اش را push کرد؛ جوابش برای باز کردن PR نگه داشته شد",
   "merge_retry": "گیت‌هاب ادغام را لحظه‌ای نپذیرفت؛ کندو خودش دوباره امتحان می‌کند",
@@ -3612,7 +3613,7 @@ async function refreshDays() {
 }
 
 function renderLive() {
-  const rows = live.map(e => `<tr${e.task ? ` data-review="${esc(e.task)}"` : ""}><td class="fit number">${esc(clock(e.ts))}</td><td class="fit">${esc(tr(e.type))}</td>
+  const rows = live.map(e => `<tr${e.task ? ` data-review="${esc(e.task)}"` : ""}><td class="fit number">${esc(clock(e.ts))}</td><td class="fit">${esc(tr(e.type === "tests_failed" && e.stage === "review" ? "tests_failed_before_review" : e.type))}</td>
     <td class="fit">${e.task ? numberOf(e.task) : ""}</td><td dir="auto">${esc([e.phase, e.decision, e.reason, e.outcome].filter(Boolean).map(tr).join(" · "))}</td></tr>`).join("");
   $("live").innerHTML = rows ? `<table class="rows feed"><tbody>${rows}</tbody></table>` : `<div class="empty">${t("nothing_yet")}</div>`;
 }
@@ -3863,7 +3864,7 @@ function taskPhases(item, worker, steps) {
 // One step of the task's story: what happened, when, and its detail.
 function stepOf(e) {
   const named = text => lang === "en" ? text.replace(/_/g, " ").replace(/^./, c => c.toUpperCase()) : tr(text);
-  const title = e.type === "phase_changed" && e.phase ? (lang === "en" ? named(e.phase) : tr(e.phase)) : named(e.type);
+  const title = e.type === "phase_changed" && e.phase ? (lang === "en" ? named(e.phase) : tr(e.phase)) : named(e.type === "tests_failed" && e.stage === "review" ? "tests_failed_before_review" : e.type);
   const detail = [e.round ? fillIn("step_round", {n: num(e.round)}) : null, typeof e.blockers === "number" ? fillIn("step_blockers", {n: num(e.blockers)}) : null,
                   e.size ? tr(e.size) : null, e.door ? tr(e.door) : null, e.role ? tr(e.role) : null,
                   e.duration_ms ? fillIn("so_far_min", {n: num(Math.max(1, Math.round(e.duration_ms / 60000)))}) : null,

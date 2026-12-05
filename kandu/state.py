@@ -27,7 +27,7 @@ EVENT_FIELDS = {
     "phase_changed": TASK_FIELDS + ("phase",),
     "decision": TASK_FIELDS + ("decision", "reason"),
     "merge_held": TASK_FIELDS + ("head_sha", "blockers"),
-    "tests_failed": TASK_FIELDS + ("head_sha",),
+    "tests_failed": TASK_FIELDS + ("head_sha", "stage"),  # stage: "review" for the run before review, else "merge"
     "tests_again_requested": TASK_FIELDS + ("head_sha",),
     "worker_pushed": TASK_FIELDS + ("branch", "pr_title", "pr_body"),
     "merge_retry": TASK_FIELDS + ("head_sha", "next_try", "reason"),
@@ -38,7 +38,7 @@ EVENT_FIELDS = {
     "debt_reported": TASK_FIELDS + ("finding", "title", "body", "size", "reason"),
     "debt_parked": TASK_FIELDS + ("finding", "url", "note"),
     "user_approved": TASK_FIELDS + ("head_sha",),
-    "tests_passed": TASK_FIELDS + ("head_sha",),  # the merge gate's tests passed on a head
+    "tests_passed": TASK_FIELDS + ("head_sha", "stage"),  # a head's tests passed, before review or in the merge gate
     "user_resumed": TASK_FIELDS + ("to",),
     "queen_approved": TASK_FIELDS + ("head_sha", "note"),
     "queen_accepted_split": TASK_FIELDS + ("children", "note"),
