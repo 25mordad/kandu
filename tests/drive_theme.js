@@ -1,6 +1,8 @@
 // Opens Classic new in a real headless browser in each language asked for, and says what the active theme put on the
-// page: the overview's drawing, its legend, the Wake button's icon, a colour and the page's icon.
+// page: the overview's drawing, its legend, the Wake button's icon, a colour and the page's icon; then, tab by tab,
+// every word the page shows, in its text and in its hints and labels, and how much of the overview moves.
 // Usage: node drive_theme.js <browser> <dashboard url> <empty profile folder> <languages as JSON>
+// A language may name its colour scheme, "fa/dark"; without one the page is light.
 // It talks to the browser over the DevTools protocol, with no library.
 const {spawn} = require("child_process");
 const [browserPath, base, profile, languagesJson] = process.argv.slice(2);
@@ -29,7 +31,21 @@ async function evaluate(expression) {
 const READ = `(() => { const html = document.documentElement, scene = document.getElementById("scene");
   return {lang: html.lang, dir: html.dir, scene: scene ? scene.innerHTML : "", legend: document.getElementById("legend").innerHTML,
           wake: document.getElementById("wake").innerHTML, bg: getComputedStyle(html).getPropertyValue("--bg").trim(),
-          icon: document.querySelector('link[rel="icon"]').getAttribute("href"), tab: document.querySelector('[data-tab="meadow"]').textContent}; })()`;
+          icon: document.querySelector('link[rel="icon"]').getAttribute("href"), tab: document.querySelector('[data-tab="meadow"]').textContent,
+          ink: getComputedStyle(html).getPropertyValue("--ink").trim(),
+          cell: getComputedStyle(document.querySelector(".cell") || html).clipPath,
+          brand: getComputedStyle(document.querySelector(".brand") || html, "::before").clipPath,
+          tasks: scene ? scene.querySelectorAll("[data-review]").length : 0,
+          legendEntries: document.querySelectorAll("#legend span").length,
+          moving: (scene ? scene.querySelectorAll("animate, animateMotion, animateTransform").length : 0)
+                  + document.getAnimations().filter(a => a.playState === "running").length}; })()`;
+// Every word a user can see on the open tab: its text, and the hints, labels and SVG titles shown on hover.
+const WORDS = `(() => [document.body.innerText,
+  ...[...document.querySelectorAll("[title], [aria-label], [placeholder], [alt]")].filter(el => el.getClientRects().length)
+     .flatMap(el => ["title", "aria-label", "placeholder", "alt"].map(name => el.getAttribute(name) || "")),
+  ...[...document.querySelectorAll("svg title")].filter(el => el.parentElement.getClientRects().length).map(el => el.textContent),
+  document.title].join("\\n"))()`;
+const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
   socket.onmessage = ({data}) => {
@@ -43,7 +59,9 @@ const READ = `(() => { const html = document.documentElement, scene = document.g
   session = (await send("Target.attachToTarget", {targetId, flatten: true})).sessionId;
   await send("Runtime.enable"); await send("Page.enable");
   const results = [];
-  for (const lang of languages) {
+  for (const asked of languages) {
+    const [lang, scheme = "light"] = asked.split("/");
+    await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: scheme}]});
     await send("Page.navigate", {url: base + "/"}); await sleep(600);
     await evaluate(`localStorage.setItem("kandu-language", "${lang}")`);
     await send("Page.navigate", {url: base + "/"});
@@ -53,8 +71,17 @@ const READ = `(() => { const html = document.documentElement, scene = document.g
       seen = await evaluate(READ).catch(() => null);
       if (seen && seen.scene.includes("<svg") && seen.legend) break;
     }
-    results.push({asked: lang, seen});
+    if (seen) {
+      seen.words = [];
+      for (const tab of await evaluate(TABS)) {
+        await evaluate(`document.querySelector('button.tab[data-tab="${tab}"]').click()`); await sleep(700);
+        seen.words.push(await evaluate(WORDS));
+      }
+      // The page keeps the open tab for the next visit: leave it on the overview.
+      await evaluate(`document.querySelector('button.tab[data-tab="meadow"]').click()`); await sleep(300);
+    }
+    results.push({asked, seen});
   }
-  console.log(JSON.stringify({errors, results}));
-  browser.kill(); process.exit(0);
+  // Exit only once the whole report is written: a pipe takes 64 KB at a time.
+  process.stdout.write(JSON.stringify({errors, results}) + "\n", () => { browser.kill(); process.exit(0); });
 })().catch(error => fail(error.stack || String(error)));

@@ -562,7 +562,7 @@
   "notify_machine_unreachable_hint": "ماشینی ساعت‌ها جواب نداده در حالی که تسک‌هایی منتظرش هستند، و دوباره وقتی برمی‌گردد.",
   "h_didban": "{{didban}}",
   "h_zanbourdar": "{{zanbourdar}}",
-  "hint_tab_meadow": "هر پروژه یک {{patch}} و هر تسک باز یک {{flower}}. {{bees}} عامل‌هایی‌اند که سر کارند.",
+  "hint_tab_meadow": "هر پروژه یک {{patch}} و هر تسک باز یک {{flower}}، و {{bees}} سر کار روی آن‌ها.",
   "hint_tab_work": "همهٔ تسک‌ها به شکل فهرست، پروژه به پروژه، با جست‌وجو.",
   "hint_tab_bazras": "آنچه {{bazras}} در نگاه به هر پروژهٔ زنده پیدا کرد.",
   "hint_tab_settings": "تنظیمات کندو و هر پروژه.",
