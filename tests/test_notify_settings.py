@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from tests.words import languages_js
 from kandu import dashboard
 from kandu.config import NOTIFY_EVENTS, ConfigError, load_config, set_notify_events
 from kandu.dashboard import dispatch
@@ -117,7 +118,7 @@ class NotifyPagesTest(unittest.TestCase):
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_the_pop_up_changes_nothing_until_save_and_then_sends_the_whole_list(self):
         page = read(dashboard.CLASSIC_NEW_PAGE)
-        seen = run_js(f"const TEXT = {json.dumps(some_words(page))};\nlet lang = \"fa\";\n" + line(page, "const esc = ") + line(page, "const t = ")
+        seen = run_js(languages_js() + f"const TEXT = {json.dumps(some_words(page))};\nlet lang = \"fa\";\n" + line(page, "const esc = ") + line(page, "const t = ")
                       + "const shown = {}; const $ = id => (shown[id] ??= {innerHTML: '', showModal() { this.open = true; }, close() { this.open = false; }});\n"
                       + "const calls = []; const act = async (b, path) => { calls.push(path); return {}; }; const toast = () => {}; const refreshState = async () => {};\n"
                       + line(page, "const NOTIFY_ORDER = ") + line(page, "const notifyKinds = ") + line(page, "const notifyPath = ")
@@ -142,7 +143,7 @@ class NotifyPagesTest(unittest.TestCase):
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_the_pop_up_connects_telegram_and_turns_on_the_approve_button_on_save(self):
         page = read(dashboard.CLASSIC_NEW_PAGE)
-        seen = run_js(f"const TEXT = {json.dumps(some_words(page))};\nlet lang = \"en\";\n" + line(page, "const esc = ") + line(page, "const t = ")
+        seen = run_js(languages_js() + f"const TEXT = {json.dumps(some_words(page))};\nlet lang = \"en\";\n" + line(page, "const esc = ") + line(page, "const t = ")
                       + "const shown = {}; const $ = id => (shown[id] ??= {innerHTML: '', value: '', showModal() { this.open = true; }, close() { this.open = false; }});\n"
                       + "const calls = []; const act = async (b, path) => { calls.push(path); return {}; }; const toast = () => {}; const refreshState = async () => {};\n"
                       + line(page, "const NOTIFY_ORDER = ") + line(page, "const notifyKinds = ") + line(page, "const notifyPath = ")
@@ -186,7 +187,7 @@ class NotifyPagesTest(unittest.TestCase):
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_find_my_chat_lists_the_chats_and_a_press_uses_one(self):
         page = read(dashboard.CLASSIC_NEW_PAGE)
-        seen = run_js(f"const TEXT = {json.dumps(some_words(page))};\nlet lang = \"en\";\n" + line(page, "const esc = ") + line(page, "const t = ")
+        seen = run_js(languages_js() + f"const TEXT = {json.dumps(some_words(page))};\nlet lang = \"en\";\n" + line(page, "const esc = ") + line(page, "const t = ")
                       + "const shown = {}; const $ = id => (shown[id] ??= {innerHTML: '', value: '', focus() {}});\n"
                       + "const sent = []; const sendForm = async (b, path, fields) => { sent.push([path, fields]); return path.endsWith('chats') ? {chats: [{id: '42', name: 'Ana'}]} : {notify: {telegram: {token_set: true, chat_set: true}}}; };\n"
                       + "const toast = () => {}; let lastState = {notify: {}}; let drawn = 0; const tgRedraw = () => { drawn++; };\n"

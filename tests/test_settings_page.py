@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 from urllib.parse import urlencode
 
+from tests.words import languages_js
 from kandu import rename
 from kandu.config import load_config
 from kandu.dashboard import Api, dispatch
@@ -55,7 +56,7 @@ def settings_state(**fields):
 class SettingsPageTest(unittest.TestCase, Page):
     def run_js(self, script, lang="en"):
         """Runs the page's own functions in node, with its texts, in `lang`."""
-        prelude = (f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
+        prelude = (languages_js() + f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
                    "let confirming = false, sendingBack = false, flights = {open: [], flown: []};\n"
                    + "".join(self.line(start) for start in today.LINES + tasks.LINES + LINES)
                    + "".join(self.function(name) for name in dict.fromkeys(today.FUNCTIONS + tasks.FUNCTIONS + FUNCTIONS)))

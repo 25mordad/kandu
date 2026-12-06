@@ -1,6 +1,5 @@
 """The dashboard's upgrade notice: what a new version brought, until the user marks it as read (issue #123)."""
 import json
-import re
 import subprocess
 import tempfile
 import threading
@@ -9,13 +8,13 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from kandu import dashboard
+from tests.words import words as page_words
 from kandu.dashboard import dispatch, make_handler
 from tests.test_looks import NODE, browser
 from tests.test_upstream import TOKEN
 from tests.test_version import NOW, Installed
 
 ROOT = Path(__file__).resolve().parent.parent
-TEXT = re.compile(r'<script type="application/json" id="text">(.*?)</script>', re.DOTALL)
 LOOKS = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
 
 E120 = "## 1.2.0 - 2026-11-20\n\n### Features\n- Show the **queen's** brief (#12)\n\n### Fixes\n- Keep the <meadow> still (#13)"
@@ -182,7 +181,7 @@ class PagesTest(unittest.TestCase):
             main = page[page.index("<main>"):]
             self.assertRegex(main, r'^<main>\s*<section id="upgrade" class="upgrade"[^>]*hidden', look)
             self.assertIn("renderUpgrade(s.upgrade)", page, look)
-            words = json.loads(TEXT.search(page).group(1))
+            words = page_words()
             self.assertEqual(words["en"]["upgrade_title"], "Kandu was upgraded to {v}", look)
             self.assertEqual(words["en"]["upgrade_read"], "Mark as read", look)
             self.assertTrue(words["fa"]["upgrade_title"].count("{v}") == 1, look)
@@ -232,7 +231,7 @@ class BrowserTest(Upgraded):
             where = f"{look} {lang}"
             self.assertEqual(case["page"], look, where)
             self.assertFalse(shown["hidden"], where)
-            words = json.loads(TEXT.search(LOOKS[look].read_text(encoding="utf-8")).group(1))[lang]
+            words = page_words()[lang]
             self.assertEqual(shown["title"], words["upgrade_title"].replace("{v}", "1.2.0"), where)
             self.assertEqual(shown["button"], words["upgrade_read"], where)
             self.assertEqual(shown["entries"], [E120, E111, E110], where)

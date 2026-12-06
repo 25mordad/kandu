@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from kandu import tries
+from tests.words import words
 from kandu.config import load_config
 from kandu.dashboard import USER_DECIDES, Api, dispatch, task_statuses
 from kandu.github import BoardItem
@@ -153,7 +154,7 @@ class PageTest(unittest.TestCase):
                 "needs_info", "sizing_failed", "deploy_failed", "live_check_failed", "loop_stopped", "no_detail"]
         for key in [f"status_{why}" for why in whys] + [f"state_{s}" for s in ("fine", "problem", "error", "stuck")] + [
                 "status_tries", "to_queen", "to_queen_hint", "to_queen_done", "cleaned_folder"]:
-            self.assertEqual(self.page.count(f'"{key}": '), 2, key)
+            self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 
     def test_the_card_shows_the_status_and_a_stuck_task_is_drawn_as_stuck(self):
         sheet = self.page.split("function sheetBody(")[1].split("\n}\n")[0]

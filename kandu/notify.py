@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import waits
+from . import text, waits
 from .queen import COULD_NOT_FINISH
 
 TIMEOUT_SECONDS = 10
@@ -47,128 +47,11 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "usage_limit": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
           "main_green": DONE}  # Everything else stops work: STUCK.
 
-MESSAGES = {
-    "en": {
-        "stopped": "Kandu's supervisor is stopped. No task starts until it is resumed.",
-        "cycle_trouble": "A Kandu cycle ran into trouble. The details are on the dashboard.",
-        "crashed": "A Kandu cycle crashed. The details are in its service log.",
-        "queen_trouble": "The queen could not finish her look. The details are on the dashboard.",
-        "usage_limit": "Kandu reached a usage limit and starts no new work for now.",
-        "project_limit": "{project} reached its daily token limit.",
-        "claude_login": "Kandu cannot read Claude's usage, so the login may have stopped working. No agent starts.",
-        "task_failed": "{task} stopped on an error. The details are on the dashboard.",
-        "deploy_failed": "{task} was merged, but the deploy failed. Nothing was reverted.",
-        "live_check_failed": "{task} is deployed, but the live check failed. Nothing was reverted.",
-        "sizing_failed": "Kandu could not size {task}.",
-        "main_red": "main of {project} fails its tests: {tests}. Its merges wait and no new task starts, except the "
-                    "one that fixes it. The details are on the dashboard.",
-        "main_green": "main of {project} passes its tests again. Its merges and new tasks go on, and the PRs that waited "
-                      "get main brought in.",
-        "check_failed": "{project} failed the check after its merges: {what}.",
-        "check_tests": "the tests fail on the default branch of {repo}",
-        "check_live": "its live URL does not answer",
-        "check_other": "the details are on the dashboard",
-        "check_and": "; ",
-        "check_not_run": "Kandu could not run the check of {project} after its merges, so nothing is known of its "
-                         "default branch. The details are on the dashboard.",
-        "blocked": "{task} is blocked and needs your decision.",
-        "needs_info": "{task} needs more information from you.",
-        "pr_closed": "The PR of {task} was closed, so the task stopped.",
-        "issue_closed": "The issue of {task} was closed while the task was open, so it stopped.",
-        "task_replaced": "{task} was done by another PR or commit, so Kandu closed its own PR.",
-        "card_stuck": "{task} is in Ready, but its issue is closed, so Kandu cannot work on it. It takes no worker's place.",
-        "split": "A proposal to split {task} waits for you.",
-        "flight_left_open": "{task} was closed without a merge, but its free flight is still open. End it from the "
-                            "Free flights list when you are done with it.",
-        "queen_asks": "The queen has a question about {task}. It is on the dashboard.",
-        "loop_stopped": "The queen went round on {task} without getting it done, so Kandu stopped it. It waits for you.",
-        "machine_unreachable": "Machine {machine} has not answered since {since}. Tasks waiting for it: {waiting}.",
-        "machine_back": "Machine {machine} is reachable again. It had not answered since {since}.",
-        "pr_held": "The PR of {task} passed review, but something holds its merge.",
-        "pr_ready": "The PR of {task} is ready for your approval.",
-        "task_done": "{task} is merged and done.",
-        "split_made": "Kandu split {task} into smaller tasks by itself. Every slice can be undone.",
-        "queen_split": "The queen accepted the proposal to split {task} into {slices}.",
-        "blocker_rewritten": "The new task {task} named {old} as a blocker. {old} was split, so it waits for its "
-                             "last slice {new} instead.",
-        "backup_failed": "Kandu's daily backup failed. The previous copies are untouched. The details are on the dashboard.",
-        "tg_approve": "✅ Approve the merge",
-        "tg_sure": "✅ Yes, merge {head}",
-        "tg_cancel": "Cancel",
-        "tg_approved": "Approved from Telegram. Kandu merges it in the cycle that starts now.",
-        "tg_changed": "The PR changed since this message, so nothing was approved. Look at it again first.",
-        "tg_no_pr": "This task has no open PR now.",
-        "tg_refused": "Not approved: {reason}",
-        "tg_buttons_off": "Approving from Telegram is turned off on the dashboard.",
-        "tg_not_yours": "This bot takes presses only from its own chat.",
-        "tg_on_dashboard": "Approve this one on the dashboard.",
-        "tg_test": "Kandu here: Telegram is connected. ✓",
-        STUCK: "Stuck: Kandu cannot go on without you",
-        YOUR_TURN: "Your turn: it waits for your yes",
-        DONE: "Done",
-        FOR_YOUR_INFO: "For your information",
-    },
-    "fa": {
-        "stopped": "ناظر کندو متوقف است و تا ادامه ندهی هیچ تسکی شروع نمی‌شود.",
-        "cycle_trouble": "یک چرخه‌ی کندو به مشکل خورد. جزئیات در داشبورد است.",
-        "crashed": "یک چرخه‌ی کندو از کار افتاد. جزئیات در لاگ سرویس است.",
-        "queen_trouble": "ملکه نتوانست بررسی‌اش را تمام کند. جزئیات در داشبورد است.",
-        "usage_limit": "کندو به سقف مصرف رسید و فعلاً کار تازه‌ای شروع نمی‌کند.",
-        "project_limit": "{project} به سقف روزانه‌ی توکن رسید.",
-        "claude_login": "کندو نمی‌تواند مصرف Claude را بخواند و شاید ورود از کار افتاده باشد. هیچ عاملی شروع نمی‌شود.",
-        "task_failed": "{task} با خطا متوقف شد. جزئیات در داشبورد است.",
-        "deploy_failed": "{task} ادغام شد ولی deploy شکست خورد. چیزی برگردانده نشد.",
-        "live_check_failed": "{task} روی نسخه‌ی زنده رفت ولی بررسی زنده رد شد. چیزی برگردانده نشد.",
-        "sizing_failed": "کندو نتوانست اندازه‌ی {task} را تعیین کند.",
-        "main_red": "شاخهٔ اصلی {project} در تست‌ها رد می‌شود: {tests}. ادغام‌هایش منتظر می‌مانند و تسک تازه‌ای شروع "
-                    "نمی‌شود، جز تسکی که آن را درست می‌کند. جزئیات در داشبورد است.",
-        "main_green": "شاخهٔ اصلی {project} دوباره در تست‌ها قبول می‌شود. ادغام‌ها و تسک‌های تازه ادامه می‌یابند و شاخهٔ "
-                      "اصلی به PRهایی که منتظر بودند آورده می‌شود.",
-        "check_failed": "{project} در بررسی بعد از ادغام‌ها رد شد: {what}.",
-        "check_tests": "تست‌ها روی شاخه‌ی اصلی {repo} رد می‌شوند",
-        "check_live": "آدرس زنده‌اش جواب نمی‌دهد",
-        "check_other": "جزئیات در داشبورد است",
-        "check_and": "، ",
-        "check_not_run": "کندو نتوانست {project} را بعد از ادغام‌هایش بررسی کند، پس از حال شاخه‌ی اصلی‌اش خبری "
-                         "نیست. جزئیات در داشبورد است.",
-        "blocked": "{task} گیر کرده و تصمیم تو را لازم دارد.",
-        "needs_info": "{task} اطلاعات بیشتری از تو لازم دارد.",
-        "pr_closed": "PR مربوط به {task} بسته شد و تسک متوقف شد.",
-        "issue_closed": "issue مربوط به {task} وسط کار بسته شد و تسک متوقف شد.",
-        "task_replaced": "{task} با PR یا کامیت دیگری انجام شد و کندو PR خودش را بست.",
-        "card_stuck": "{task} در Ready است، ولی issue آن بسته است و کندو نمی‌تواند رویش کار کند. جای هیچ کارگری را نمی‌گیرد.",
-        "split": "پیشنهاد تقسیم {task} منتظر تو است.",
-        "flight_left_open": "{task} بدون ادغام بسته شد، ولی پرواز آزادش هنوز باز است. هر وقت کارت با آن تمام شد، "
-                            "از فهرست پروازهای آزاد ببندش.",
-        "queen_asks": "ملکه درباره‌ی {task} سؤالی دارد. سؤالش در داشبورد است.",
-        "loop_stopped": "ملکه روی {task} دور خودش چرخید و کار جلو نرفت، پس کندو آن را متوقف کرد. منتظر تو است.",
-        "machine_unreachable": "ماشین {machine} از {since} جواب نمی‌دهد. تسک‌های منتظرش: {waiting}.",
-        "machine_back": "ماشین {machine} دوباره در دسترس است. از {since} جواب نمی‌داد.",
-        "pr_held": "PR مربوط به {task} بازبینی را رد کرد، ولی چیزی ادغامش را نگه داشته است.",
-        "pr_ready": "PR مربوط به {task} آماده‌ی تأیید تو است.",
-        "task_done": "{task} ادغام شد و تمام شد.",
-        "split_made": "کندو {task} را خودش به تسک‌های کوچک‌تر شکست. همه‌ی تکه‌ها برگشت‌پذیرند.",
-        "queen_split": "ملکه پیشنهاد تقسیم {task} به {slices} را پذیرفت.",
-        "blocker_rewritten": "تسک تازه‌ی {task} منتظر {old} بود. {old} شکسته شده، پس به جایش منتظر آخرین تکه‌اش، "
-                             "{new}، می‌ماند.",
-        "backup_failed": "پشتیبان روزانه‌ی کندو شکست خورد. نسخه‌های قبلی دست نخورده‌اند. جزئیات در داشبورد است.",
-        "tg_approve": "✅ تأیید ادغام",
-        "tg_sure": "✅ بله، {head} ادغام شود",
-        "tg_cancel": "انصراف",
-        "tg_approved": "از تلگرام تأیید شد. کندو در چرخه‌ای که همین حالا شروع می‌شود ادغامش می‌کند.",
-        "tg_changed": "PR بعد از این پیام عوض شده، پس چیزی تأیید نشد. اول دوباره نگاهش کن.",
-        "tg_no_pr": "این تسک الان PR بازی ندارد.",
-        "tg_refused": "تأیید نشد: {reason}",
-        "tg_buttons_off": "تأیید از تلگرام در داشبورد خاموش است.",
-        "tg_not_yours": "این بات فقط از چت خودش دکمه می‌پذیرد.",
-        "tg_on_dashboard": "این یکی را در داشبورد تأیید کن.",
-        "tg_test": "کندو این‌جاست: تلگرام وصل است. ✓",
-        STUCK: "گیر کرده: کندو بدون تو جلو نمی‌رود",
-        YOUR_TURN: "نوبت توست: منتظر تأیید تو است",
-        DONE: "انجام شد",
-        FOR_YOUR_INFO: "برای اطلاع",
-    },
-}
+
+
+def messages(language):
+    """The notifications' words in the language, from its file (text.py); English for a key it lacks."""
+    return text.words(language, "messages")
 
 
 class NotifyError(Exception):
@@ -178,7 +61,7 @@ class NotifyError(Exception):
 @dataclass
 class Message:
     kind: str       # one of config.NOTIFY_EVENTS
-    text: str       # a name in MESSAGES
+    text: str       # a key of the language file's `messages`
     key: str | None = None  # the same key is told once; None for something that happens once anyway
     until_clear: bool = False  # told again after the supervisor has left this state
     values: dict = field(default_factory=dict)
@@ -292,7 +175,7 @@ def message_for(event, queen=False):
 
 
 def _render(message, language):
-    words = MESSAGES.get(language, MESSAGES["en"])
+    words = messages(language)
     level = LEVELS.get(message.text, STUCK)
     values = message.values | ({"what": _check_problems(message.values, words)} if message.text == "check_failed" else {})
     text = f"{MARKS[level]} {words[level]}\n" + words[message.text].format(**values)

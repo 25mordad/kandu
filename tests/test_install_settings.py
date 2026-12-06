@@ -13,6 +13,7 @@ from kandu.config import load_config
 from kandu.dashboard import Api, dispatch
 from kandu.github import GitHubError, reachable_owners
 from kandu.state import StateStore
+from tests.words import words
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKEN = "secret-token"
@@ -216,7 +217,7 @@ class OwnersTest(Base):
 class PageTest(unittest.TestCase):
     def setUp(self):
         self.page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
-        self.words = json.loads(self.page.split('<script type="application/json" id="text">', 1)[1].split("</script>")[0])
+        self.words = words()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         local = Path(tmp.name)

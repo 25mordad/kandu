@@ -14,18 +14,14 @@ from kandu import dashboard
 from kandu.dashboard import make_handler
 from kandu.github import BoardItem
 from tests.test_dashboard import Base, REPO
+from tests.words import languages_js, words  # noqa: F401  # the tests that import them from here
 
 ROOT = Path(__file__).resolve().parent.parent
 NODE = shutil.which("node")
-TEXT = re.compile(r'<script type="application/json" id="text">(.*?)</script>', re.DOTALL)
 
 
 def read(page):
     return page.read_text(encoding="utf-8")
-
-
-def words(page):
-    return json.loads(TEXT.search(page).group(1))
 
 
 def function(page, name):

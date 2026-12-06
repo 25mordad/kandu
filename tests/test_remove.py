@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from kandu import add, remove
+from tests.words import words
 from kandu.config import load_config
 from kandu.dashboard import Api, dispatch
 from kandu.github import GitHubError
@@ -311,7 +312,7 @@ async function refreshState() {}
         page = self.page()
         for key in ("remove_project", "remove_project_hint", "remove_sure", "remove_without_pr", "removed_msg",
                     "memory_offered", "memory_public", "memory_declined", "memory_none"):
-            self.assertEqual(page.count(f'"{key}": '), 2, key)
+            self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 
 
 class DidbanTest(unittest.TestCase):

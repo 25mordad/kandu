@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from kandu import flights, dashboard, queen, review, sessions, split, version
+from tests.words import words
 from kandu.config import load_config
 from kandu.dashboard import Api, actions_in, dispatch, make_handler, new_events, recommendation
 from kandu.github import BoardItem, GitHubError
@@ -862,7 +863,7 @@ class ControlTest(Base):
         for text in ('data-test-again', 'pr.tests', 'tests.last_run', '/test-again?head='):
             self.assertIn(text, page)
         for key in ("tests_waiting", "tests_last_run", "test_again", "tests_asked"):
-            self.assertEqual(page.count(f'"{key}":'), 2, key)
+            self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 
     def test_approve_needs_the_token(self):
         self.reviewed()
@@ -1185,8 +1186,7 @@ class ByHandPageTest(unittest.TestCase):
     """An open by-hand task reads as the user's own work on the page (issue #58)."""
     def setUp(self):
         self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
-        text = re.search(r'<script type="application/json" id="text">(.*?)</script>', self.page, re.DOTALL)
-        self.text = json.loads(text.group(1))
+        self.text = words()
 
     def test_an_open_by_hand_flower_draws_a_hand_and_the_legend_shows_it(self):
         self.assertIn("const HAND = ", self.page)
@@ -1364,8 +1364,7 @@ class HeldByBlockerTest(Base):
 class LanguageTest(unittest.TestCase):
     def setUp(self):
         self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
-        text = re.search(r'<script type="application/json" id="text">(.*?)</script>', self.page, re.DOTALL)
-        self.text = json.loads(text.group(1))
+        self.text = words()
 
     def translate(self, value):
         if value in self.text["values_fa"]:

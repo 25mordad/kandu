@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.words import languages_js
 from kandu import dashboard, didban, flights
 from kandu.flights import Flights, KandubanError, kanduban_key
 from kandu.state import StateStore
@@ -232,7 +233,7 @@ class KandubanButtonTest(unittest.TestCase):
             {"kind": "kanduban", "project": "shop", "status": "opening", "key": "k-2", "url": ""}]
 
     def run_page(self, page, script, lang="en"):
-        prelude = (f"const TEXT = {json.dumps(test_looks.words(page))};\nlet lang = {json.dumps(lang)};\n"
+        prelude = (languages_js() + f"const TEXT = {json.dumps(test_looks.words(page))};\nlet lang = {json.dumps(lang)};\n"
                    f"let flights = {{open: {json.dumps(self.OPEN)}, flown: []}};\nlet setEdit = null;\n"
                    "const num = n => String(n);\n"
                    + "".join(test_looks.line(page, start) for start in ("const esc = ", "const t = ", "const bdi = ",

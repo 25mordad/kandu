@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
-               tasks, timer, tries, upstream, version, waits)
+               tasks, text, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, install_setting_values, set_install_settings, set_project_field,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
@@ -456,6 +456,11 @@ class Api:
         self._queue_time = None
         return {"task": task, "url": url, "created": created}
 
+    def languages(self, query):
+        """The words of every language Kandu has a file for (text.py), keyed by its code, English first, each with
+        English for a key it lacks."""
+        return {"languages": text.all_languages()}
+
     def release(self, query):
         """What the next release would be, from `python -m kandu.release` with no yes: it changes nothing.
 
@@ -768,6 +773,9 @@ class Api:
         projects = ["", *(p.name for p in self.config.projects)]
         fields = {key: {"kind": kind, "choices": list(choices)} if choices else {"kind": kind}
                   for key, (kind, choices) in INSTALL_SETTINGS.items()}
+        for key, (kind, _) in INSTALL_SETTINGS.items():
+            if kind == "language":  # offered as a choice of the languages Kandu has a file for
+                fields[key] = {"kind": "choice", "choices": text.languages()}
         fields["upstream.project"] = {"kind": "choice", "choices": projects}  # empty: none
         return {"values": install_setting_values(self.config.settings), "fields": fields,
                 "restart": [key for key in RESTART_SETTINGS if key in INSTALL_SETTINGS]}
@@ -816,7 +824,7 @@ class Api:
 
     def _language(self, query):
         language = query.get("language", [self.config.settings.language])[0]
-        if language not in flights.LANGUAGES:
+        if language not in text.languages():
             raise ApiError(400, "no such language")
         return language
 
@@ -1769,6 +1777,7 @@ ROUTES = [
     ("POST", "/upstream/check", Api.check_upstream),
     ("POST", "/upstream/bring-in", Api.bring_in_updates),
     ("GET", "/release", Api.release),
+    ("GET", "/languages", Api.languages),
     ("POST", "/release", Api.cut_release),
     ("POST", "/upgrade/read", Api.upgrade_read),
 ]

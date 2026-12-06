@@ -3,7 +3,7 @@
 The token and the chat stay in local/.env and in this process: the dashboard's state says only whether each is set,
 and never puts one in a URL or a log. A button press counts only from the configured chat. Approving takes two presses:
 the first names the PR's head as it is then, and the second approves only that head through the dashboard's own
-approval, so a PR that changed in between is not approved. The texts are Kandu's own (notify.MESSAGES).
+approval, so a PR that changed in between is not approved. The texts are Kandu's own (the language files' `messages`).
 """
 import fcntl
 import json
@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .notify import MESSAGES
+from .notify import messages
 
 TOKEN_SHAPE = re.compile(r"\d{5,15}:[A-Za-z0-9_-]{30,60}")
 CHAT_SHAPE = re.compile(r"-?\d{1,20}")
@@ -117,7 +117,7 @@ def approve_markup(task, head, language):
 
 
 def _words(language):
-    return MESSAGES.get(language, MESSAGES["en"])
+    return messages(language)
 
 
 def _chat_name(chat):

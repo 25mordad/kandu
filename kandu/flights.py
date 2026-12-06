@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import didban, ghmeter, merge, queen, questions, sessions
+from . import didban, ghmeter, merge, queen, questions, sessions, text
 from .config import DidbanBrain, DidbanConfig
 from .github import GitHubError
 from .runner import DEFAULT_LOGS_DIR, SSH_FAILED, Host, repo_path
@@ -29,7 +29,6 @@ ZANBOURDAR_FILE = didban.REPO_DIR / "prompts" / "zanbourdar.md"
 KANDUBAN_FILE = didban.REPO_DIR / "prompts" / "kanduban.md"
 READING_FILE = didban.REPO_DIR / "prompts" / "reading.md"
 CARDS_FILE = didban.REPO_DIR / "prompts" / "cards.md"  # Not for Didban, which stays off board state.
-LANGUAGES = {"en": "English", "fa": "Persian"}
 DIDBAN = "didban"
 ZANBOURDAR = "zanbourdar"
 URL = re.compile(r"https://claude\.ai/code/session_\w+")
@@ -232,7 +231,7 @@ class Flights:
         brain = DidbanBrain(reach="local", install_dir=str(didban.REPO_DIR))
         state, message = didban.check_brain(brain)
         prompt = didban.system_prompt(DidbanConfig(brain=brain), didban.STATUS[state].format(message),
-                                      **didban.waiting(brain, state), language=LANGUAGES[language], project=project)
+                                      **didban.waiting(brain, state), language=text.english_name(language), project=project)
         prompt = "\n".join([prompt, reading(self.config, cards=False)])
         args = ["claude", "--session-id", session, "--name", didban.SESSION_NAME,
                 "--remote-control", didban.SESSION_NAME, "--disallowedTools", didban.BLOCKED_TOOLS]
@@ -246,7 +245,7 @@ class Flights:
                  f"- Kandu's live install, where you start: `{didban.REPO_DIR}`. Its config is in `local/` there.",
                  f"- Its run logs: `{self.logs_dir}`.",
                  f"- Kandu's API: `{api_url(self.config)}`.",
-                 f"- Speak {LANGUAGES[language]} with the user."]
+                 f"- Speak {text.english_name(language)} with the user."]
         return args, "\n".join(lines), didban.REPO_DIR, first
 
     def _kanduban(self, session, project, machine, host, language, first=None):
@@ -276,7 +275,7 @@ class Flights:
                  f"run in Kandu's live install on the brain, `{didban.REPO_DIR}`"
                  + (f", from machine `{machine.name}` if the brain can be reached from there; if it cannot, end with "
                     "the report as your last message and say it did not reach Didban." if host.ssh_target else "."),
-                 f"- Speak {LANGUAGES[language]} with the user."]
+                 f"- Speak {text.english_name(language)} with the user."]
         prompt = "\n".join(lines)
         if host.ssh_target is None:
             return args, prompt, Path(folder).expanduser(), first
@@ -328,7 +327,7 @@ class Flights:
         column, pr, pr_read = self._board_facts(project, repo, number)
         asked = [q for q in questions.open_questions(self.store, events) if q["task"] == task]
         state = facts(events, task, column, pr, asked)
-        first = first_message(task, state, LANGUAGES[language], api_url(self.config), pr_read)
+        first = first_message(task, state, text.english_name(language), api_url(self.config), pr_read)
         return args, self._flight_prompt(task, project, machine, copy, worktree, language, state), cwd, first
 
     def _board_facts(self, project, repo, number):
@@ -368,7 +367,7 @@ class Flights:
                  f"- Kandu is installed at `{didban.REPO_DIR}`. The project's memory is `local/memory/{project.name}.md` there.",
                  f"- Its run logs, in `{self.logs_dir}`: {', '.join(f'`{r}.jsonl`' for r in runs) or 'none'}.",
                  f"- Kandu's API: `{api}`.",
-                 f"- Speak {LANGUAGES[language]} with the user."]
+                 f"- Speak {text.english_name(language)} with the user."]
         if machine.reach != "local":
             lines.insert(5, f"- Reach that machine with: `{machine.reach}`.")
         lines += ["", "## Its state, by Kandu's records", *state_lines(state)]

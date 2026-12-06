@@ -11,7 +11,8 @@ import sys
 import time
 
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
-from .flights import DIDBAN, LANGUAGES, WAIT_SECONDS, ZANBOURDAR, Flights, KandubanError, kanduban_key
+from . import text as language_files
+from .flights import DIDBAN, WAIT_SECONDS, ZANBOURDAR, Flights, KandubanError, kanduban_key
 from .state import StateStore
 
 JOB_HEAD = ("Kandu typed this job for Didban, on the user's word: the user said yes to its text in Didban. "
@@ -49,8 +50,8 @@ def hand_job(flights, text, language, project=None, sleep=time.sleep, clock=time
     """Delivers a job into Zanbourdar's session, or into `project`'s Kanduban, opening one first if none is open.
 
     Returns what it did."""
-    if language not in LANGUAGES:
-        raise HandoffError(f"the language is one of: {', '.join(LANGUAGES)}")
+    if language not in language_files.languages():
+        raise HandoffError(f"the language is one of: {', '.join(language_files.languages())}")
     message = f"{JOB_HEAD}\n\n{_text(text, 'job')}"
     key, name, open_it = _target(flights, language, project, message)
     deadline = clock() + WAIT_SECONDS + 30
@@ -108,7 +109,7 @@ def main():
     parser.add_argument("command", choices=("job", "report", "take"))
     parser.add_argument("--project", help="the project whose Kanduban takes the job, or sends the report; "
                                           "without it, Zanbourdar")
-    parser.add_argument("--language", default="en", choices=tuple(LANGUAGES), help="the session's language if it is opened")
+    parser.add_argument("--language", default="en", choices=tuple(language_files.languages()), help="the session's language if it is opened")
     parser.add_argument("--local", default=DEFAULT_LOCAL_DIR, help="config directory (default: local/)")
     args = parser.parse_args()
     store = StateStore()

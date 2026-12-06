@@ -7,7 +7,7 @@ from unittest import mock
 
 from kandu import doctor, notify, queen, supervisor
 from kandu.config import NOTIFY_EVENTS, ClaudeLimits
-from kandu.notify import MESSAGES, Message, Notifier, NotifyError, Telegram, message_for, notifier_for
+from kandu.notify import Message, Notifier, NotifyError, Telegram, message_for, notifier_for
 from kandu.state import StateStore
 from kandu.usage import Usage, over_limit
 
@@ -150,7 +150,7 @@ class WhatIsImportantTest(unittest.TestCase):
         self.assertIsNone(self.kind_of("queen_finished", run_id="r", brief="All fine.", backlog=[], by_hand=[]))
 
     def test_every_language_has_every_message(self):
-        self.assertEqual(set(MESSAGES["fa"]), set(MESSAGES["en"]))
+        self.assertEqual(set(notify.messages("fa")), set(notify.messages("en")))
 
 
 class NotifierTest(Base):

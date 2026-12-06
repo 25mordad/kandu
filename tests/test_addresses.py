@@ -56,7 +56,7 @@ class AddressScriptTest(unittest.TestCase):
                 self.assertEqual(function(page, name), function(classic_new, name), f"{look}: {name}")
             self.assertEqual(line(page, "const TAB_ADDRESS = "), line(classic_new, "const TAB_ADDRESS = "), look)
             self.assertIn('addEventListener("popstate", () => { openAddress(); });', page)
-            self.assertIn("\nopenAddress();\n", page)
+            self.assertRegex(page, r"\n *openAddress\(\);\n")
             for lang in ("en", "fa"):
                 self.assertIn("view_not_found", words(page)[lang], f"{look}: {lang}")
             self.assertNotEqual(words(page)["fa"]["view_not_found"], words(page)["en"]["view_not_found"])

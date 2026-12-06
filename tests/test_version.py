@@ -1,6 +1,5 @@
 """The install's version in every look's header, and whether it is the upstream's newest release (issue #97)."""
 import json
-import re
 import tempfile
 import unittest
 from unittest import mock
@@ -8,6 +7,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from kandu import dashboard, upstream, version
+from tests.words import words
 from kandu.github import GitHub, GitHubError
 from tests.test_upstream import Base, git
 
@@ -155,7 +155,6 @@ class RepoTest(unittest.TestCase):
 
 
 PAGES = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
-TEXT = re.compile(r'<script type="application/json" id="text">(.*?)</script>', re.DOTALL)
 
 
 class PageTest(unittest.TestCase):
@@ -169,7 +168,7 @@ class PageTest(unittest.TestCase):
 
     def test_every_look_has_the_badges_words_in_both_languages(self):
         for look, path in PAGES.items():
-            text = json.loads(TEXT.search(path.read_text(encoding="utf-8")).group(1))
+            text = words()
             for key in ("version_latest", "version_newer", "version_unknown", "version_never_tried", "version_tried"):
                 self.assertIn(key, text["en"], f"{look}: {key}")
                 self.assertIn(key, text["fa"], f"{look}: {key}")

@@ -5,6 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 from kandu.config import load_config
+from tests.words import words
 from kandu.dashboard import Api, dispatch
 from kandu.state import StateStore
 
@@ -83,7 +84,7 @@ class PageTest(unittest.TestCase):
     def test_the_legend_explains_the_red_while_it_shows_in_both_languages(self):
         self.assertIn("lastState?.over_limit", self.page.split("function renderLegend()", 1)[1].split("\n}\n", 1)[0])
         for key in ("over_limit", "over_limit_hint", "legend_over_limit"):
-            self.assertEqual(self.page.count(f'"{key}": '), 2, key)
+            self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 
 
 if __name__ == "__main__":

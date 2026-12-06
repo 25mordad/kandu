@@ -2,12 +2,12 @@
 page's own functions run in node on the state and queue the API gives."""
 import json
 import os
-import re
 import shutil
 import subprocess
 import unittest
 from pathlib import Path
 
+from tests.words import languages_js, words
 from kandu import dashboard
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -84,7 +84,7 @@ def state(**fields):
 
 class Page:
     page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
-    text = json.loads(re.search(r'<script type="application/json" id="text">(.*?)</script>', page, re.DOTALL).group(1))
+    text = words()
     style = page.split("<style>")[1].split("</style>")[0]
 
     @classmethod
@@ -109,7 +109,7 @@ FUNCTIONS = ("tr", "stopWord", "mergeMode", "fields", "statusText", "waitItems",
 
 class ClassicNewPage(Page):
     page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
-    text = json.loads(re.search(r'<script type="application/json" id="text">(.*?)</script>', page, re.DOTALL).group(1))
+    text = words()
     style = page.split("<style>")[1].split("</style>")[0]
 
 
@@ -122,7 +122,7 @@ class WaitsForYouTest(unittest.TestCase, ClassicNewPage):
 
     def run_js(self, script, lang="en"):
         """Runs the page's own functions in node, with its texts, in `lang`."""
-        prelude = (f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
+        prelude = (languages_js() + f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
                    + "".join(self.line(start) for start in self.LINES) + "".join(self.function(name) for name in self.FUNCTIONS))
         done = subprocess.run([NODE, "-"], input=prelude + f"\nconsole.log(JSON.stringify((() => {{ {script} }})()));",
                               capture_output=True, text=True, timeout=30, env={**os.environ, "TZ": "UTC"})

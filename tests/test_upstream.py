@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
+from tests.words import words
 from kandu import dashboard, upstream
 from kandu.config import ConfigError, load_config
 from kandu.dashboard import Api, dispatch
@@ -367,8 +368,7 @@ class SetupTest(unittest.TestCase):
 class PageTest(unittest.TestCase):
     def setUp(self):
         self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
-        text = re.search(r'<script type="application/json" id="text">(.*?)</script>', self.page, re.DOTALL)
-        self.text = json.loads(text.group(1))
+        self.text = words()
 
     def test_it_says_each_state_in_both_languages(self):
         en = self.text["en"]

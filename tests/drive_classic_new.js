@@ -71,10 +71,10 @@ const MEASURE = `(() => { ${GAUGES}
     await evaluate(`localStorage.setItem("kandu-language", "${c.lang}"); localStorage.setItem("kandu-field", "all")`);
     await send("Page.navigate", {url: base + "/"});
     let seen = null;
-    for (let i = 0; i < 40; i++) {  // until the state and the queue are drawn, and every patch the case expects is on the meadow
+    for (let i = 0; i < 40; i++) {  // until the state and the queue are drawn, every patch the case expects is on the meadow and a gauge is under each
       await sleep(250);
       seen = await evaluate(MEASURE).catch(() => null);
-      if (seen && seen.stats && seen.fields.length && seen.gauges.names >= (c.patches || 1) && seen.gauges.count >= (c.patches || 1)) break;
+      if (seen && seen.stats && seen.fields.length && seen.gauges.names >= (c.patches || 1) && seen.gauges.count === seen.gauges.names) break;
     }
     results.push({...c, seen});
   }

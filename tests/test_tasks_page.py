@@ -6,6 +6,7 @@ import re
 import subprocess
 import unittest
 
+from tests.words import languages_js
 from tests import test_today as today
 from tests.test_today import BLOG, FLOWERS, NODE, QUEUE, REPO, ROOT, SHOP, Page, columns, mark, state, status, task
 
@@ -21,7 +22,7 @@ FUNCTIONS = ("taskMarks", "taskPhases", "stepOf", "sheetView", "sheetBody", "she
 class SheetTest(unittest.TestCase, Page):
     def run_js(self, script, lang="en"):
         """Runs the page's own functions in node, with its texts, in `lang`."""
-        prelude = (f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
+        prelude = (languages_js() + f"const TEXT = {json.dumps(self.text)};\nlet lang = {json.dumps(lang)};\n"
                    "let confirming = false, sendingBack = false, flights = {open: [], flown: []};\n"
                    + "".join(self.line(start) for start in today.LINES + LINES)
                    + "".join(self.function(name) for name in dict.fromkeys(today.FUNCTIONS + FUNCTIONS)))

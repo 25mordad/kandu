@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from kandu import notify
+from tests.words import words
 from kandu.config import NOTIFY_EVENTS, load_config
 from kandu.dashboard import Api, dispatch
 from kandu.state import StateStore
@@ -56,7 +57,7 @@ class PageTest(unittest.TestCase):
         self.assertIn('<div id="machines" class="list" hidden></div>', page)
         self.assertIn('$("machines").innerHTML = unreachableMachines(s);', page)
         for key in ("machine_off", "machine_waits", "machine_waits_none"):
-            self.assertEqual(page.count(f'"{key}": '), 2, key)
+            self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 
 
 if __name__ == "__main__":

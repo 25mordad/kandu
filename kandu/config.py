@@ -17,6 +17,8 @@ from typing import Union, get_args, get_origin, get_type_hints
 
 import yaml
 
+from . import text
+
 DEFAULT_LOCAL_DIR = Path(__file__).resolve().parent.parent / "local"
 SSH_REACH = re.compile(r"ssh \w[\w.@-]*")
 RUN_MODES = ("clone", "in-place")  # where a project runs: always set by the user, never inferred
@@ -35,7 +37,6 @@ BOARD_FIELDS = {"Priority": ("High", "Medium", "Low"), "Kind": ("Bug", "Feature"
 DEADLINE_FIELD = "Deadline"
 NOTIFY_EVENTS = ("supervisor_stopped", "failure", "needs_decision", "pr_ready", "task_done", "usage_limit", "claude_login",
                  "machine_unreachable")
-NOTIFY_LANGUAGES = ("en", "fa")
 # A run temporary folder's parent: absolute or under ~, with no `..` and no space, and never the root or ~ itself.
 RUN_TMP_DIR = re.compile(r"(/|~/)[\w.@+/-]*[\w@+-][\w.@+/-]*")
 
@@ -387,6 +388,13 @@ def _check_one_of(value, allowed, where, problems):
         problems.append(f"{where}: must be one of {', '.join(allowed)}, got {value!r}")
 
 
+def _check_language(code, where, problems):
+    """A language is one Kandu has a file for (text.py)."""
+    if code not in text.languages():
+        problems.append(f"{where}: Kandu has no text in {code!r}: there is no file kandu/languages/{code}.json. "
+                        f"Choose one of {', '.join(text.languages())}")
+
+
 def _check_positive(value, where, problems):
     if value < 1:
         problems.append(f"{where}: must be at least 1, got {value}")
@@ -402,6 +410,7 @@ def _is_inside(path, folder):
 
 
 def _check_settings(s, problems):
+    _check_language(s.language, "language", problems)
     names = [m.name for m in s.machines]
     if len(set(names)) != len(names):
         problems.append("machines: names must be unique")
@@ -438,7 +447,7 @@ def _check_settings(s, problems):
     for event in s.notify.events:
         _check_one_of(event, NOTIFY_EVENTS, "notify.events", problems)
     if s.notify.language is not None:
-        _check_one_of(s.notify.language, NOTIFY_LANGUAGES, "notify.language", problems)
+        _check_language(s.notify.language, "notify.language", problems)
 
     for name in ("wake_every_minutes", "max_cycle_minutes", "max_parallel_workers", "max_parallel_sizers",
                  "queen_max_retries", "queen_daily_token_limit", "unreachable_alert_hours"):
@@ -1226,7 +1235,7 @@ def set_parallel(total=None, projects=None, local_dir=DEFAULT_LOCAL_DIR):
 GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 BIND_ADDRESS = re.compile(r"[\w.:-]+")
 INSTALL_SETTINGS = {
-    "notify.language": ("choice", NOTIFY_LANGUAGES),
+    "notify.language": ("language", None),  # the languages with a file (text.py)
     "notify.adapter": ("choice", ("telegram", "none")),
     "github.account": ("login", None),
     "github.owners": ("logins", None),
@@ -1294,6 +1303,9 @@ def _read_install_value(key, raw, problems):
         return int(value)
     if kind == "choice":
         _check_one_of(value, choices, key, problems)
+        return value
+    if kind == "language":
+        _check_language(value, key, problems)
         return value
     if kind in ("model", "text"):
         if kind == "model" and value and not MODEL.fullmatch(value):

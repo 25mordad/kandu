@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from kandu.config import ConfigError, load_config, set_pace, set_project_values
+from tests.words import words
 from kandu.dashboard import Api, dispatch
 from kandu.state import StateStore
 
@@ -251,7 +252,7 @@ console.log(JSON.stringify([stepper(1, "/parallel?total={n}", "all"), stepper(60
                     "setting_priority", "setting_tokens", "setting_auto_merge", "setting_frozen", "less", "more",
                     "mode_auto", "mode_waits", "mode_frozen", "mode_auto_hint", "mode_waits_hint",
                     "mode_frozen_hint"):
-            self.assertEqual(self.page.count(f'"{key}": '), 2, key)
+            self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 
 
 if __name__ == "__main__":

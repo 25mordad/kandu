@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
+from tests.words import languages_js
 from kandu import dashboard
 from tests.test_looks import NODE, ROOT, Served, browser, function, line, read, run_js, words
 
@@ -13,7 +14,7 @@ TEXT = words(PAGE)
 
 
 def js(*parts):
-    return f"const TEXT = {json.dumps(TEXT)};\nlet lang = \"en\";\n" + "".join(parts)
+    return languages_js() + f"const TEXT = {json.dumps(TEXT)};\nlet lang = \"en\";\n" + "".join(parts)
 
 
 class ClassicNewPageTest(unittest.TestCase):
@@ -238,7 +239,7 @@ class StoppingTest(unittest.TestCase):
             for lang, words_of in (("en", ("Stopping · 2 bees still at work", "Stopping · 1 bee still at work", "stopped")),
                                    ("fa", ("در حال توقف · ۲ زنبور هنوز سر کار هستند", "در حال توقف · ۱ زنبور هنوز سر کار است",
                                            "متوقف"))):
-                seen = run_js(f"const TEXT = {json.dumps(words(page))};\nlet lang = {json.dumps(lang)};\n"
+                seen = run_js(languages_js() + f"const TEXT = {json.dumps(words(page))};\nlet lang = {json.dumps(lang)};\n"
                               + line(page, "const t = ") + line(page, "const num = ") + line(page, "const faDigits = ")
                               + function(page, "tr") + function(page, "stopWord")
                               + """console.log(JSON.stringify([{stop_requested: true, stopping: 2}, {stop_requested: true, stopping: 1},
