@@ -1603,6 +1603,7 @@ async function changeWeeklyPace(box) {
 // after the whole config passes its check; a refused one shows the check's message and the field goes back.
 // `permissions`, `brain.*` and secrets are not here, and the API refuses them.
 const INSTALL_GROUPS = [
+  ["ins_group_look", ["dashboard.theme", "language"]],
   ["ins_group_notify", ["notify.language", "notify.adapter"]],
   ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
   ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
@@ -1621,6 +1622,13 @@ function installField(key, ins) {
     control = `<input type="checkbox" data-install="${name}"${value ? " checked" : ""} aria-label="${label}">`;
   } else if (field.kind === "int") {
     control = `<input type="number" min="1" dir="ltr" value="${esc(value ?? "")}" data-install="${name}" aria-label="${label}">`;
+  } else if (field.kind === "theme") {
+    // The themes present and whole, each by its own name in this language; a broken one is named with its problem.
+    const listed = Object.fromEntries(field.themes.map(each => [each.name, each]));
+    const shown = c => listed[c]?.names?.[lang] || listed[c]?.names?.en || c;
+    const broken = field.themes.filter(each => each.problem).map(each => `<div class="sheet-note tone-amber">${esc(fillIn("ins_theme_broken",
+      {name: each.name, file: each.problem.file, problem: t("ins_theme_problem_" + each.problem.code) || each.problem.detail}))}</div>`).join("");
+    control = `<select data-install="${name}" aria-label="${label}">${field.choices.map(c => `<option value="${esc(c)}"${c === value ? " selected" : ""}>${esc(shown(c))}</option>`).join("")}</select>${broken}`;
   } else if (field.kind === "choice") {
     const choices = field.choices.includes(value ?? "") ? field.choices : [value ?? "", ...field.choices];
     control = `<select data-install="${name}" aria-label="${label}">${choices.map(c => `<option value="${esc(c)}"${c === (value ?? "") ? " selected" : ""}>${esc(c || t("ins_default"))}</option>`).join("")}</select>`;
@@ -1657,6 +1665,7 @@ async function changeInstall(control, key, values) {
   if (ok) {
     toast(t(answer.restart?.length ? "ins_saved_restart" : "ins_saved"));
     if (lastState) lastState.install_settings = answer.install_settings;
+    if (key === "dashboard.theme") return location.reload();  // The theme's words, colours and picture load with the page.
   }
   control.disabled = false;
   renderSettings.key = null;  // Whatever the answer, the card shows what the file holds.

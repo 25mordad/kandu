@@ -17,7 +17,7 @@ from typing import Union, get_args, get_origin, get_type_hints
 
 import yaml
 
-from . import text
+from . import text, theme
 
 DEFAULT_LOCAL_DIR = Path(__file__).resolve().parent.parent / "local"
 SSH_REACH = re.compile(r"ssh \w[\w.@-]*")
@@ -1301,6 +1301,8 @@ def set_parallel(total=None, projects=None, local_dir=DEFAULT_LOCAL_DIR):
 GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
 BIND_ADDRESS = re.compile(r"[\w.:-]+")
 INSTALL_SETTINGS = {
+    "language": ("language", None),  # the install's default; each browser may choose its own
+    "dashboard.theme": ("theme", None),  # a theme present and whole (theme.py)
     "notify.language": ("language", None),  # the languages with a file (text.py)
     "notify.adapter": ("choice", ("telegram", "none")),
     "github.account": ("login", None),
@@ -1342,7 +1344,7 @@ def install_setting_values(settings):
     return values
 
 
-def _read_install_value(key, raw, problems):
+def _read_install_value(key, raw, problems, local_dir=DEFAULT_LOCAL_DIR):
     """Turns what the page sent for `key` into its value, or names the problem. A list comes as several values."""
     if any(key == sealed or key.startswith(sealed + ".") for sealed in SEALED_SETTINGS):
         problems.append(f"{key}: cannot be changed from the dashboard; change it in kandu.yaml by hand")
@@ -1373,6 +1375,9 @@ def _read_install_value(key, raw, problems):
     if kind == "language":
         _check_language(value, key, problems)
         return value
+    if kind == "theme":
+        _check_theme(value, key, local_dir, problems)
+        return value
     if kind in ("model", "text"):
         if kind == "model" and value and not MODEL.fullmatch(value):
             problems.append(f"{key}: not a model name: {value!r}")
@@ -1383,6 +1388,18 @@ def _read_install_value(key, raw, problems):
     if not patterns[kind].fullmatch(value) or value.startswith("-"):
         problems.append(f"{key}: not a valid value: {value!r}")
     return value
+
+
+def _check_theme(name, where, local_dir, problems):
+    """A theme chosen from the settings tab is present and whole; a broken one is named with its problem, and the
+    install keeps its theme. A config that names a missing theme still loads, with Hive (theme.chosen)."""
+    found = theme.problem(name, local_dir) if theme.NAME.fullmatch(name) else {"code": "missing", "detail": ""}
+    if found is None:
+        return
+    if found["code"] == "missing":
+        problems.append(f"{where}: there is no theme {name!r}; choose one of {', '.join(theme.offered(local_dir))}")
+    else:
+        problems.append(f"{where}: the theme {name!r} is broken: {found['file']}: {found['detail']}")
 
 
 def _yaml_value(value):
@@ -1477,7 +1494,7 @@ def set_install_settings(given, local_dir=DEFAULT_LOCAL_DIR):
     a list of strings. The file is changed line by line, so its comments stay, and only after the whole config passes
     its check on a copy: a refused value leaves it as it was. Returns the values written, by key."""
     problems = []
-    values = {key: _read_install_value(key, raw, problems) for key, raw in given.items()}
+    values = {key: _read_install_value(key, raw, problems, local_dir) for key, raw in given.items()}
     if not values:
         problems.append("give a setting to change")
     if problems:

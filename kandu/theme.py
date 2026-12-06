@@ -144,3 +144,65 @@ def _colors_css(colors):
 
 
 _SAFE = re.compile(r"[a-z][a-z0-9-]*:[#\w\s.,%()-]+")  # a colour, never a way out of its block
+
+
+def _readable(path):
+    """Why the JSON file cannot be a theme's, or None: it must be a UTF-8 JSON object."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, UnicodeDecodeError, ValueError) as error:
+        return str(error)
+    return None if isinstance(data, dict) else "not a JSON object"
+
+
+def problem(name, local_dir=None):
+    """What makes the theme's folder broken, or None when it is whole: `code` is `colors` (theme.json unreadable, or
+    without its `light` and `dark` colours) or `vocabulary` (no vocabulary file, or one that is not a JSON object of
+    words), with the `file` and the `detail`. The settings tab never offers a broken theme (DESIGN §7)."""
+    folder = themes(local_dir).get(name) or (_own_dir(local_dir) / name if _own_dir(local_dir) else None)
+    if folder is None or not folder.is_dir():
+        return {"code": "missing", "file": "", "detail": f"no theme named {name!r}"}
+    detail = _readable(folder / "theme.json")
+    colors = {} if detail else json.loads((folder / "theme.json").read_text(encoding="utf-8")).get("colors")
+    if not detail and not (isinstance(colors, dict) and all(isinstance(colors.get(s), dict) and colors[s]
+                                                            for s in ("light", "dark"))):
+        detail = "no light and dark colours"
+    if detail:
+        return {"code": "colors", "file": "theme.json", "detail": detail}
+    files = sorted((folder / "vocabulary").glob("*.json"))
+    if not files:
+        return {"code": "vocabulary", "file": "vocabulary/", "detail": "no vocabulary file"}
+    for path in files:
+        detail = _readable(path)
+        if not detail:
+            words = json.loads(path.read_text(encoding="utf-8"))
+            wrong = next((key for key, word in words.items() if not isinstance(word, str)), None)
+            detail = f"{wrong!r} is not a word" if wrong is not None else None
+        if detail:
+            return {"code": "vocabulary", "file": f"vocabulary/{path.name}", "detail": detail}
+    return None
+
+
+def catalog(local_dir=None):
+    """Every theme the settings tab lists, in the order of `themes`: its name, its own names, whether it is the
+    install's own, and its problem or None. A folder of the install's own themes without theme.json is listed too,
+    as broken, so the owner sees why it is not offered."""
+    names = list(themes(local_dir))
+    own = _own_dir(local_dir)
+    if own and own.is_dir():
+        names += [path.name for path in sorted(own.iterdir()) if path.is_dir() and path.name not in names
+                  and NAME.fullmatch(path.name) and not (DIR / path.name).is_dir()]
+    listed = []
+    for name in names:
+        folder = themes(local_dir).get(name)
+        names_of = _json(folder / "theme.json").get("names") if folder else None
+        listed.append({"name": name, "names": names_of if isinstance(names_of, dict) else {},
+                       "own": folder is None or folder.parent != DIR, "problem": problem(name, local_dir)})
+    return listed
+
+
+def offered(local_dir=None):
+    """The names of the themes the settings tab offers: every one present that is whole."""
+    return [each["name"] for each in catalog(local_dir) if each["problem"] is None]

@@ -46,11 +46,17 @@ const READ = `(() => { const html = document.documentElement, scene = document.g
           moving: (scene ? scene.querySelectorAll("animate, animateMotion, animateTransform").length : 0)
                   + document.getAnimations().filter(a => a.playState === "running").length}; })()`;
 // Every word a user can see on the open tab: its text, and the hints, labels and SVG titles shown on hover.
-const WORDS = `(() => [document.body.innerText,
+// The theme picker names every other theme the install has, by its own name: those are choices, not this theme's words.
+const WORDS = `(() => { const picker = document.querySelector('select[data-install="dashboard.theme"]');
+  const all = picker ? [...picker.options] : [];
+  all.filter(o => !o.selected).forEach(o => o.remove());
+  const read = [document.body.innerText,
   ...[...document.querySelectorAll("[title], [aria-label], [placeholder], [alt]")].filter(el => el.getClientRects().length)
      .flatMap(el => ["title", "aria-label", "placeholder", "alt"].map(name => el.getAttribute(name) || "")),
   ...[...document.querySelectorAll("svg title")].filter(el => el.parentElement.getClientRects().length).map(el => el.textContent),
-  document.title].join("\\n"))()`;
+  document.title].join("\\n");
+  if (picker) picker.replaceChildren(...all);
+  return read; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);

@@ -801,6 +801,9 @@ class Api:
             if kind == "language":  # offered as a choice of the languages Kandu has a file for
                 fields[key] = {"kind": "choice", "choices": text.languages()}
         fields["upstream.project"] = {"kind": "choice", "choices": projects}  # empty: none
+        # Offered: every theme present and whole; listed: every one, a broken one with its problem (theme.py).
+        fields["dashboard.theme"] = {"kind": "theme", "choices": theme.offered(self.local_dir),
+                                     "themes": theme.catalog(self.local_dir)}
         return {"values": install_setting_values(self.config.settings), "fields": fields,
                 "restart": [key for key in RESTART_SETTINGS if key in INSTALL_SETTINGS]}
 

@@ -8,6 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import theme
 from .boards import missing_columns, missing_fields
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .dashboard import TOKEN_ENV
@@ -140,6 +141,17 @@ def check_project(project, runner, github):
     return results
 
 
+def check_theme(name, local_dir):
+    """The install's theme is present and whole; a missing one loads as Hive and a broken one shows Hive's part of
+    what it lacks, so each is only a warning (theme.py)."""
+    found = theme.problem(name, local_dir) if theme.NAME.fullmatch(name) else {"code": "missing"}
+    if found is None:
+        return OK, f"theme: {name}"
+    if found["code"] == "missing":
+        return WARN, f"theme: there is no theme {name!r}; Kandu shows {theme.DEFAULT}. Choose one in the settings tab"
+    return WARN, f"theme: {name} is broken: {found['file']}: {found['detail']}. See docs/THEMES.md"
+
+
 def run_checks(config, local_dir, runner, github):
     settings = config.settings
     results = check_tools()
@@ -153,6 +165,7 @@ def run_checks(config, local_dir, runner, github):
     results.append(check_usage(settings.claude.auth))
     results.append(check_dashboard_token(local_dir))
     results.append(check_notify(settings.notify, local_dir))
+    results.append(check_theme(settings.dashboard.theme, local_dir))
     results += [check_machine(m, runner) for m in settings.machines]
     for project in config.projects:
         if runner.reachable(project.machine):
