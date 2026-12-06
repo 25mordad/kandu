@@ -1014,6 +1014,173 @@ def _set_project_map_value(text, name, block, key, value):
     return "\n".join(lines)
 
 
+# What a project's settings pop-up changes after the project is added, each written in its entry in `projects.yaml`
+# (DESIGN §1B), with the kind of its value. Only locations and names: no secret value is ever read or written here.
+# A key with a dot is in the entry's `inspect` block, Bazras's look. The next run uses them; a run at work keeps its own.
+PROJECT_FIELDS = {"secrets_from": "location", "task_tokens": "tokens", "forbidden": "list", "repo_rules": "text",
+                  "queen_rules": "text", "reports": "list", "inspect.tests": "bool", "inspect.units": "list",
+                  "inspect.cron": "list", "inspect.logs": "list", "inspect.checks": "list", "inspect.ignore": "list"}
+RULE_FIELDS = ("repo_rules", "queen_rules")   # free text, logged only as changed
+
+
+def _one_line(text, where, problems):
+    if not isinstance(text, str):
+        problems.append(f"{where}: must be text")
+        return ""
+    if "\n" in text or "\r" in text:
+        problems.append(f"{where}: must be one line")
+    return text.strip()
+
+
+def _field_value(name, field_name, value):
+    """The value as it is written, from what the dashboard sent; raises ConfigError on a wrong kind."""
+    kind, where, problems = PROJECT_FIELDS.get(field_name), f"{name}.{field_name}", []
+    if kind is None:
+        raise ConfigError([f"{where}: not a setting the dashboard changes"])
+    if kind == "bool":
+        if type(value) is not bool:
+            problems.append(f"{where}: must be true or false")
+    elif kind == "location":
+        value = _one_line(value or "", where, problems) or None
+    elif kind == "text":
+        if not isinstance(value, str):
+            problems.append(f"{where}: must be text")
+        else:
+            value = "\n".join(line.rstrip() for line in value.replace("\r\n", "\n").split("\n")).strip("\n")
+    elif kind == "list":
+        if not isinstance(value, list):
+            problems.append(f"{where}: must be a list")
+        else:
+            value = [_one_line(entry, f"{where}[{i}]", problems) for i, entry in enumerate(value)]
+            if any(not entry for entry in value):
+                problems.append(f"{where}: an entry must not be empty")
+    elif not isinstance(value, dict):
+        problems.append(f"{where}: must map each token's name to what it is for")
+    else:
+        value = {_one_line(k, f"{where}", problems): _one_line(v, f"{where}.{k}", problems) for k, v in value.items()}
+    if problems:
+        raise ConfigError(problems)
+    return value
+
+
+def _written(kind, value, pad):
+    """The lines that hold `value` after its key, the first one beside it. None takes the key out."""
+    if value is None:
+        return None
+    if kind == "bool":
+        return ["true" if value else "false"]
+    if kind == "text" and "\n" in value and not value.startswith((" ", "\t")):
+        return ["|-"] + [f"{pad}  {line}" if line else "" for line in value.split("\n")]
+    return [json.dumps(value, ensure_ascii=False)]  # JSON's text, lists and maps are YAML's flow style too
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def _set_key(lines, lo, hi, indent, key, value_lines, where):
+    """Writes `key:` at `indent` in lines[lo:hi] with `value_lines`, in place of its old lines. A comment beside the key,
+    and the comment lines that go on from it, stay: they say what the key is for. A missing key goes after the last
+    line with a value; None takes the key out."""
+    pad = " " * indent
+    hits = [i for i in range(lo, hi) if re.match(rf"^{pad}{re.escape(key)}:(\s|$)", lines[i])]
+    if len(hits) > 1:
+        raise ConfigError([f"{where}: expected one such line in its entry, found {len(hits)}"])
+    if not hits:
+        if value_lines is None:
+            return lines
+        last = max(i for i in range(lo, hi) if lines[i].strip() and not lines[i].lstrip().startswith("#"))
+        return lines[:last + 1] + [f"{pad}{key}: {value_lines[0]}"] + value_lines[1:] + lines[last + 1:]
+    first = stop = hits[0]
+    stop += 1
+    while stop < hi and (not lines[stop].strip() or _indent(lines[stop]) > indent
+                         or _indent(lines[stop]) == indent and lines[stop].lstrip().startswith("- ")):
+        stop += 1
+    while stop > first + 1 and not lines[stop - 1].strip():
+        stop -= 1  # blank lines after it stay
+    found = re.match(rf"^{pad}{re.escape(key)}:[ \t]*([^#]*?)([ \t]+#.*)?$", lines[first])
+    old, comment = (found.group(1), found.group(2) or "") if found else ("", "")
+    if value_lines is None:
+        return lines[:first] + lines[stop:]
+    went_on = []  # comment lines under the key's own comment, when its value is on its line
+    if comment and not old.startswith(("|", ">")):
+        for i in range(first + 1, stop):
+            if not lines[i].lstrip().startswith("#"):
+                break
+            went_on.append(lines[i])
+    head = f"{pad}{key}: {value_lines[0]}"
+    if comment:  # it stays in its column, as long as the value leaves room, or as far from it as it was
+        column = len(lines[first]) - len(comment.lstrip())
+        gap = column - lines[first].index(":") - 1 - len(old) - (1 if old else 0)
+        column = column if not old or gap > 3 else len(head) + gap
+        head += " " * max(1, column - len(head)) + comment.lstrip()
+    tail = value_lines[1:] if len(value_lines) > 1 else went_on
+    return lines[:first] + [head] + tail + lines[stop:]
+
+
+def _set_project_field(text, name, field_name, value):
+    kind = PROJECT_FIELDS[field_name]
+    lines = text.split("\n")
+    starts = [i for i, l in enumerate(lines) if re.match(r"^\s*- name:", l)]
+    start = next((i for i in starts if re.fullmatch(rf"\s*- name:\s*[\"']?{re.escape(name)}[\"']?\s*(#.*)?", lines[i])), None)
+    if start is None:
+        raise ConfigError([f"projects: no entry named {name!r} in projects.yaml"])
+    end = next((i for i in starts if i > start), len(lines))
+    key_indent = lines[start].index("name:")
+    block, _, key = field_name.rpartition(".")
+    if not block:
+        written = _written(kind, value, " " * key_indent)
+        return "\n".join(_set_key(lines, start, end, key_indent, key, written, f"{name}.{key}"))
+    found = [i for i in range(start + 1, end) if re.match(rf"^ {{{key_indent}}}{block}:", lines[i])]
+    if not found:
+        if value is None:
+            return text
+        last = max(i for i in range(start, end) if lines[i].strip() and not lines[i].lstrip().startswith("#"))
+        pad = " " * key_indent
+        written = _written(kind, value, pad + "  ")
+        new = [f"{pad}{block}:", f"{pad}  {key}: {written[0]}"] + written[1:]
+        return "\n".join(lines[:last + 1] + new + lines[last + 1:])
+    head = found[0]
+    if re.match(rf"^ {{{key_indent}}}{block}:\s*[^\s#]", lines[head]):
+        raise ConfigError([f"{name}.{block}: written on one line; change it in projects.yaml by hand"])
+    block_end = head + 1
+    while block_end < end and (not lines[block_end].strip() or _indent(lines[block_end]) > key_indent):
+        block_end += 1
+    children = [i for i in range(head + 1, block_end) if lines[i].strip() and not lines[i].lstrip().startswith("#")]
+    child = _indent(lines[children[0]]) if children else key_indent + 2
+    if not children:
+        if value is None:
+            return text
+        written = _written(kind, value, " " * child)
+        return "\n".join(lines[:head + 1] + [f"{' ' * child}{key}: {written[0]}"] + written[1:] + lines[head + 1:])
+    written = _written(kind, value, " " * child)
+    return "\n".join(_set_key(lines, head + 1, block_end, child, key, written, f"{name}.{field_name}"))
+
+
+def _read_field(project, field_name):
+    block, _, key = field_name.rpartition(".")
+    owner = getattr(project, block) if block else project
+    return getattr(owner or Inspect(), key)
+
+
+def set_project_field(name, field_name, value, local_dir=DEFAULT_LOCAL_DIR):
+    """Changes one of PROJECT_FIELDS in a project's entry in `projects.yaml`, and returns the value as written.
+
+    Only the key's own lines change: every other entry and comment stays, and so does the comment beside the key. The
+    whole config is checked on a copy first, so a value the check refuses writes nothing, and its message is raised.
+    """
+    value = _field_value(name, field_name, value)
+    path = Path(local_dir) / "projects.yaml"
+    text = _set_project_field(path.read_text(encoding="utf-8"), name, field_name, value)
+    config = _check_on_copy(local_dir, "projects.yaml", text)
+    project = next(p for p in config.projects if p.name == name)
+    expected = {"list": [], "tokens": {}, "text": ""}.get(PROJECT_FIELDS[field_name]) if value is None else value
+    if _read_field(project, field_name) != expected:
+        raise ConfigError([f"{name}.{field_name}: could not be written; change it in projects.yaml by hand"])
+    _replace_file(path, text)
+    return value
+
+
 def set_pace(values, local_dir=DEFAULT_LOCAL_DIR):
     """Changes how often the supervisor wakes and how long a cycle may run, in `kandu.yaml`'s `supervisor` block."""
     problems = []

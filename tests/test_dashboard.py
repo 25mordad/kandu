@@ -961,7 +961,10 @@ class ControlTest(Base):
              "queen_answers_one_way": False, "priority": 1}])
         self.assertEqual(set(rows[0]), set(keys) | {"max_parallel_workers", "daily_token_limit", "auto_merge", "frozen",
                                                          "multi_user", "watch_main", "model_worker", "model_reviewer", "model_splitter",
-                                                         "model_live_check", "model_bazras", "global_models"})
+                                                         "model_live_check", "model_bazras", "global_models", "secrets_from",
+                                                         "task_tokens", "forbidden", "repo_rules", "queen_rules", "reports",
+                                                         "inspect_tests", "inspect_units", "inspect_cron", "inspect_logs",
+                                                         "inspect_checks", "inspect_ignore"})
 
     def test_the_split_switch_is_kept_wins_over_the_registry_and_is_logged(self):
         self.api.config.projects[0].split_approval = "queen"
@@ -1145,7 +1148,7 @@ class HiveTest(unittest.TestCase):
 
     def test_every_action_shows_it_is_working(self):
         self.assertEqual(self.page.count("post("), 2)  # Its definition, and the one call in `act`.
-        self.assertIn("() => post(path)", self.page)
+        self.assertIn("() => post(path, form)", self.page)
         self.assertIn('t("split_creating")', self.page)
 
     def test_an_unread_board_is_not_called_empty(self):

@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import urlencode
 
 from kandu import rename
 from kandu.config import load_config
@@ -17,8 +18,9 @@ from tests import test_tasks_page as tasks
 from tests import test_today as today
 from tests.test_today import NODE, QUEUE, ROOT, Page, state
 
-LINES = ("const MODEL_KEYS = ", "const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ")
-FUNCTIONS = ("settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep", "applySettings", "settingsBody",
+FIELD_LINES = ("const RULE_KEYS = ", "const BAZRAS_KEYS = ", "const FIELD_KEYS = ", "const LIST_KEYS = ")
+LINES = ("const MODEL_KEYS = ",) + FIELD_LINES + ("const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ")
+FUNCTIONS = ("fieldDraft", "fieldValue", "settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep", "applySettings", "settingsBody",
              "settingsFoot", "settingControl", "stepper", "kandubanOf", "flightControls",
              "kandubanControls")
 TOKEN = "secret-token"
@@ -29,6 +31,10 @@ def row(name, **fields):
             "split_approval": "user", "queen_answers_one_way": False, "priority": 1, "daily_token_limit": 2000000,
             "auto_merge": False, "frozen": False, "model_worker": "", "model_reviewer": "", "model_splitter": "",
             "model_live_check": "", "model_bazras": "",
+            "secrets_from": "~/projects/website/.env", "task_tokens": {"IMAGE_API_KEY": "generating images"},
+            "forbidden": ["migrations/"], "repo_rules": "CI must be green", "queen_rules": "", "reports": [],
+            "inspect_tests": True, "inspect_units": ["website.service"], "inspect_cron": [], "inspect_logs": [],
+            "inspect_checks": [], "inspect_ignore": [],
             "global_models": {"worker": "", "reviewer": "", "splitter": "claude-sonnet-5-5", "live_check": "", "bazras": ""}} | fields
 
 
@@ -148,6 +154,55 @@ return {now: {...setEdit.now}, calls: settingsCalls("website", setEdit.was, setE
         self.assertIn('dir="ltr"', html.split('data-draft="daily_token_limit"')[0].rsplit("<input", 1)[1])
 
 
+    def test_the_rules_and_bazras_groups_show_each_field_after_the_models(self):
+        html = self.body(ROWS[0])
+        heads = [self.text["en"][k] for k in ("set_group_models", "set_group_rules", "set_group_bazras")]
+        at = [html.index(f">{h}<") for h in heads]
+        self.assertEqual(at, sorted(at))
+        rules, checks = html[at[1]:at[2]], html[at[2]:]
+        for key in ("secrets_from", "task_tokens", "forbidden", "repo_rules", "queen_rules", "reports"):
+            self.assertIn(f'data-draft="{key}"', rules, key)
+            self.assertIn(self.text["en"][f"set_{key}"], rules, key)
+        for key in ("inspect_tests", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore"):
+            self.assertIn(f'data-draft="{key}"', checks, key)
+        self.assertIn('value="~/projects/website/.env"', rules)  # the location only
+        self.assertIn(">IMAGE_API_KEY: generating images</textarea>", rules)  # names and what each is for
+        self.assertIn(">migrations/</textarea>", rules)
+        self.assertRegex(checks, r'role="switch" aria-checked="true" data-draft="inspect_tests"')
+        self.assertIn(">website.service</textarea>", checks)
+
+    def test_the_rules_and_bazras_groups_read_in_persian(self):
+        html = self.body(ROWS[0], "fa")
+        for key in ("set_group_rules", "set_group_bazras", "set_secrets_from", "set_task_tokens", "set_inspect_checks"):
+            self.assertIn(self.text["fa"][key], html, key)
+
+    def test_typed_fields_change_the_draft_and_save_sends_each_alone_in_the_body(self):
+        result = self.popup("""
+typeIn("forbidden", "migrations/\\n infra/ \\n");
+typeIn("task_tokens", "IMAGE_API_KEY: generating images\\nMAPS_KEY: the map");
+typeIn("repo_rules", "CI must be green");  // as it was: nothing to send
+typeIn("inspect_units", "website.service");
+press("inspect_tests");
+const before = [...sent];
+await saveSettings({});
+return {before, sent, open: els.setsheet.open};""")
+        self.assertEqual(result["before"], [])  # nothing is sent before Save
+        form = lambda key, value: {"path": "/projects/website/fields", "form": {"field": key, "value": json.dumps(value, separators=(",", ":"))}}
+        self.assertEqual(result["sent"], [form("task_tokens", {"IMAGE_API_KEY": "generating images", "MAPS_KEY": "the map"}),
+                                          form("forbidden", ["migrations/", "infra/"]), form("inspect_tests", False)])
+        self.assertFalse(result["open"])
+
+    def test_a_refused_field_keeps_the_pop_up_open_with_the_checks_message(self):
+        result = self.popup("""
+server = path => path.endsWith("/fields") ? {error: "website.task_tokens: needs secrets_from, the file they are read from"} : true;
+typeIn("secrets_from", "");
+typeIn("task_tokens", "API_KEY: deploys");
+await saveSettings({});
+return sheet();""")
+        self.assertTrue(result["open"])
+        self.assertIn("needs secrets_from", result["body"])
+        self.assertEqual(self.text["en"]["set_secrets_from"] in result["body"], True)
+
     # Save, Cancel and the calls.
 
     def calls(self, was, now):
@@ -238,16 +293,16 @@ function toast(text) {{ toasts.push(text); }}
 function renderSettings() {{}}
 async function askToken() {{ return false; }}
 async function post() {{ return false; }}
-async function act(button, path) {{
+async function act(button, path, text, form) {{
   if (!token) return false;
-  sent.push(path);
+  sent.push(form ? {{path, form}} : path);
   const answer = server(path);
   if (answer === true) {{ post.failed = null; return {{}}; }}
   if (answer === "lost") {{ token = ""; post.failed = {{error: "a valid token is required"}}; return false; }}
   post.failed = answer;
   return false;
 }}
-const controls = () => [...(els.setbody.innerHTML + els.setfoot.innerHTML).matchAll(/<(?:button|input)\\b[^>]*>/g)].map(([tag]) => {{
+const controls = () => [...(els.setbody.innerHTML + els.setfoot.innerHTML).matchAll(/<(?:button|input|textarea)\\b[^>]*>/g)].map(([tag]) => {{
   const attrs = Object.fromEntries([...tag.matchAll(/([\\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
   const dataset = Object.fromEntries(Object.entries(attrs).filter(([k]) => k.startsWith("data-"))
     .map(([k, v]) => [k.slice(5).replace(/-(\\w)/g, (_, c) => c.toUpperCase()), v]));
@@ -259,6 +314,7 @@ const press = (key, value) => {{
   changeDraft(hit);
 }};
 const type = value => {{ const field = controls().find(c => c.dataset.draft === "daily_token_limit"); field.value = value; changeDraft(field); }};
+const typeIn = (key, value) => {{ const field = controls().find(c => c.dataset.draft === key && c.dataset.value === undefined); field.value = value; changeDraft(field); }};
 const typeName = value => {{ const field = controls().find(c => c.dataset.draft === "name"); field.value = value; changeDraft(field); }};
 const sheet = () => ({{open: els.setsheet.open, editing: setEdit !== null, sent: [...sent], toasts: [...toasts], body: els.setbody.innerHTML, foot: els.setfoot.innerHTML}});
 openSettings("website");
@@ -489,16 +545,27 @@ class SaveThroughTheApiTest(unittest.TestCase):
             "daily_token_limit": 300000, "auto_merge": not was["auto_merge"], "frozen": not was["frozen"],
             "split_approval": "queen", "queen_answers_one_way": not was["queen_answers_one_way"],
             "model_worker": "claude-haiku-5-5"}
+        typed = {"forbidden": "infra/\n\nmigrations/ ", "repo_rules": "Ask first\nalways",
+                 "task_tokens": "IMAGE_API_KEY: images\nMAPS_KEY: the map: and more", "inspect_tests": False,
+                 "inspect_checks": "make check"}  # as the pop-up's fields hold them
         page = Page()
-        script = (page.function("settingsDraft") + page.function("settingsCalls") + page.line("const MODEL_KEYS = ")
-                  + page.line("const SETTING_GROUPS = "))
-        done = subprocess.run([NODE, "-"], input=script + f"console.log(JSON.stringify(settingsCalls('website', settingsDraft({json.dumps(was)}), {json.dumps(now)})));",
+        script = ("".join(page.line(start) for start in ("const MODEL_KEYS = ",) + FIELD_LINES + ("const SETTING_GROUPS = ",))
+                  + "".join(page.function(name) for name in ("fieldDraft", "fieldValue", "settingsDraft", "settingsCalls")))
+        done = subprocess.run([NODE, "-"], input=script + f"console.log(JSON.stringify(settingsCalls('website', settingsDraft({json.dumps(was)}), {{...settingsDraft({json.dumps(was)}), ...{json.dumps(now)}, ...{json.dumps(typed)}}})));",
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         for call in json.loads(done.stdout):
-            self.assertEqual(dispatch(self.api, "POST", "/api/v1" + call["path"], TOKEN)[0], 200, call)
+            body = urlencode(call["form"]) if "form" in call else ""
+            self.assertEqual(dispatch(self.api, "POST", "/api/v1" + call["path"], TOKEN, body)[0], 200, call)
         after = self.row()
-        self.assertEqual({k: after[k] for k in now}, now)
+        self.assertEqual({k: after[k] for k in now if k not in typed}, {k: v for k, v in now.items() if k not in typed})
+        self.assertEqual({k: after[k] for k in typed},
+                         {"forbidden": ["infra/", "migrations/"], "repo_rules": "Ask first\nalways",
+                          "task_tokens": {"IMAGE_API_KEY": "images", "MAPS_KEY": "the map: and more"},
+                          "inspect_tests": False, "inspect_checks": ["make check"]})
+        fields = [e["field"] for e in self.store.events(self.store.today())
+                  if e["type"] in ("project_field_changed", "project_rules_changed")]
+        self.assertEqual(fields, ["task_tokens", "forbidden", "repo_rules", "inspect_tests", "inspect_checks"])
         changed = {e["setting"]: (e["old"], e["new"]) for e in self.store.events(self.store.today())
                    if e["type"] == "project_setting_changed"}
         self.assertEqual(set(changed), {"priority", "daily_token_limit", "auto_merge", "frozen", "split_approval",

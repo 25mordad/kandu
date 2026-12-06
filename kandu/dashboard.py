@@ -20,8 +20,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, timer, tries, upstream, version, waits)
-from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
-                     RESTART_SETTINGS, install_setting_values, set_install_settings,
+from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
+                     RESTART_SETTINGS, RULE_FIELDS, install_setting_values, set_install_settings, set_project_field,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
@@ -1492,7 +1492,42 @@ class Api:
                 | {setting: self._registry_value(p, setting) for setting in REGISTRY_SETTINGS}
                 | {f"model_{role}": p.models.get(role, "") for role in PROJECT_MODEL_ROLES}
                 | {"global_models": {role: self.config.settings.claude.models.get(role, "") for role in PROJECT_MODEL_ROLES}}
+                | self._project_fields(p)
                 for p in self.config.projects]
+
+    @staticmethod
+    def _project_fields(project):
+        """Its rules, secret location, task token names, reports and Bazras's lists, as `projects.yaml` has them. Only
+        locations and names: the file `secrets_from` names is never read here."""
+        inspect = project.inspect or Inspect()
+        return {key.replace(".", "_"): getattr(inspect, key[8:]) if key.startswith("inspect.") else getattr(project, key)
+                for key in PROJECT_FIELDS} | {"secrets_from": project.secrets_from or ""}
+
+    def change_project_field(self, query, name):
+        """Changes one of a project's fields after it is added (DESIGN §1B): `field` names it, as the settings row does,
+        and `value` is its new value in JSON, sent in the body. It is checked on a copy of the config first, then written
+        in its entry in `projects.yaml`; the next run uses it, and a run at work keeps what it started with. The log holds
+        the new value; a rule text is logged only as changed."""
+        project = self._project(name)
+        field_name = query.get("field", [""])[0]
+        key = field_name.replace("inspect_", "inspect.", 1) if field_name.startswith("inspect_") else field_name
+        if key not in PROJECT_FIELDS:
+            raise ApiError(400, f"{project.name}.{field_name}: not a setting the dashboard changes")
+        try:
+            value = json.loads(query.get("value", [""])[0])
+        except ValueError:
+            raise ApiError(400, f"{project.name}.{field_name}: give its value in JSON") from None
+        try:
+            with self._add_lock:
+                value = set_project_field(project.name, key, value, self.local_dir)
+        except ConfigError as e:
+            raise ApiError(400, e.problems[0]) from None
+        self.refresh_config()
+        if key in RULE_FIELDS:
+            self.store.record("project_rules_changed", project=project.name, field=field_name)
+        else:
+            self.store.record("project_field_changed", project=project.name, field=field_name, new=value)
+        return {field_name: self._project_fields(self._project(project.name))[field_name]}
 
     @staticmethod
     def _read_value(kind, setting, text):
@@ -1680,6 +1715,7 @@ ROUTES = [
     ("POST", "/projects/{name}/resume", Api.resume_project),
     ("POST", "/projects/{name}/inspect", Api.change_inspect),
     ("POST", "/projects/{name}/settings", Api.change_project_settings),
+    ("POST", "/projects/{name}/fields", Api.change_project_field),
     ("POST", "/projects/{name}/remove", Api.remove_project),
     ("POST", "/projects/{name}/archive", Api.archive_project),
     ("POST", "/projects/{name}/restore", Api.restore_project),

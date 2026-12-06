@@ -34,7 +34,7 @@ bdi { unicode-bidi:isolate; }
 .flightbox { display:inline-flex; gap:6px; }
 .btn.busy:disabled { opacity:.85; }
 .btn.busy::before { content:""; width:14px; height:14px; border:2px solid currentColor; border-top-color:transparent; border-radius:50%; animation:spin .8s linear infinite; }
-input, select { font:400 14px/1.4 var(--sans); min-height:36px; padding:6px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); max-width:100%; min-width:0; }
+input, select, textarea.field-text { font:400 14px/1.4 var(--sans); min-height:36px; padding:6px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); max-width:100%; min-width:0; }
 
 .top { position:sticky; top:0; z-index:5; background:color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
 .bar { display:flex; align-items:center; gap:10px; max-width:1240px; margin:auto; padding:10px 16px; flex-wrap:wrap; }
@@ -441,6 +441,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
 .set-danger h3 { margin:0; font-size:13px; font-weight:700; color:var(--bad); }
 .set-danger p { margin:0; font-size:13px; overflow-wrap:anywhere; }
 .name-field { width:100%; }
+.field-text { width:100%; box-sizing:border-box; resize:vertical; }
 .model-row { display:flex; gap:8px; align-items:center; min-width:0; }
 .model-row .name-field { flex:1; min-width:0; }
 .patch-name.clickable:hover { text-decoration:underline; }
@@ -966,6 +967,32 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "set_model_splitter": "Splitter",
   "set_model_live_check": "Live check",
   "set_model_bazras": "Bazras",
+  "set_group_rules": "Rules and secrets",
+  "set_group_bazras": "Bazras's checks",
+  "set_secrets_from": "Where the secrets are",
+  "set_secrets_from_hint": "A file on the project's machine. Only its location is kept: no value is read, shown or sent.",
+  "set_task_tokens": "Task tokens",
+  "set_task_tokens_hint": "One a line, NAME: what it is for. Names only: the values stay in the secrets file.",
+  "set_forbidden": "Forbidden areas",
+  "set_forbidden_hint": "Paths no task may change, one a line.",
+  "set_repo_rules": "Repo rules",
+  "set_repo_rules_hint": "What every worker and reviewer of this project follows.",
+  "set_queen_rules": "Queen rules",
+  "set_queen_rules_hint": "How the queen paces this project.",
+  "set_reports": "Reports",
+  "set_reports_hint": "The project's own reports on its machine, read-only, one a line; relative paths start at its path.",
+  "set_inspect_tests": "Run the tests",
+  "set_inspect_tests_hint": "Bazras runs the project's tests on its default branch.",
+  "set_inspect_units": "Units",
+  "set_inspect_units_hint": "systemd units on its machine, one a line: name.service, or user:name.timer for a user unit.",
+  "set_inspect_cron": "Cron",
+  "set_inspect_cron_hint": "Text that must stay in its machine's crontab, one a line.",
+  "set_inspect_logs": "Logs",
+  "set_inspect_logs_hint": "Log files on its machine, one a line; new error lines are findings.",
+  "set_inspect_checks": "Checks",
+  "set_inspect_checks_hint": "The project's own read-only commands, one a line; a non-zero exit is a finding.",
+  "set_inspect_ignore": "Ignore",
+  "set_inspect_ignore_hint": "File patterns other writers change every day, one a line.",
   "set_name": "Name",
   "set_name_hint": "Lowercase letters, digits and dashes. Kandu then knows it only by this name; its folder, repo and board stay as they are.",
   "set_run_label": "Bees work on it",
@@ -1593,6 +1620,32 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "set_model_splitter": "اندازه‌گیر",
   "set_model_live_check": "بررسی زنده",
   "set_model_bazras": "بازرس",
+  "set_group_rules": "قانون‌ها و رازها",
+  "set_group_bazras": "بررسی‌های بازرس",
+  "set_secrets_from": "جای رازها",
+  "set_secrets_from_hint": "فایلی روی ماشین پروژه. فقط جای آن نگه داشته می‌شود: هیچ مقداری خوانده، نشان داده یا فرستاده نمی‌شود.",
+  "set_task_tokens": "توکن‌های تسک",
+  "set_task_tokens_hint": "هر خط یکی، NAME: برای چه. فقط نام‌ها: مقدارها در فایل رازها می‌مانند.",
+  "set_forbidden": "جاهای ممنوع",
+  "set_forbidden_hint": "مسیرهایی که هیچ تسکی نباید تغییر دهد، هر خط یکی.",
+  "set_repo_rules": "قانون‌های مخزن",
+  "set_repo_rules_hint": "آنچه هر کارگر و بازبین این پروژه رعایت می‌کند.",
+  "set_queen_rules": "قانون‌های ملکه",
+  "set_queen_rules_hint": "اینکه ملکه با چه آهنگی روی این پروژه کار کند.",
+  "set_reports": "گزارش‌ها",
+  "set_reports_hint": "گزارش‌های خود پروژه روی ماشینش، فقط‌خواندنی، هر خط یکی؛ مسیر نسبی از مسیر پروژه شروع می‌شود.",
+  "set_inspect_tests": "اجرای تست‌ها",
+  "set_inspect_tests_hint": "بازرس تست‌های پروژه را روی شاخهٔ پیش‌فرض اجرا می‌کند.",
+  "set_inspect_units": "یونیت‌ها",
+  "set_inspect_units_hint": "یونیت‌های systemd روی ماشینش، هر خط یکی: name.service، یا user:name.timer برای یونیت کاربر.",
+  "set_inspect_cron": "کرون",
+  "set_inspect_cron_hint": "متنی که باید در crontab ماشینش بماند، هر خط یکی.",
+  "set_inspect_logs": "لاگ‌ها",
+  "set_inspect_logs_hint": "فایل‌های لاگ روی ماشینش، هر خط یکی؛ خط خطای تازه یک یافته است.",
+  "set_inspect_checks": "بررسی‌ها",
+  "set_inspect_checks_hint": "دستورهای فقط‌خواندنی خود پروژه، هر خط یکی؛ خروج با کد غیرصفر یک یافته است.",
+  "set_inspect_ignore": "نادیده‌ها",
+  "set_inspect_ignore_hint": "الگوی فایل‌هایی که نویسنده‌های دیگر هر روز تغییر می‌دهند، هر خط یکی.",
   "set_name": "نام",
   "set_name_hint": "حروف کوچک انگلیسی، رقم و خط تیره. کندو بعد از آن پروژه را فقط با این نام می‌شناسد؛ پوشه، مخزن و برد آن همان می‌مانند.",
   "set_run_label": "زنبورها رویش کار می‌کنند",
@@ -2067,6 +2120,8 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "notification_failed": "اعلان فرستاده نشد",
   "project_resumed": "پروژه ادامه یافت",
   "project_setting_changed": "تنظیم پروژه تغییر کرد",
+  "project_field_changed": "تنظیم پروژه در پیکربندی تغییر کرد",
+  "project_rules_changed": "قانون‌های پروژه تغییر کرد",
   "project_setting_carried": "تنظیم پروژه یک بار برای رفتار قبلی روشن شد",
   "main_tested": "تست شاخهٔ اصلی اجرا شد",
   "main_red": "شاخهٔ اصلی قرمز شد",
@@ -2313,9 +2368,11 @@ function askToken() {
   });
 }
 
-async function post(path) {
+// A form, when given, goes in the request's body.
+async function post(path, form) {
   if (!token && !await askToken()) return false;
-  const r = await fetch("/api/v1" + path, {method: "POST", headers: {Authorization: "Bearer " + token}});
+  const r = await fetch("/api/v1" + path, {method: "POST", ...(form ? {body: new URLSearchParams(form)} : {}),
+    headers: {Authorization: "Bearer " + token, ...(form ? {"Content-Type": "application/x-www-form-urlencoded"} : {})}});
   if (r.status === 403) token = "";
   post.failed = r.ok ? null : await r.json().catch(() => ({}));  // What went wrong, for a caller that offers a next step.
   if (!r.ok) toast(r.status === 403 ? t("token_required") : tr(post.failed.error) || t("request_failed"));
@@ -2371,9 +2428,9 @@ async function cutRelease(button) {
   } else if (post.failed && "next" in post.failed) drawRelease(post.failed);  // it changed: the new proposal, to look at again
 }
 
-async function act(button, path, text) {
+async function act(button, path, text, form) {
   if (!token && !await askToken()) return false;
-  return busy(button, () => post(path), text);
+  return busy(button, () => post(path, form), text);
 }
 
 async function doSendBack(button) {
@@ -3436,10 +3493,32 @@ function renderSettings(s) {
 // goes through the call it always had, so it is checked and logged as before.
 // Each role a project may give a model of its own; the queen's is global only. An empty draft is "same as global".
 const MODEL_KEYS = ["model_worker", "model_reviewer", "model_splitter", "model_live_check", "model_bazras"];
-const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS]];
+// A project's fields in projects.yaml (DESIGN §1B): its rules and where its secrets are, then Bazras's checks. Only
+// locations and names: no secret value reaches the page. A list is drafted one entry a line, the task tokens as
+// `NAME: what it is for`; each one changed goes alone, its value in JSON in the request's body.
+const RULE_KEYS = ["secrets_from", "task_tokens", "forbidden", "repo_rules", "queen_rules", "reports"];
+const BAZRAS_KEYS = ["inspect_tests", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore"];
+const FIELD_KEYS = [...RULE_KEYS, ...BAZRAS_KEYS];
+const LIST_KEYS = ["forbidden", "reports", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore"];
+const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS]];
+
+function fieldDraft(key, value) {
+  if (LIST_KEYS.includes(key)) return (value || []).join("\n");
+  if (key === "task_tokens") return Object.entries(value || {}).map(([name, purpose]) => `${name}: ${purpose}`).join("\n");
+  return value ?? "";
+}
+
+// What a field's draft sends: a list without its empty lines, each token split at its first colon.
+function fieldValue(key, draft) {
+  if (typeof draft !== "string" && (LIST_KEYS.includes(key) || key === "task_tokens")) draft = fieldDraft(key, draft);
+  const lines = String(draft).split("\n").map(line => line.trim()).filter(Boolean);
+  if (LIST_KEYS.includes(key)) return lines;
+  if (key === "task_tokens") return Object.fromEntries(lines.map(line => line.includes(":") ? [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()] : [line, ""]));
+  return key === "secrets_from" ? String(draft).trim() : draft;
+}
 
 function settingsDraft(row) {
-  return {name: row.name, ...Object.fromEntries(SETTING_GROUPS.flatMap(([, keys]) => keys).map(key => [key, row[key]]))};
+  return {name: row.name, ...Object.fromEntries(SETTING_GROUPS.flatMap(([, keys]) => keys).map(key => [key, FIELD_KEYS.includes(key) ? fieldDraft(key, row[key]) : row[key]]))};
 }
 
 // One call for each setting that changed, the same call the dashboard always made for it. A new name goes last, so
@@ -3449,7 +3528,10 @@ function settingsCalls(name, was, now) {
   const path = (key, value) => key === "paused" ? `/projects/${project}/${value ? "pause" : "resume"}`
     : key === "max_parallel_workers" ? `/parallel?project=${encodeURIComponent(`${name}:${value}`)}`
     : `/projects/${project}/settings?${key}=${encodeURIComponent(MODEL_KEYS.includes(key) && !value ? "global" : value)}`;
-  return [...SETTING_GROUPS.flatMap(([, keys]) => keys), "name"].filter(key => now[key] !== was[key]).map(key => ({setting: key, path: path(key, now[key])}));
+  const changed = key => FIELD_KEYS.includes(key) ? JSON.stringify(fieldValue(key, now[key])) !== JSON.stringify(fieldValue(key, was[key])) : now[key] !== was[key];
+  const call = key => FIELD_KEYS.includes(key) ? {setting: key, path: `/projects/${project}/fields`, form: {field: key, value: JSON.stringify(fieldValue(key, now[key]))}}
+    : {setting: key, path: path(key, now[key])};
+  return [...SETTING_GROUPS.flatMap(([, keys]) => keys), "name"].filter(changed).map(call);
 }
 
 // Turning "merges by itself" on asks first; turning it off asks nothing.
@@ -3464,13 +3546,13 @@ function saveStep(edit) {
 }
 
 // Sends each change in turn. One the server takes becomes what the pop-up starts from, so it is not sent again; one
-// it refuses is listed with why. `send` answers {ok} or {ok: false, why, stop}. An empty name is refused here, and
+// it refuses is listed with why. `send(path, form)` answers {ok} or {ok: false, why, stop}. An empty name is refused here, and
 // once a new name is taken the pop-up goes on under it.
 async function applySettings(name, edit, send) {
   edit.refused = [];
   for (const call of settingsCalls(name, edit.was, edit.now)) {
     if (call.setting === "name" && !edit.now.name) { edit.refused.push({setting: "name", why: tr("give the project a name")}); continue; }
-    const answer = await send(call.path);
+    const answer = await send(call.path, call.form);
     if (answer.ok) {
       edit.was = {...edit.was, [call.setting]: edit.now[call.setting]};
       if (call.setting === "name") edit.name = edit.now.name;
@@ -3482,8 +3564,8 @@ async function applySettings(name, edit, send) {
   return edit.refused;
 }
 
-const SETTING_LABELS = {name: "set_name", paused: "set_run_label", max_parallel_workers: "setting_workers", priority: "setting_priority", daily_token_limit: "setting_tokens", auto_merge: "setting_auto_merge", frozen: "setting_frozen", split_approval: "set_split_by", queen_answers_one_way: "set_one_way_by", watch_main: "set_watch_main", multi_user: "set_multi_user", model_worker: "set_model_worker", model_reviewer: "set_model_reviewer", model_splitter: "set_model_splitter", model_live_check: "set_model_live_check", model_bazras: "set_model_bazras"};
-const SETTING_HINTS = {name: "set_name_hint", max_parallel_workers: "setting_workers_hint", priority: "setting_priority_hint", daily_token_limit: "setting_tokens_hint", auto_merge: "mode_auto_hint", frozen: "mode_frozen_hint", watch_main: "set_watch_main_hint", multi_user: "set_multi_user_hint"};
+const SETTING_LABELS = {name: "set_name", paused: "set_run_label", max_parallel_workers: "setting_workers", priority: "setting_priority", daily_token_limit: "setting_tokens", auto_merge: "setting_auto_merge", frozen: "setting_frozen", split_approval: "set_split_by", queen_answers_one_way: "set_one_way_by", watch_main: "set_watch_main", multi_user: "set_multi_user", model_worker: "set_model_worker", model_reviewer: "set_model_reviewer", model_splitter: "set_model_splitter", model_live_check: "set_model_live_check", model_bazras: "set_model_bazras", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}`]))};
+const SETTING_HINTS = {name: "set_name_hint", max_parallel_workers: "setting_workers_hint", priority: "setting_priority_hint", daily_token_limit: "setting_tokens_hint", auto_merge: "mode_auto_hint", frozen: "mode_frozen_hint", watch_main: "set_watch_main_hint", multi_user: "set_multi_user_hint", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}_hint`]))};
 
 // One setting's control, drawn from the draft. A pause set in the config shows and cannot move.
 function settingControl(key, row, now) {
@@ -3506,6 +3588,8 @@ function settingControl(key, row, now) {
       <div class="model-row"><input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" placeholder="${esc(global)}" aria-label="${esc(label)}">
       <button type="button" class="btn small" data-draft="${key}" data-value=""${value ? "" : " disabled"}>${t("set_model_same")}</button></div></div>`;
   }
+  if (key === "secrets_from") return `<div class="set-field stack">${head}<input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
+  if (FIELD_KEYS.includes(key) && key !== "inspect_tests") return `<div class="set-field stack">${head}<textarea class="field-text" rows="${RULE_KEYS.includes(key) && key.endsWith("_rules") ? 4 : 2}" dir="${key.endsWith("_rules") ? "auto" : "ltr"}" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" aria-label="${esc(label)}">${esc(value)}</textarea></div>`;
   if (key === "daily_token_limit") return `<div class="set-field">${head}<input type="number" class="tokens-field" min="1" step="100000" dir="ltr" inputmode="numeric" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
   return key === "max_parallel_workers" || key === "priority" ? step() : flip();
 }
@@ -3550,7 +3634,7 @@ function changeDraft(control) {
   if (control.dataset.by) now[key] = Math.max(1, now[key] + Number(control.dataset.by));
   else if (control.dataset.value !== undefined) now[key] = {true: true, false: false}[control.dataset.value] ?? control.dataset.value;
   else if (control.getAttribute("role") === "switch") now[key] = !now[key];
-  else { now[key] = key === "name" || MODEL_KEYS.includes(key) ? control.value.trim() : control.value.trim() === "" ? "" : Number(control.value); setEdit.asking = false; $("setfoot").innerHTML = settingsFoot(setEdit); return; }
+  else { now[key] = FIELD_KEYS.includes(key) ? control.value : key === "name" || MODEL_KEYS.includes(key) ? control.value.trim() : control.value.trim() === "" ? "" : Number(control.value); setEdit.asking = false; $("setfoot").innerHTML = settingsFoot(setEdit); return; }
   setEdit.asking = false;
   drawSettings();
 }
@@ -3560,9 +3644,9 @@ async function saveSettings(button) {
   if (step === "close") { $("setsheet").close(); return; }
   if (step === "ask") { edit.asking = true; drawSettings(); return; }
   if (!token && !await askToken()) return;
-  const send = async path => {
+  const send = async (path, form) => {
     post.failed = null;
-    if (await act(button, path)) return {ok: true};
+    if (await act(button, path, undefined, form)) return {ok: true};
     return {ok: false, why: post.failed?.error ? tr(post.failed.error) : t("request_failed"), stop: !token};
   };
   const refused = await applySettings(edit.name, edit, send);
@@ -4276,7 +4360,7 @@ document.addEventListener("click", e => {
   if (e.target === $("tgsheet")) $("tgsheet").close();
 });
 document.addEventListener("input", e => {
-  if (setEdit && e.target.matches?.("input[data-draft]")) changeDraft(e.target);
+  if (setEdit && e.target.matches?.("input[data-draft], textarea[data-draft]")) changeDraft(e.target);
 });
 document.addEventListener("change", e => {
   if (e.target.matches?.("[data-setting-pause], [data-setting-splits], [data-setting-one-way], [data-setting-watch-main], [data-setting-auto-merge], [data-setting-frozen], [data-setting-multi-user], [data-setting-tokens]")) changeSetting(e.target);
