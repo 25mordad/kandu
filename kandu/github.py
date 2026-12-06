@@ -256,6 +256,13 @@ def run_gh(args, gate=None, run=subprocess.run, meter_log=None):
     return result.stdout
 
 
+def reachable_owners(run=run_gh):
+    """The login `gh` uses and the organizations it belongs to: the owners Kandu may be given to work in."""
+    login = run(["api", "user", "--jq", ".login"]).strip()
+    orgs = run(["api", "user/orgs", "--paginate", "--jq", ".[].login"]).split()
+    return [login, *orgs] if login else orgs
+
+
 def slugify(title):
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
     return slug[:40].rstrip("-") or FALLBACK_SLUG

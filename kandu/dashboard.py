@@ -20,11 +20,12 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, timer, tries, upstream, version, waits)
-from .config import (DEFAULT_LOCAL_DIR, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
+from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
+                     RESTART_SETTINGS, install_setting_values, set_install_settings,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
-from .github import AGENT_LABEL, GitHubError, task_blockers
+from .github import AGENT_LABEL, GitHubError, reachable_owners, task_blockers
 from . import telegram_bot
 from .usage import pace as pace_now
 from .mirror import FRESH_SECONDS, open_github
@@ -302,7 +303,8 @@ class ApiError(Exception):
 class Api:
     def __init__(self, config, store, github, logs_dir, token=None, clock=time.monotonic, start_cycle=timer.start_cycle,
                  local_dir=DEFAULT_LOCAL_DIR, timer_on=timer.timer_on, flights_=None, restart=timer.restart,
-                 backup_timer=timer.enable_backup, install_dir=upstream.INSTALL_DIR, gate=None, release=None):
+                 backup_timer=timer.enable_backup, install_dir=upstream.INSTALL_DIR, gate=None, release=None,
+                 owners=reachable_owners):
         self.config = config
         self.gate = gate or ghlimit.GATE
         self.store = store
@@ -315,6 +317,7 @@ class Api:
         self.local_dir = local_dir
         self.flights = flights_ or flights.Flights(config, store, logs_dir, github=github)
         self.restart_kandu = restart
+        self.reachable_owners = owners
         self.backup_timer = backup_timer
         self.upstream = upstream.Upstream(install_dir)
         self.releases = version.Releases(install_dir)
@@ -382,6 +385,7 @@ class Api:
             "show_requests": self.config.settings.dashboard.show_requests,
             "clean_merged": self.config.settings.supervisor.clean_merged,
             "reference_copy": self.config.settings.supervisor.reference_copy,
+            "install_settings": self._install_settings(),
             "upstream": self._upstream(),
             "version_badge": self.releases.status(self.store, self.config.settings.upstream),
             "upgrade": self.releases.upgrade(self.store, self.config.settings.upstream),
@@ -752,6 +756,42 @@ class Api:
         names = [n for n in order if n in groups] + sorted(n for n in groups if n is not None and n not in order)
         names += [None] if None in groups else []
         return {"show_requests": True, "projects": [{"project": n, "requests": groups[n]} for n in names]}
+
+    def _install_settings(self):
+        """Each install-wide option the settings tab changes: its value, its kind and choices, and which take effect
+        only after a restart."""
+        projects = ["", *(p.name for p in self.config.projects)]
+        fields = {key: {"kind": kind, "choices": list(choices)} if choices else {"kind": kind}
+                  for key, (kind, choices) in INSTALL_SETTINGS.items()}
+        fields["upstream.project"] = {"kind": "choice", "choices": projects}  # empty: none
+        return {"values": install_setting_values(self.config.settings), "fields": fields,
+                "restart": [key for key in RESTART_SETTINGS if key in INSTALL_SETTINGS]}
+
+    def change_install_settings(self, query):
+        """Changes install-wide options in `kandu.yaml`, each key as the config names it. Nothing is written unless
+        the whole config passes its check on a copy; `permissions`, `brain.*` and secrets are refused. Each change is
+        logged with its option and its new value; none of them is a secret."""
+        given = dict(query)
+        if not given:
+            raise ApiError(400, "give a setting to change, such as github.sync_every_minutes=10")
+        old = install_setting_values(self.config.settings)
+        try:
+            with self._add_lock:
+                written = set_install_settings(given, self.local_dir)
+        except ConfigError as e:
+            raise ApiError(400, e.problems[0]) from None
+        self.refresh_config()
+        for key, value in written.items():
+            if old.get(key) != value:
+                self.store.record("setting_changed", setting=key, old=old.get(key), new=value)
+        return {"install_settings": self._install_settings(),
+                "restart": [key for key in written if key in RESTART_SETTINGS and old.get(key) != written[key]]}
+
+    def github_owners(self, query):
+        """The users and organizations the GitHub login `gh` uses can reach, so the owners are picked, not typed."""
+        reachable = self.reachable_owners()
+        chosen = self.config.settings.github.owners
+        return {"owners": list(dict.fromkeys([*reachable, *chosen])), "reachable": reachable, "chosen": chosen}
 
     def change_show_requests(self, query):
         """Shows open requests on the dashboard, or hides them, through the config."""
@@ -1593,6 +1633,8 @@ ROUTES = [
     ("GET", "/didban", Api.didban),
     ("GET", "/requests", Api.requests),
     ("POST", "/requests", Api.change_show_requests),
+    ("POST", "/settings", Api.change_install_settings),
+    ("POST", "/github/owners", Api.github_owners),
     ("GET", "/bazras", Api.bazras_reports),
     ("GET", "/flights", Api.list_flights),
     ("POST", "/flights/didban", Api.open_didban),
@@ -1649,6 +1691,9 @@ ROUTES = [
     ("POST", "/upgrade/read", Api.upgrade_read),
 ]
 
+# Routes whose empty values count: an empty install setting takes its line out of kandu.yaml.
+KEEPS_BLANK = (Api.change_install_settings,)
+
 
 # What `python -m kandu.release` prints (DESIGN §12): the dashboard reads its words, and never imports it.
 RELEASE_NONE = re.compile(r"^No change since the last release \(([^)\s]+)\).*$", re.MULTILINE)
@@ -1703,11 +1748,12 @@ def dispatch(api, method, target, supplied_token=None, body=""):
         if method != "GET" and not _token_ok(api.token, supplied_token):
             return 403, {"error": "a valid token is required"}
         try:
-            query = parse_qs(url.query)
+            blank = handler in KEEPS_BLANK  # an empty value means something there, such as "back to the default"
+            query = parse_qs(url.query, keep_blank_values=blank)
             leaked = [name for name in BODY_ONLY if name in query]
             if leaked:
                 return 400, {"error": f"send {leaked[0]} in the request's body, not in the URL"}
-            for key, values in parse_qs(body or "").items():
+            for key, values in parse_qs(body or "", keep_blank_values=blank).items():
                 query.setdefault(key, values)
             return 200, handler(api, query, *map(unquote, match.groups()))
         except ApiError as e:

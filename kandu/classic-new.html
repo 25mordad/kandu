@@ -302,6 +302,14 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .setgrid .pace-row { padding:0; font-size:12.5px; }
 .setgrid select { min-height:30px; padding:2px 8px; font-size:13px; }
 .set-head { display:flex; align-items:center; gap:8px; }
+#installsettings { margin-top:8px; }
+#installsettings .set-groups { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:4px 24px; }
+#installsettings .set-group h3 { padding-top:10px; }
+#installsettings .set-field { padding:6px 0; }
+#installsettings .set-label { font-size:13px; }
+#installsettings input[type=text], #installsettings input[type=number] { width:11em; min-height:30px; padding:2px 8px; font:13px var(--sans); }
+.ins-restart { color:var(--accent); }
+.ins-owners { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
 .info { cursor:help; color:var(--muted); font-size:15px; }
 #projectsettings table { width:max-content; min-width:100%; }
 #projectsettings th { white-space:normal; max-width:92px; padding:6px 8px; font-size:11px; line-height:1.3; text-align:center; vertical-align:bottom; }
@@ -509,7 +517,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   </section>
   <section data-panel="meadow" class="card meadow" hidden><div id="fieldtabs" class="fieldtabs"></div><div id="scene"></div><div id="comb" class="comb"></div><div id="legend" class="legend"></div></section>
   <section data-panel="bazras" class="list" hidden><div id="bazrasreports" class="list"></div></section>
-  <section data-panel="settings" class="list" hidden><div class="setgrid"><div class="card add-open"><div class="set-head"><button id="addopen" class="btn primary small" data-t="add_project" data-hint="add_why"></button><span class="info" data-hint="settings_about">ⓘ</span></div></div><div id="pacesettings" class="card"></div><div id="runtmpsettings" class="card"></div><div id="cleanmerged" class="card"></div></div><div id="projectsettings" class="card"></div></section>
+  <section data-panel="settings" class="list" hidden><div class="setgrid"><div class="card add-open"><div class="set-head"><button id="addopen" class="btn primary small" data-t="add_project" data-hint="add_why"></button><span class="info" data-hint="settings_about">ⓘ</span></div></div><div id="pacesettings" class="card"></div><div id="runtmpsettings" class="card"></div><div id="cleanmerged" class="card"></div></div><div id="installsettings" class="card"></div><div id="projectsettings" class="card"></div></section>
   <section data-panel="days" class="list" hidden>
     <div class="card pad usage"><div class="toolbar"><h2 class="card-title" data-t="usage_title"></h2>
       <div class="usage-range"><select id="usagerange" data-t-attr="aria-label" data-t="usage_title"><option value="today" data-t="range_today"></option><option value="week" data-t="range_week"></option><option value="last7" data-t="range_last7"></option><option value="month" data-t="range_month"></option><option value="custom" data-t="range_custom"></option></select>
@@ -971,6 +979,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "set_merge_ask": "Turn on «merges by itself»? Kandu then merges this project's PRs once their review passes, without waiting for your yes.",
   "set_merge_no": "No",
   "set_merge_yes": "Yes, save",
+  "ins_merge_ask": "Turn on «merge by itself, by default»? Kandu then merges the PRs of every project that does not say otherwise once their review passes, without waiting for your yes.",
   "set_saved": "{name}: saved",
   "set_open_hint": "Open this project's settings",
   "settings_about": "One row per project, in the order of its registry. Each control changes the setting at once, and the next cycle uses it. Pause, splits and one-way answers are kept by Kandu and win over the registry; the other values are written in the config.",
@@ -1156,7 +1165,79 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "waits_for_you_count": "Waits for you",
   "send_back": "Back to work",
   "send_back_sure": "Send this task back to work? Its next cycle reviews the newest head, or fixes what the last review found. It merges nothing: the merge gate still decides.",
-  "sent_back_done": "Back on the board in Ready. A cycle is picking it up."
+  "sent_back_done": "Back on the board in Ready. A cycle is picking it up.",
+  "ins_title": "Kandu's options",
+  "ins_about": "Install-wide options from kandu.yaml. Each change is checked with the whole config first; a refused one leaves the file as it was. Permissions, install paths and secrets stay in the file.",
+  "ins_group_notify": "Notifications",
+  "ins_group_github": "GitHub",
+  "ins_group_claude": "Claude",
+  "ins_group_queen": "The queen",
+  "ins_group_work": "Work and merges",
+  "ins_group_upstream": "Updates from the public Kandu",
+  "ins_group_dashboard": "Dashboard",
+  "ins_restart": "Takes effect after Restart Kandu.",
+  "ins_saved": "Saved to kandu.yaml",
+  "ins_saved_restart": "Saved to kandu.yaml. It takes effect after Restart Kandu.",
+  "ins_default": "default",
+  "ins_owners_find": "Choose from GitHub",
+  "ins_owners_find_hint": "Lists the account and the organizations the GitHub login gh uses can reach.",
+  "ins_notify_language": "Language of notifications",
+  "ins_notify_language_hint": "The language Telegram messages are written in.",
+  "ins_notify_adapter": "Send notifications by",
+  "ins_notify_adapter_hint": "telegram sends them to your chat; none sends nothing and keeps everything on the dashboard.",
+  "ins_github_account": "GitHub account",
+  "ins_github_account_hint": "The login Kandu works as; with multi-user, it sees only cards assigned to it.",
+  "ins_github_owners": "GitHub owners",
+  "ins_github_owners_hint": "The users and organizations Kandu may work in; every project's repo must be in one.",
+  "ins_github_sync_every_minutes": "Read GitHub every (minutes)",
+  "ins_github_sync_every_minutes_hint": "How often Kandu reads GitHub into its copy and sends its queued changes.",
+  "ins_claude_models_worker": "Model: worker",
+  "ins_claude_models_worker_hint": "The model workers run on, unless a project names its own. Empty: Claude's default.",
+  "ins_claude_models_reviewer": "Model: reviewer",
+  "ins_claude_models_reviewer_hint": "The model reviews run on, unless a project names its own. Empty: Claude's default.",
+  "ins_claude_models_splitter": "Model: splitter",
+  "ins_claude_models_splitter_hint": "The model that sizes and splits tasks, unless a project names its own. Empty: Claude's default.",
+  "ins_claude_models_live_check": "Model: live check",
+  "ins_claude_models_live_check_hint": "The model of the check after a deploy, unless a project names its own. Empty: Claude's default.",
+  "ins_claude_models_queen": "Model: queen",
+  "ins_claude_models_queen_hint": "The model the queen runs on, for every project. Empty: Claude's default.",
+  "ins_claude_models_bazras": "Model: Bazras",
+  "ins_claude_models_bazras_hint": "The model of Bazras's daily look, unless a project names its own. Empty: Claude's default.",
+  "ins_claude_login_warn_days": "Warn before the Claude login expires (days)",
+  "ins_claude_login_warn_days_hint": "You hear this many days before the Claude login on a machine expires.",
+  "ins_claude_limits_week_starts": "Claude's week starts",
+  "ins_claude_limits_week_starts_hint": "A day and a time such as fri 20:00, on this machine's clock. Empty: from the reset /usage names.",
+  "ins_supervisor_queen": "The queen runs the cycle",
+  "ins_supervisor_queen_hint": "On: an LLM looks at every project and decides the next steps; she wakes only when needed.",
+  "ins_supervisor_queen_max_retries": "The queen's tries per step",
+  "ins_supervisor_queen_max_retries_hint": "How often she may take each kind of step on one task; past it the task stops and you hear of it.",
+  "ins_supervisor_queen_daily_token_limit": "The queen's daily tokens",
+  "ins_supervisor_queen_daily_token_limit_hint": "Her own limit; past it, her running work ends and nothing new starts.",
+  "ins_supervisor_max_parallel_sizers": "Sizers at once",
+  "ins_supervisor_max_parallel_sizers_hint": "How many tasks are sized side by side; sizing only reads.",
+  "ins_supervisor_auto_merge": "Merge by itself, by default",
+  "ins_supervisor_auto_merge_hint": "On: a PR Kandu judges right merges without your yes, in a project that does not say otherwise.",
+  "ins_supervisor_auto_revert": "Revert by itself",
+  "ins_supervisor_auto_revert_hint": "Must stay off: Kandu only reports breakage.",
+  "ins_supervisor_unreachable_alert_hours": "Machine silent before you hear (hours)",
+  "ins_supervisor_unreachable_alert_hours_hint": "A machine that has not answered this long while tasks wait for it: you hear once.",
+  "ins_bazras_at": "Bazras's hour",
+  "ins_bazras_at_hint": "When Bazras looks at each project each day, HH:MM, unless the project sets its own hour.",
+  "ins_upstream_enabled": "Check for updates",
+  "ins_upstream_enabled_hint": "On: the dashboard counts how far this install is from the public Kandu. It only fetches; it never merges or pushes.",
+  "ins_upstream_remote": "Remote of the public Kandu",
+  "ins_upstream_remote_hint": "The git remote in this install that points at the public repo.",
+  "ins_upstream_branch": "Its branch",
+  "ins_upstream_branch_hint": "The remote's branch this install's main is counted against.",
+  "ins_upstream_every_hours": "Check every (hours)",
+  "ins_upstream_every_hours_hint": "How often the dashboard checks by itself.",
+  "ins_upstream_project": "Kandu's own project",
+  "ins_upstream_project_hint": "The project whose repo is this install's own copy; updates come in as a task on its board.",
+  "ins_dashboard_bind": "Dashboard address",
+  "ins_dashboard_bind_hint": "The address the dashboard listens on; 127.0.0.1 keeps it on this machine.",
+  "ins_dashboard_port": "Dashboard port",
+  "ins_dashboard_port_hint": "The port the dashboard listens on; keep it free for Kandu.",
+  "pace_wake_restart": "A new wake interval takes effect after Restart Kandu."
  },
  "fa": {
   "brand": "کندو",
@@ -1525,6 +1606,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "set_merge_ask": "«ادغام خودکار» روشن شود؟ آن‌وقت کندو PRهای این پروژه را بعد از قبول شدن بازبینی ادغام می‌کند و منتظر بلهٔ تو نمی‌ماند.",
   "set_merge_no": "نه",
   "set_merge_yes": "بله، ذخیره کن",
+  "ins_merge_ask": "«ادغام خودکار، به‌طور پیش‌فرض» روشن شود؟ آن‌وقت کندو PRهای هر پروژه‌ای را که چیز دیگری نگوید بعد از قبول شدن بازبینی ادغام می‌کند و منتظر بلهٔ تو نمی‌ماند.",
   "set_saved": "{name}: ذخیره شد",
   "set_open_hint": "باز کردن تنظیمات این پروژه",
   "settings_about": "برای هر پروژه یک ردیف، به ترتیب رجیستری. هر کنترل تنظیم را همان لحظه عوض می‌کند و چرخهٔ بعدی از آن استفاده می‌کند. توقف، تقسیم‌ها و پاسخ‌های یک‌طرفه را کندو نگه می‌دارد و بر رجیستری مقدم‌اند؛ بقیهٔ مقدارها در تنظیمات نوشته می‌شوند.",
@@ -1710,7 +1792,79 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "waits_for_you_count": "منتظر توست",
   "send_back": "دوباره به کار",
   "send_back_sure": "این تسک دوباره به کار برگردد؟ چرخه‌ی بعدی آخرین نسخه را بازبینی می‌کند، یا ایرادهای بازبینی قبلی را درست می‌کند. چیزی ادغام نمی‌شود: دروازه‌ی ادغام همچنان تصمیم می‌گیرد.",
-  "sent_back_done": "برگشت به ستون Ready. یک چرخه سراغش می‌رود."
+  "sent_back_done": "برگشت به ستون Ready. یک چرخه سراغش می‌رود.",
+  "ins_title": "گزینه‌های کندو",
+  "ins_about": "گزینه‌های کل نصب از kandu.yaml. هر تغییر اول با کل پیکربندی بررسی می‌شود؛ تغییر ردشده فایل را دست‌نخورده می‌گذارد. دسترسی‌ها، مسیرهای نصب و رازها در فایل می‌مانند.",
+  "ins_group_notify": "اعلان‌ها",
+  "ins_group_github": "گیت‌هاب",
+  "ins_group_claude": "Claude",
+  "ins_group_queen": "ملکه",
+  "ins_group_work": "کار و ادغام",
+  "ins_group_upstream": "به‌روزرسانی از کندوی عمومی",
+  "ins_group_dashboard": "داشبورد",
+  "ins_restart": "بعد از «ری‌استارت کندو» اعمال می‌شود.",
+  "ins_saved": "در kandu.yaml ذخیره شد",
+  "ins_saved_restart": "در kandu.yaml ذخیره شد. بعد از «ری‌استارت کندو» اعمال می‌شود.",
+  "ins_default": "پیش‌فرض",
+  "ins_owners_find": "انتخاب از گیت‌هاب",
+  "ins_owners_find_hint": "حساب و سازمان‌هایی را که لاگین gh به آن‌ها دسترسی دارد فهرست می‌کند.",
+  "ins_notify_language": "زبان اعلان‌ها",
+  "ins_notify_language_hint": "زبانی که پیام‌های تلگرام به آن نوشته می‌شوند.",
+  "ins_notify_adapter": "فرستادن اعلان با",
+  "ins_notify_adapter_hint": "telegram آن‌ها را به چت تو می‌فرستد؛ none چیزی نمی‌فرستد و همه چیز در داشبورد می‌ماند.",
+  "ins_github_account": "حساب گیت‌هاب",
+  "ins_github_account_hint": "لاگینی که کندو با آن کار می‌کند؛ در حالت چندکاربره فقط کارت‌های واگذارشده به آن را می‌بیند.",
+  "ins_github_owners": "مالک‌های گیت‌هاب",
+  "ins_github_owners_hint": "کاربرها و سازمان‌هایی که کندو می‌تواند در آن‌ها کار کند؛ ریپوی هر پروژه باید در یکی از آن‌ها باشد.",
+  "ins_github_sync_every_minutes": "خواندن گیت‌هاب هر (دقیقه)",
+  "ins_github_sync_every_minutes_hint": "هر چند وقت کندو گیت‌هاب را در نسخهٔ خودش می‌خواند و تغییرهای صف‌شده را می‌فرستد.",
+  "ins_claude_models_worker": "مدل: کارگر",
+  "ins_claude_models_worker_hint": "مدلی که کارگرها با آن کار می‌کنند، مگر پروژه مدل خودش را بگوید. خالی: پیش‌فرض Claude.",
+  "ins_claude_models_reviewer": "مدل: بازبین",
+  "ins_claude_models_reviewer_hint": "مدلی که بازبینی با آن انجام می‌شود، مگر پروژه مدل خودش را بگوید. خالی: پیش‌فرض Claude.",
+  "ins_claude_models_splitter": "مدل: شکننده",
+  "ins_claude_models_splitter_hint": "مدلی که تسک‌ها را اندازه می‌گیرد و می‌شکند، مگر پروژه مدل خودش را بگوید. خالی: پیش‌فرض Claude.",
+  "ins_claude_models_live_check": "مدل: بررسی زنده",
+  "ins_claude_models_live_check_hint": "مدل بررسی بعد از استقرار، مگر پروژه مدل خودش را بگوید. خالی: پیش‌فرض Claude.",
+  "ins_claude_models_queen": "مدل: ملکه",
+  "ins_claude_models_queen_hint": "مدلی که ملکه برای همهٔ پروژه‌ها با آن کار می‌کند. خالی: پیش‌فرض Claude.",
+  "ins_claude_models_bazras": "مدل: بازرس",
+  "ins_claude_models_bazras_hint": "مدل نگاه روزانهٔ بازرس، مگر پروژه مدل خودش را بگوید. خالی: پیش‌فرض Claude.",
+  "ins_claude_login_warn_days": "هشدار پیش از پایان لاگین Claude (روز)",
+  "ins_claude_login_warn_days_hint": "این‌قدر روز پیش از پایان لاگین Claude روی یک ماشین خبردار می‌شوی.",
+  "ins_claude_limits_week_starts": "شروع هفتهٔ Claude",
+  "ins_claude_limits_week_starts_hint": "یک روز و ساعت مثل fri 20:00، به ساعت این ماشین. خالی: از ریستی که /usage می‌گوید.",
+  "ins_supervisor_queen": "ملکه چرخه را می‌گرداند",
+  "ins_supervisor_queen_hint": "روشن: یک LLM به همهٔ پروژه‌ها نگاه می‌کند و قدم‌های بعد را تصمیم می‌گیرد؛ فقط وقتی لازم است بیدار می‌شود.",
+  "ins_supervisor_queen_max_retries": "دفعه‌های ملکه برای هر قدم",
+  "ins_supervisor_queen_max_retries_hint": "چند بار می‌تواند هر نوع قدم را روی یک تسک بردارد؛ بعد از آن تسک می‌ایستد و خبردار می‌شوی.",
+  "ins_supervisor_queen_daily_token_limit": "توکن روزانهٔ ملکه",
+  "ins_supervisor_queen_daily_token_limit_hint": "سقف خود ملکه؛ بعد از آن کار در حال اجرایش تمام می‌شود و کار تازه‌ای شروع نمی‌شود.",
+  "ins_supervisor_max_parallel_sizers": "اندازه‌گیرهای هم‌زمان",
+  "ins_supervisor_max_parallel_sizers_hint": "چند تسک کنار هم اندازه گرفته می‌شوند؛ اندازه‌گیری فقط می‌خواند.",
+  "ins_supervisor_auto_merge": "ادغام خودکار، به‌طور پیش‌فرض",
+  "ins_supervisor_auto_merge_hint": "روشن: PRی که کندو درست بداند بدون تأیید تو ادغام می‌شود، در پروژه‌ای که چیز دیگری نگوید.",
+  "ins_supervisor_auto_revert": "برگرداندن خودکار",
+  "ins_supervisor_auto_revert_hint": "باید خاموش بماند: کندو فقط خرابی را گزارش می‌کند.",
+  "ins_supervisor_unreachable_alert_hours": "سکوت ماشین تا خبر دادن (ساعت)",
+  "ins_supervisor_unreachable_alert_hours_hint": "ماشینی که این‌قدر جواب نداده و تسک‌ها منتظرش هستند: یک بار خبردار می‌شوی.",
+  "ins_bazras_at": "ساعت بازرس",
+  "ins_bazras_at_hint": "بازرس هر روز چه ساعتی به هر پروژه نگاه می‌کند، به شکل HH:MM، مگر پروژه ساعت خودش را بگوید.",
+  "ins_upstream_enabled": "بررسی به‌روزرسانی",
+  "ins_upstream_enabled_hint": "روشن: داشبورد می‌شمارد این نصب چقدر از کندوی عمومی فاصله دارد. فقط می‌خواند؛ هرگز ادغام یا push نمی‌کند.",
+  "ins_upstream_remote": "ریموت کندوی عمومی",
+  "ins_upstream_remote_hint": "ریموت git در این نصب که به ریپوی عمومی اشاره می‌کند.",
+  "ins_upstream_branch": "شاخهٔ آن",
+  "ins_upstream_branch_hint": "شاخه‌ای از ریموت که main این نصب با آن مقایسه می‌شود.",
+  "ins_upstream_every_hours": "بررسی هر (ساعت)",
+  "ins_upstream_every_hours_hint": "هر چند وقت داشبورد خودش بررسی می‌کند.",
+  "ins_upstream_project": "پروژهٔ خود کندو",
+  "ins_upstream_project_hint": "پروژه‌ای که ریپویش نسخهٔ خود این نصب است؛ به‌روزرسانی‌ها به شکل یک تسک روی بوردش می‌آیند.",
+  "ins_dashboard_bind": "نشانی داشبورد",
+  "ins_dashboard_bind_hint": "نشانی‌ای که داشبورد روی آن گوش می‌دهد؛ 127.0.0.1 آن را روی همین ماشین نگه می‌دارد.",
+  "ins_dashboard_port": "پورت داشبورد",
+  "ins_dashboard_port_hint": "پورتی که داشبورد روی آن گوش می‌دهد؛ آن را برای کندو آزاد نگه دار.",
+  "pace_wake_restart": "فاصلهٔ بیدار شدن تازه بعد از «ری‌استارت کندو» اعمال می‌شود."
  },
  "values_fa": {
   "review": "بازبینی",
@@ -1906,6 +2060,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "limits_changed": "سقف مصرف تغییر کرد",
   "parallel_changed": "تعداد کارگرهای هم‌زمان تغییر کرد",
   "pace_changed": "آهنگ کار کندو تغییر کرد",
+  "setting_changed": "یک گزینهٔ کندو تغییر کرد",
   "kandu_restarted": "کندو ری‌استارت شد",
   "wake_requested": "ملکه دستی بیدار شد",
   "notification_sent": "اعلان فرستاده شد",
@@ -3149,10 +3304,104 @@ async function changeWeeklyPace(box) {
   if (!await act(box, `/weekly-pace?enabled=${box.checked}`)) refreshState().catch(() => {});
 }
 
+// Kandu's own options from kandu.yaml, in groups. Each change goes at once to POST /settings, which writes it only
+// after the whole config passes its check; a refused one shows the check's message and the field goes back.
+// `permissions`, `brain.*` and secrets are not here, and the API refuses them.
+const INSTALL_GROUPS = [
+  ["ins_group_notify", ["notify.language", "notify.adapter"]],
+  ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
+  ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
+  ["ins_group_queen", ["supervisor.queen", "supervisor.queen_max_retries", "supervisor.queen_daily_token_limit"]],
+  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "bazras.at"]],
+  ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project"]],
+  ["ins_group_dashboard", ["dashboard.bind", "dashboard.port"]],
+];
+let insOwners = null;  // the owners GitHub listed, once "Choose from GitHub" asked
+let insAsking = false;  // turning "merge by itself, by default" on waits for the user's yes; turning it off asks nothing
+const insWord = key => "ins_" + key.replaceAll(".", "_");
+function installField(key, ins) {
+  const field = ins.fields[key], value = ins.values[key], name = esc(key), label = esc(t(insWord(key)));
+  let control;
+  if (field.kind === "bool") {
+    control = `<input type="checkbox" data-install="${name}"${value ? " checked" : ""} aria-label="${label}">`;
+  } else if (field.kind === "int") {
+    control = `<input type="number" min="1" dir="ltr" value="${esc(value ?? "")}" data-install="${name}" aria-label="${label}">`;
+  } else if (field.kind === "choice") {
+    const choices = field.choices.includes(value ?? "") ? field.choices : [value ?? "", ...field.choices];
+    control = `<select data-install="${name}" aria-label="${label}">${choices.map(c => `<option value="${esc(c)}"${c === (value ?? "") ? " selected" : ""}>${esc(c || t("ins_default"))}</option>`).join("")}</select>`;
+  } else if (field.kind === "logins") {
+    const all = [...new Set([...(insOwners || []), ...value])];
+    control = `<div class="ins-owners">${all.map(o => `<label><input type="checkbox" data-install-owner="${esc(o)}"${value.includes(o) ? " checked" : ""}> <bdi dir="ltr">${esc(o)}</bdi></label>`).join("")}
+      <button type="button" class="btn small" data-install-owners title="${esc(t("ins_owners_find_hint"))}">${esc(t("ins_owners_find"))}</button></div>`;
+  } else {
+    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" || field.kind === "model" ? t("ins_default") : "")}" data-install="${name}" aria-label="${label}">`;
+  }
+  const restart = ins.restart.includes(key) ? `<small class="ins-restart">${esc(t("ins_restart"))}</small>` : "";
+  const ask = key === "supervisor.auto_merge" && insAsking ? `<div class="sheet-note tone-amber">${esc(t("ins_merge_ask"))}</div>
+    <div class="actions"><button type="button" class="btn" data-install-merge-no>${t("set_merge_no")}</button><button type="button" class="btn primary" data-install-merge-yes>${t("set_merge_yes")}</button></div>` : "";
+  return `<div class="set-field"><div class="set-label"><span>${label}</span><small>${esc(t(insWord(key) + "_hint"))}</small>${restart}</div>${control}</div>${ask}`;
+}
+function installHtml(ins) {
+  if (!ins) return "";
+  const groups = INSTALL_GROUPS.map(([group, keys]) => `<div class="set-group"><h3>${esc(t(group))}</h3>${keys.filter(k => k in ins.fields).map(k => installField(k, ins)).join("")}</div>`);
+  return `<h2 class="card-title" title="${esc(t("ins_about"))}">${t("ins_title")} <span class="info" data-hint="ins_about">ⓘ</span></h2><div class="set-groups">${groups.join("")}</div>`;
+}
+// Sends one option, as a form, so a list goes as one value per item; the answer redraws the card.
+async function changeInstall(control, key, values) {
+  if (!token && !await askToken()) { renderSettings.key = null; if (lastState) renderSettings(lastState); return; }
+  control.disabled = true;
+  let answer = {}, ok = false;
+  try {
+    const r = await fetch("/api/v1/settings", {method: "POST", body: new URLSearchParams(values.map(v => [key, v])),
+      headers: {Authorization: "Bearer " + token, "Content-Type": "application/x-www-form-urlencoded"}});
+    if (r.status === 403) token = "";
+    answer = await r.json().catch(() => ({}));
+    ok = r.ok;
+    if (!ok) toast(r.status === 403 ? t("token_required") : tr(answer.error) || t("request_failed"));
+  } catch { toast(t("request_failed")); }
+  if (ok) {
+    toast(t(answer.restart?.length ? "ins_saved_restart" : "ins_saved"));
+    if (lastState) lastState.install_settings = answer.install_settings;
+  }
+  control.disabled = false;
+  renderSettings.key = null;  // Whatever the answer, the card shows what the file holds.
+  if (lastState) renderSettings(lastState);
+  if (ok) refreshState().catch(() => {});
+}
+// The answer to "merge by itself, by default?": yes sends it, no sends nothing and the card shows the file again.
+function installMergeAnswer(button, yes) {
+  insAsking = false;
+  if (yes) return changeInstall(button, "supervisor.auto_merge", ["true"]);
+  renderSettings.key = null;
+  if (lastState) renderSettings(lastState);
+}
+function installChanged(control) {
+  if (control.dataset.installOwner !== undefined) {
+    const owners = [...document.querySelectorAll("[data-install-owner]")].filter(b => b.checked).map(b => b.dataset.installOwner);
+    return changeInstall(control, "github.owners", owners);
+  }
+  const key = control.dataset.install;
+  insAsking = false;
+  if (key === "supervisor.auto_merge" && control.checked) {
+    insAsking = true;  // nothing is sent until the yes; the box is drawn again from what the file holds
+    renderSettings.key = null;
+    if (lastState) renderSettings(lastState);
+    return;
+  }
+  changeInstall(control, key, [control.type === "checkbox" ? String(control.checked) : control.value.trim()]);
+}
+async function findOwners(button) {
+  const found = await sendForm(button, "/github/owners", {});
+  if (!found) return;
+  insOwners = found.owners;
+  renderSettings.key = null;
+  if (lastState) renderSettings(lastState);
+}
+
 function renderSettings(s) {
   if (tab !== "settings") return;
   const rows = s.project_settings || [];
-  const key = JSON.stringify([lang, s.archived_projects, rows, s.limits, s.clean_merged, s.reference_copy, s.pace, s.parallel?.total, s.machines]);
+  const key = JSON.stringify([lang, s.archived_projects, rows, s.limits, s.clean_merged, s.reference_copy, s.pace, s.parallel?.total, s.machines, s.install_settings, insOwners, insAsking]);
   if (key === renderSettings.key) return;
   renderSettings.key = key;
   const name = p => encodeURIComponent(p.name);
@@ -3173,7 +3422,9 @@ function renderSettings(s) {
     ${s.parallel ? `<div class="pace-row"><span>${t("pace_workers")}</span>${stepper(s.parallel.total, "/parallel?total={n}", t("pace_workers"))}</div>` : ""}
     ${pace.wake_every_minutes ? `<div class="pace-row"><span>${t("pace_wake")}</span>${stepper(pace.wake_every_minutes, "/pace?wake_every_minutes={n}", t("pace_wake"), 5)}</div>` : ""}
     ${pace.max_cycle_minutes ? `<div class="pace-row"><span>${t("pace_cycle")}</span>${stepper(pace.max_cycle_minutes, "/pace?max_cycle_minutes={n}", t("pace_cycle"), 5)}</div>` : ""}
+    ${pace.wake_every_minutes ? `<small class="ins-restart">${esc(t("pace_wake_restart"))}</small>` : ""}
 `;
+  $("installsettings").innerHTML = installHtml(s.install_settings);
   $("cleanmerged").innerHTML = `<label title="${esc(t("weekly_pace_hint"))}"><input type="checkbox" data-weekly-pace${s.limits?.weekly_pace ? " checked" : ""}> ${t("weekly_pace")}</label><label title="${esc(t("clean_merged_hint"))}"><input type="checkbox" data-clean-merged${s.clean_merged ? " checked" : ""}> ${t("clean_merged")}</label><label title="${esc(t("reference_copy_hint"))}"><input type="checkbox" data-reference-copy${s.reference_copy ? " checked" : ""}> ${t("switch_reference_copy")}</label>`;
   $("runtmpsettings").innerHTML = runTmpCard(s.machines || []);
   const heads = ["setting_pause", "setting_workers", "setting_priority", "setting_tokens", "setting_auto_merge", "setting_frozen", "set_multi_user", "queen_accepts_splits", "queen_answers_one_way", "set_watch_main"];
@@ -3978,6 +4229,8 @@ document.addEventListener("click", e => {
   if (hit("close")) { $("modal").close(); return; }
   if (hit("close-sheet")) { $("sheet").close(); return; }
   if (hit("test-again")) { testAgain(hit("test-again")); return; }
+  if (hit("install-owners")) { findOwners(hit("install-owners")); return; }
+  if (hit("install-merge-yes") || hit("install-merge-no")) { installMergeAnswer(hit("install-merge-yes") || hit("install-merge-no"), Boolean(hit("install-merge-yes"))); return; }
   if (hit("settings-open")) { e.preventDefault(); openSettings(hit("settings-open").dataset.settingsOpen); return; }  // A name in a summary would fold it.
   if (hit("draft") && hit("draft").tagName === "BUTTON") { changeDraft(hit("draft")); return; }
   if (hit("set-save") || hit("set-yes")) { saveSettings(hit("set-save") || hit("set-yes")); return; }
@@ -4030,6 +4283,7 @@ document.addEventListener("change", e => {
   if (e.target.matches?.("[data-clean-merged]")) changeCleanMerged(e.target);
   if (e.target.matches?.("[data-weekly-pace]")) changeWeeklyPace(e.target);
   if (e.target.matches?.("[data-reference-copy]")) changeReferenceCopy(e.target);
+  if (e.target.matches?.("[data-install], [data-install-owner]")) installChanged(e.target);
 });
 document.addEventListener("toggle", e => {
   const asked = e.target.dataset?.request;

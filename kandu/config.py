@@ -1053,6 +1053,203 @@ def set_parallel(total=None, projects=None, local_dir=DEFAULT_LOCAL_DIR):
         _replace_file(registry_path, registry)
 
 
+# The install-wide options the dashboard's settings tab changes in `kandu.yaml`, and the kind of each value. Nothing
+# else is changed from the dashboard: `permissions`, the install paths (`brain.*`) and secret values stay in the file.
+# A `text` value may be empty to take the line out, so the option goes back to its default.
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
+BIND_ADDRESS = re.compile(r"[\w.:-]+")
+INSTALL_SETTINGS = {
+    "notify.language": ("choice", NOTIFY_LANGUAGES),
+    "notify.adapter": ("choice", ("telegram", "none")),
+    "github.account": ("login", None),
+    "github.owners": ("logins", None),
+    "github.sync_every_minutes": ("int", None),
+    **{f"claude.models.{role}": ("model", None) for role in MODEL_ROLES},
+    "claude.login_warn_days": ("int", None),
+    "claude.limits.week_starts": ("text", None),
+    "supervisor.queen": ("bool", None),
+    "supervisor.queen_max_retries": ("int", None),
+    "supervisor.queen_daily_token_limit": ("int", None),
+    "supervisor.max_parallel_sizers": ("int", None),
+    "supervisor.auto_merge": ("bool", None),
+    "supervisor.auto_revert": ("bool", None),
+    "supervisor.unreachable_alert_hours": ("int", None),
+    "bazras.at": ("clock", None),
+    "upstream.enabled": ("bool", None),
+    "upstream.remote": ("git", None),
+    "upstream.branch": ("git", None),
+    "upstream.every_hours": ("int", None),
+    "upstream.project": ("text", None),
+    "dashboard.bind": ("address", None),
+    "dashboard.port": ("int", None),
+}
+# What the running install takes only after a restart: the dashboard's own address, and the wake timer.
+RESTART_SETTINGS = ("dashboard.bind", "dashboard.port", "supervisor.wake_every_minutes")
+# Never changed from the dashboard, whatever the key under them.
+SEALED_SETTINGS = ("permissions", "brain", "notify.telegram")
+
+
+def install_setting_values(settings):
+    """The value of each option in INSTALL_SETTINGS, as the loaded config has it."""
+    values = {}
+    for key in INSTALL_SETTINGS:
+        node = settings
+        for part in key.split("."):
+            node = node.get(part) if isinstance(node, dict) else getattr(node, part, None)
+        values[key] = list(node) if isinstance(node, list) else node
+    return values
+
+
+def _read_install_value(key, raw, problems):
+    """Turns what the page sent for `key` into its value, or names the problem. A list comes as several values."""
+    if any(key == sealed or key.startswith(sealed + ".") for sealed in SEALED_SETTINGS):
+        problems.append(f"{key}: cannot be changed from the dashboard; change it in kandu.yaml by hand")
+        return None
+    if key not in INSTALL_SETTINGS:
+        problems.append(f"{key}: not a setting the dashboard changes")
+        return None
+    kind, choices = INSTALL_SETTINGS[key]
+    if kind == "logins":
+        items = [item.strip() for value in raw for item in value.split(",") if item.strip()]
+        wrong = [item for item in items if not GITHUB_LOGIN.fullmatch(item)]
+        if wrong or not items:
+            problems.append(f"{key}: give one or more GitHub logins" + (f", not {wrong[0]!r}" if wrong else ""))
+        return list(dict.fromkeys(items))
+    value = raw[-1].strip() if raw else ""
+    if kind == "bool":
+        if value not in ("true", "false"):
+            problems.append(f"{key}: must be true or false")
+        return value == "true"
+    if kind == "int":
+        if not value.isdigit() or int(value) < 1:
+            problems.append(f"{key}: must be a whole number of 1 or more")
+            return None
+        return int(value)
+    if kind == "choice":
+        _check_one_of(value, choices, key, problems)
+        return value
+    if kind in ("model", "text"):
+        if kind == "model" and value and not MODEL.fullmatch(value):
+            problems.append(f"{key}: not a model name: {value!r}")
+        if "\n" in value:
+            problems.append(f"{key}: must be one line")
+        return value or None  # empty takes the line out: back to the default
+    patterns = {"login": GITHUB_LOGIN, "clock": CLOCK, "git": GIT_NAME, "address": BIND_ADDRESS}
+    if not patterns[kind].fullmatch(value) or value.startswith("-"):
+        problems.append(f"{key}: not a valid value: {value!r}")
+    return value
+
+
+def _yaml_value(value):
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str) and re.fullmatch(r"[\w./@~-][\w./@~ -]*", value) and yaml.safe_load(value) == value:
+        return value  # plain, as a person writes it, when YAML reads it back as the same text
+    return json.dumps(value)  # JSON's text and numbers are YAML too
+
+
+def _content(line):
+    return line.strip() and not line.lstrip().startswith("#")
+
+
+def _indent(line):
+    return len(line) - len(line.lstrip())
+
+
+def _set_path(text, path, value):
+    """Sets `a.b.c` in a YAML mapping's text, line by line, so every comment but the changed line's own stays.
+
+    A missing block or key is added at the end of its parent; None takes the key and what is under it out; a list
+    is written one `- item` a line."""
+    lines = text.split("\n")
+    lo, hi, depth = 0, len(lines), 0
+    parts = path.split(".")
+    for n, part in enumerate(parts):
+        children = [i for i in range(lo, hi) if _content(lines[i]) and _indent(lines[i]) == depth]
+        hit = next((i for i in children if re.match(rf"{re.escape(part)}:(\s|$)", lines[i].lstrip())), None)
+        last = n == len(parts) - 1
+        if hit is None:
+            if value is None:
+                return text
+            where = max((i for i in range(lo, hi) if _content(lines[i])), default=lo - 1) + 1
+            pad = " " * depth
+            new = [f"{pad}{part}:"] + [f"{pad}{'  ' * (k + 1)}{p}:" for k, p in enumerate(parts[n + 1:])]
+            inner = " " * (depth + 2 * (len(parts) - n - 1))
+            if isinstance(value, list):
+                new[-1] += " []" if not value else ""
+                new += [f"{inner}  - {_yaml_value(item)}" for item in value]
+            else:
+                new[-1] += f" {_yaml_value(value)}"
+            if depth == 0:
+                new = [""] + new
+                while where > 0 and not lines[where - 1].strip():
+                    where -= 1
+            lines[where:where] = new
+            return "\n".join(lines)
+        end = hit + 1
+        while end < hi and (not _content(lines[end]) or _indent(lines[end]) > depth
+                            or lines[end].lstrip().startswith("- ") and _indent(lines[end]) == depth):
+            end += 1
+        if not last:
+            if not re.fullmatch(rf"{re.escape(part)}:[ \t]*(#.*)?", lines[hit].strip()):
+                raise ConfigError([f"{'.'.join(parts[:n + 1])}: written on one line; change it in kandu.yaml by hand"])
+            inner = [i for i in range(hit + 1, end) if _content(lines[i])]
+            lo, hi, depth = hit + 1, end, (_indent(lines[inner[0]]) if inner else depth + 2)
+            if not inner:
+                lo = hi = hit + 1
+            continue
+        stop = max(i for i in range(hit, end) if _content(lines[i])) + 1  # comments after it belong to what follows
+        pad = " " * depth
+        if value is None:
+            new = []
+        elif isinstance(value, list):
+            new = [f"{pad}{part}:" + ("" if value else " []")] + [f"{pad}  - {_yaml_value(item)}" for item in value]
+            comment = re.search(r"[ \t]+#.*$", lines[hit])  # a comment beside the key says what the list is for
+            if comment and value:
+                new[0] += comment.group(0)
+        else:
+            found = re.match(rf"^({re.escape(pad + part)}:[ \t]*)([^#]*?)([ \t]+#.*)?$", lines[hit])
+            written, comment = _yaml_value(value), (found.group(3) or "") if found and stop == hit + 1 else ""
+            if comment:  # it stays in its column, as long as the value leaves room
+                width = len(found.group(2)) + len(comment) - len(comment.lstrip())
+                comment = " " * max(1, width - len(written)) + comment.lstrip()
+            new = [f"{pad}{part}: {written}{comment}"]
+        lines[hit:stop] = new
+        return "\n".join(lines)
+    return text
+
+
+def _get_path(raw, path):
+    for part in path.split("."):
+        if not isinstance(raw, dict) or part not in raw:
+            return None
+        raw = raw[part]
+    return raw
+
+
+def set_install_settings(given, local_dir=DEFAULT_LOCAL_DIR):
+    """Changes install-wide options in `kandu.yaml`: `given` maps each key of INSTALL_SETTINGS to what the page sent,
+    a list of strings. The file is changed line by line, so its comments stay, and only after the whole config passes
+    its check on a copy: a refused value leaves it as it was. Returns the values written, by key."""
+    problems = []
+    values = {key: _read_install_value(key, raw, problems) for key, raw in given.items()}
+    if not values:
+        problems.append("give a setting to change")
+    if problems:
+        raise ConfigError(problems)
+    path = Path(local_dir) / "kandu.yaml"
+    text = path.read_text(encoding="utf-8")
+    for key, value in values.items():
+        text = _set_path(text, key, value)
+    written = yaml.safe_load(text) or {}
+    for key, value in values.items():
+        if _get_path(written, key) != value:
+            raise ConfigError([f"{key}: could not be written; change it in kandu.yaml by hand"])
+    _check_on_copy(local_dir, "kandu.yaml", text)
+    _replace_file(path, text)
+    return values
+
+
 # Keys Kandu once read and no longer does. An old config may still hold them: they are ignored, never an error.
 RETIRED_KEYS = {"dashboard": ("look",)}
 
