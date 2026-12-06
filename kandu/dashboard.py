@@ -21,8 +21,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
-                     LOOKS, TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
-                     set_default_look, set_notify_events, set_parallel, set_project_values, set_show_requests,
+                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
+                     set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
 from .github import AGENT_LABEL, GitHubError, task_blockers
 from . import telegram_bot
@@ -380,8 +380,6 @@ class Api:
             "drop_blockers": self.config.settings.supervisor.queen_drop_blockers,
             "notify": self._notify(),
             "show_requests": self.config.settings.dashboard.show_requests,
-            "default_look": self.config.settings.dashboard.look,
-            "looks": list(LOOKS),
             "clean_merged": self.config.settings.supervisor.clean_merged,
             "reference_copy": self.config.settings.supervisor.reference_copy,
             "upstream": self._upstream(),
@@ -767,16 +765,6 @@ class Api:
         self.config.settings.dashboard.show_requests = enabled == "true"
         self.store.record("requests_shown_changed", enabled=enabled == "true")
         return {"show_requests": enabled == "true"}
-
-    def change_default_look(self, query):
-        """The look a browser opens in until it chooses its own, in the config."""
-        look = query.get("look", [""])[0]
-        try:
-            set_default_look(look, self.local_dir)
-        except ConfigError as e:
-            raise ApiError(400, e.problems[0]) from None
-        self.config.settings.dashboard.look = look
-        return {"default_look": look}
 
     def list_flights(self, query):
         return self.flights.list()
@@ -1605,7 +1593,6 @@ ROUTES = [
     ("GET", "/didban", Api.didban),
     ("GET", "/requests", Api.requests),
     ("POST", "/requests", Api.change_show_requests),
-    ("POST", "/default-look", Api.change_default_look),
     ("GET", "/bazras", Api.bazras_reports),
     ("GET", "/flights", Api.list_flights),
     ("POST", "/flights/didban", Api.open_didban),

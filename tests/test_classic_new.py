@@ -19,7 +19,6 @@ def js(*parts):
 class ClassicNewPageTest(unittest.TestCase):
     def test_it_is_marked_as_classic_new(self):
         self.assertIn('<html lang="en" data-look="classic-new">', PAGE)
-        self.assertNotEqual(TEXT["fa"]["default_look_classic-new"], TEXT["en"]["default_look_classic-new"])
 
     def test_every_explanation_in_its_markup_has_words_in_both_languages(self):
         keys = set(re.findall(r'data-hint="(\w+)"', PAGE)) | set(re.findall(r'hint_\w+', PAGE.split("<script>")[1]))

@@ -509,7 +509,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   </section>
   <section data-panel="meadow" class="card meadow" hidden><div id="fieldtabs" class="fieldtabs"></div><div id="scene"></div><div id="comb" class="comb"></div><div id="legend" class="legend"></div></section>
   <section data-panel="bazras" class="list" hidden><div id="bazrasreports" class="list"></div></section>
-  <section data-panel="settings" class="list" hidden><div class="setgrid"><div class="card add-open"><div class="set-head"><button id="addopen" class="btn primary small" data-t="add_project" data-hint="add_why"></button><span class="info" data-hint="settings_about">ⓘ</span></div></div><div id="pacesettings" class="card"></div><div id="runtmpsettings" class="card"></div><div id="cleanmerged" class="card"></div><div id="defaultlook" class="card"></div></div><div id="projectsettings" class="card"></div></section>
+  <section data-panel="settings" class="list" hidden><div class="setgrid"><div class="card add-open"><div class="set-head"><button id="addopen" class="btn primary small" data-t="add_project" data-hint="add_why"></button><span class="info" data-hint="settings_about">ⓘ</span></div></div><div id="pacesettings" class="card"></div><div id="runtmpsettings" class="card"></div><div id="cleanmerged" class="card"></div></div><div id="projectsettings" class="card"></div></section>
   <section data-panel="days" class="list" hidden>
     <div class="card pad usage"><div class="toolbar"><h2 class="card-title" data-t="usage_title"></h2>
       <div class="usage-range"><select id="usagerange" data-t-attr="aria-label" data-t="usage_title"><option value="today" data-t="range_today"></option><option value="week" data-t="range_week"></option><option value="last7" data-t="range_last7"></option><option value="month" data-t="range_month"></option><option value="custom" data-t="range_custom"></option></select>
@@ -1030,10 +1030,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "switch_reference_copy": "Give runs a read-only copy of a task's reference",
   "reference_copy_hint": "On: a task whose Reference names paths in another project's repo from your registry gets a read-only copy of only those paths in its run's own folder, removed when the run ends. Never from a private repo into a run on a public one.",
   "clean_merged_hint": "On: once a task's PR is merged, its folders beside the repo and its kandu/ branches, here and on GitHub, are removed. A folder with work that is not in the PR stays, and its task says why.",
-  "default_look": "Default look",
-  "default_look_hint": "The look a browser opens in until it chooses its own; a browser's own choice always wins.",
-  "default_look_classic": "Classic",
-  "default_look_clean": "Kandu Clean",
   "telegram": "Telegram",
   "hint_telegram": "Telegram: connect the bot, choose which news Kandu sends you, and approve a merge from Telegram.",
   "tg_title": "Telegram notifications",
@@ -1084,7 +1080,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "notify_claude_login_hint": "Claude's login expires soon or has stopped working, so no agent starts.",
   "notify_machine_unreachable": "Machine not answering",
   "notify_machine_unreachable_hint": "A machine has not answered for hours while tasks wait for it, and again when it is back.",
-  "default_look_classic-new": "Classic new",
   "other_language_short": "فا",
   "h_didban": "Didban",
   "h_zanbourdar": "Zanbourdar",
@@ -1589,10 +1584,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "switch_reference_copy": "به اجراها نسخه‌ی فقط‌خواندنیِ مرجع تسک داده شود",
   "reference_copy_hint": "روشن: تسکی که «مرجع»ش مسیرهایی از ریپوی پروژه‌ی دیگری از رجیستری را نام می‌برد، فقط همان مسیرها را به‌صورت نسخه‌ی فقط‌خواندنیِ در پوشه‌ی خودِ اجرا می‌گیرد و با پایان اجرا پاک می‌شود. هیچ‌وقت از ریپوی خصوصی به اجرایی روی ریپوی عمومی نمی‌رود.",
   "clean_merged_hint": "روشن: وقتی PR یک تسک ادغام شد، پوشه‌هایش کنار ریپو و شاخه‌های kandu/ آن، این‌جا و در گیت‌هاب، پاک می‌شوند. پوشه‌ای که کاری بیرون از PR دارد می‌ماند و تسکش می‌گوید چرا.",
-  "default_look": "نمای پیش‌فرض",
-  "default_look_hint": "نمایی که مرورگر تا وقتی نمای خودش را انتخاب نکرده با آن باز می‌شود؛ انتخاب خود مرورگر همیشه مقدم است.",
-  "default_look_classic": "کلاسیک",
-  "default_look_clean": "کندو کلین",
   "telegram": "تلگرام",
   "hint_telegram": "تلگرام: ربات را وصل کن، انتخاب کن کندو چه خبرهایی برایت بفرستد، و ادغام را از تلگرام تأیید کن.",
   "tg_title": "اعلان‌های تلگرام",
@@ -1643,7 +1634,6 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "notify_claude_login_hint": "ورود Claude به‌زودی منقضی می‌شود یا از کار افتاده، پس هیچ عاملی شروع نمی‌شود.",
   "notify_machine_unreachable": "ماشین جواب نمی‌دهد",
   "notify_machine_unreachable_hint": "ماشینی ساعت‌ها جواب نداده در حالی که تسک‌هایی منتظرش هستند، و دوباره وقتی برمی‌گردد.",
-  "default_look_classic-new": "کلاسیک نو",
   "other_language_short": "EN",
   "h_didban": "دیدبان",
   "h_zanbourdar": "زنبوردار",
@@ -3162,7 +3152,7 @@ async function changeWeeklyPace(box) {
 function renderSettings(s) {
   if (tab !== "settings") return;
   const rows = s.project_settings || [];
-  const key = JSON.stringify([lang, s.archived_projects, rows, s.limits, s.clean_merged, s.reference_copy, s.default_look, s.pace, s.parallel?.total, s.machines]);
+  const key = JSON.stringify([lang, s.archived_projects, rows, s.limits, s.clean_merged, s.reference_copy, s.pace, s.parallel?.total, s.machines]);
   if (key === renderSettings.key) return;
   renderSettings.key = key;
   const name = p => encodeURIComponent(p.name);
@@ -3185,7 +3175,6 @@ function renderSettings(s) {
     ${pace.max_cycle_minutes ? `<div class="pace-row"><span>${t("pace_cycle")}</span>${stepper(pace.max_cycle_minutes, "/pace?max_cycle_minutes={n}", t("pace_cycle"), 5)}</div>` : ""}
 `;
   $("cleanmerged").innerHTML = `<label title="${esc(t("weekly_pace_hint"))}"><input type="checkbox" data-weekly-pace${s.limits?.weekly_pace ? " checked" : ""}> ${t("weekly_pace")}</label><label title="${esc(t("clean_merged_hint"))}"><input type="checkbox" data-clean-merged${s.clean_merged ? " checked" : ""}> ${t("clean_merged")}</label><label title="${esc(t("reference_copy_hint"))}"><input type="checkbox" data-reference-copy${s.reference_copy ? " checked" : ""}> ${t("switch_reference_copy")}</label>`;
-  $("defaultlook").innerHTML = defaultLookHtml(s.default_look);
   $("runtmpsettings").innerHTML = runTmpCard(s.machines || []);
   const heads = ["setting_pause", "setting_workers", "setting_priority", "setting_tokens", "setting_auto_merge", "setting_frozen", "set_multi_user", "queen_accepts_splits", "queen_answers_one_way", "set_watch_main"];
   $("projectsettings").innerHTML = `<table class="rows"><thead><tr><th>${t("project")}</th>${heads.map(h => `<th class="fit" title="${esc(t(HEAD_HINTS[h] || h))}">${t(h)}</th>`).join("")}<th class="fit"></th></tr></thead><tbody>${body}</tbody></table>`;
@@ -3395,17 +3384,6 @@ async function removeProject(button) {
   closeSettings(name);
   renderSettings.key = null;
   refreshState().catch(() => {});
-}
-
-// The install's default look: a browser opens in it until it chooses its own. A change is saved in the config at once.
-function defaultLookHtml(look) {
-  const option = value => `<option value="${value}"${look === value ? " selected" : ""}>${t(`default_look_${value}`)}</option>`;
-  return `<label title="${esc(t("default_look_hint"))}">${t("default_look")} <select data-default-look aria-label="${esc(t("default_look"))}">${option("classic")}${option("classic-new")}${option("clean")}</select></label>`;
-}
-
-async function changeDefaultLook(select) {
-  renderSettings.key = null;  // Whatever the answer, the next state draws what the server kept.
-  if (!await act(select, `/default-look?look=${encodeURIComponent(select.value)}`)) refreshState().catch(() => {});
 }
 
 async function changeCleanMerged(box) {
@@ -4052,7 +4030,6 @@ document.addEventListener("change", e => {
   if (e.target.matches?.("[data-clean-merged]")) changeCleanMerged(e.target);
   if (e.target.matches?.("[data-weekly-pace]")) changeWeeklyPace(e.target);
   if (e.target.matches?.("[data-reference-copy]")) changeReferenceCopy(e.target);
-  if (e.target.matches?.("[data-default-look]")) changeDefaultLook(e.target);
 });
 document.addEventListener("toggle", e => {
   const asked = e.target.dataset?.request;

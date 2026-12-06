@@ -104,9 +104,9 @@ class OneLookTest(Served):
     def test_every_address_opens_classic_new_whatever_look_the_config_holds(self):
         path = self.root / "local" / "kandu.yaml"
         page = dashboard.CLASSIC_NEW_PAGE.read_bytes()
-        for look in ("clean", "classic", "classic-new"):
-            text = path.read_text(encoding="utf-8")
-            path.write_text(re.sub(r"(?m)^  look: [\w-]+", f"  look: {look}", text), encoding="utf-8")
+        original = path.read_text(encoding="utf-8")
+        for look in ("clean", "classic", "classic-new", "nonsense"):
+            path.write_text(original.replace("\ndashboard:\n", f"\ndashboard:\n  look: {look}\n", 1), encoding="utf-8")
             os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 10**9))  # a new stamp, however fast
             for address in ("/", "/today", "/tasks"):
                 for cookie in (None, "kandu-look=clean"):
@@ -165,12 +165,23 @@ class DesignTest(unittest.TestCase):
         for part in ("Classic new", "Kandu Clean", "Classic", "themes", "translations", "git history", "0001"):
             self.assertIn(part, adr, part)
 
-    def test_setup_and_config_ask_for_the_default_look(self):
+    def test_setup_and_config_no_longer_ask_for_a_default_look(self):
         commands = ROOT / ".claude" / "commands"
-        setup, config = read(commands / "kandu-setup.md"), read(commands / "kandu-config.md")
-        question = next(each for each in setup.splitlines() if "`dashboard.look`" in each)
-        self.assertRegex(question, r"^   \d+\. ")
-        self.assertIn("`dashboard.look`", config)
+        for name in ("kandu-setup.md", "kandu-config.md"):
+            self.assertNotIn("dashboard.look", read(commands / name), name)
+        self.assertNotIn("dashboard.look", read(ROOT / "config.example" / "kandu.example.yaml"))
+
+    def test_design_lists_no_default_look_among_the_questions_or_settings(self):
+        design = read(ROOT / "DESIGN.md")
+        questions = design.split("### A. Initial setup")[1].split("### B.")[0]
+        self.assertNotIn("look", questions)
+        for gone in ("the default look in the Settings tab", "are still read and saved"):
+            self.assertNotIn(gone, design, gone)
+
+    def test_the_api_docs_list_no_default_look(self):
+        api = read(ROOT / "docs" / "API.md")
+        for gone in ("| `/api/v1/default-look` |", "`default_look`,", "`looks` ("):
+            self.assertNotIn(gone, api, gone)
 
 
 if __name__ == "__main__":

@@ -19,7 +19,7 @@ from tests.test_today import NODE, QUEUE, ROOT, Page, state
 
 LINES = ("const MODEL_KEYS = ", "const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ")
 FUNCTIONS = ("settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep", "applySettings", "settingsBody",
-             "settingsFoot", "settingControl", "stepper", "defaultLookHtml", "kandubanOf", "flightControls",
+             "settingsFoot", "settingControl", "stepper", "kandubanOf", "flightControls",
              "kandubanControls")
 TOKEN = "secret-token"
 
