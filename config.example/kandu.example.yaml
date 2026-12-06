@@ -128,4 +128,4 @@ dashboard:
   bind: 127.0.0.1             # stay on this machine; reach it from another through an SSH tunnel
   port: 8790                 # keep this port free for Kandu on the brain's machine
   show_requests: false        # true = list open requests with their decision maps; off until you turn it on, here or in the dashboard
-  theme: hive                 # optional; the names, colours, logo and overview picture you see: hive (default) or plain (no metaphor). Your own goes in local/themes/<name>/
+  theme: hive                 # optional; the names, colours, logo and overview picture you see: hive (default), plain (no metaphor) or construction (a building site). Your own goes in local/themes/<name>/

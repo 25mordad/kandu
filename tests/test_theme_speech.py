@@ -139,6 +139,8 @@ class SessionTest(Base):
             prompts = self.prompts("hive", language)
             self.assertEqual(len(prompts), 4)
             for kind, prompt in prompts.items():
+                # The install's own path is not the prompt's words: a checkout's folder may be named for a theme.
+                prompt = prompt.replace(str(Path(notify.__file__).resolve().parent.parent), "")
                 self.assertNotIn("theme", prompt, kind)
                 self.assertNotIn("introduce yourself", prompt, kind)
 

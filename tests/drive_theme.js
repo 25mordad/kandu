@@ -2,7 +2,9 @@
 // page: the overview's drawing, its legend, the Wake button's icon, a colour and the page's icon; then, tab by tab,
 // every word the page shows, in its text and in its hints and labels, and how much of the overview moves.
 // Usage: node drive_theme.js <browser> <dashboard url> <empty profile folder> <languages as JSON>
-// A language may name its colour scheme, "fa/dark"; without one the page is light.
+// A language may name its colour scheme, "fa/dark"; without one the page is light. It may then name a screen width in
+// CSS pixels, "fa/light/390", read as a phone below 600; without one the browser's own window is used. A fourth part
+// names the overview's field to open, "en/light//all"; without one the page opens its own.
 // It talks to the browser over the DevTools protocol, with no library.
 const {spawn} = require("child_process");
 const [browserPath, base, profile, languagesJson] = process.argv.slice(2);
@@ -37,6 +39,10 @@ const READ = `(() => { const html = document.documentElement, scene = document.g
           brand: getComputedStyle(document.querySelector(".brand") || html, "::before").clipPath,
           tasks: scene ? scene.querySelectorAll("[data-review]").length : 0,
           legendEntries: document.querySelectorAll("#legend span").length,
+          sideways: html.scrollWidth - html.clientWidth,
+          sceneWidth: scene && scene.firstElementChild ? Math.round(scene.firstElementChild.getBoundingClientRect().width) : 0,
+          sceneOut: scene && scene.firstElementChild ? Math.round(Math.max(0, scene.firstElementChild.getBoundingClientRect().right - html.clientWidth,
+                                                                          -scene.firstElementChild.getBoundingClientRect().left)) : 0,
           moving: (scene ? scene.querySelectorAll("animate, animateMotion, animateTransform").length : 0)
                   + document.getAnimations().filter(a => a.playState === "running").length}; })()`;
 // Every word a user can see on the open tab: its text, and the hints, labels and SVG titles shown on hover.
@@ -60,10 +66,13 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
   await send("Runtime.enable"); await send("Page.enable");
   const results = [];
   for (const asked of languages) {
-    const [lang, scheme = "light"] = asked.split("/");
+    const [lang, scheme = "light", wide, field] = asked.split("/");
+    if (wide) await send("Emulation.setDeviceMetricsOverride", {width: +wide, height: 900, deviceScaleFactor: 1, mobile: +wide < 600});
+    else await send("Emulation.clearDeviceMetricsOverride");
     await send("Emulation.setEmulatedMedia", {features: [{name: "prefers-color-scheme", value: scheme}]});
     await send("Page.navigate", {url: base + "/"}); await sleep(600);
     await evaluate(`localStorage.setItem("kandu-language", "${lang}")`);
+    if (field) await evaluate(`localStorage.setItem("kandu-field", "${field}")`);
     await send("Page.navigate", {url: base + "/"});
     let seen = null;
     for (let i = 0; i < 40; i++) {  // until the overview is drawn

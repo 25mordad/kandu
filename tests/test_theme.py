@@ -161,7 +161,7 @@ class VocabularyTest(unittest.TestCase):
     def test_an_own_theme_with_a_shipped_name_or_a_bad_name_is_left_out(self):
         own_theme(self.local, name="hive", vocabulary={"en": {"queen": "foreman"}})
         own_theme(self.local, name="Bad_Name")
-        self.assertEqual(list(theme.themes(self.local)), ["hive", "plain"])
+        self.assertEqual(list(theme.themes(self.local)), ["hive", "construction", "plain"])
         self.assertEqual(theme.vocabulary("hive", "en", self.local)["queen"], "queen")
 
     def test_a_theme_not_present_shows_hive(self):
@@ -207,7 +207,7 @@ class ThemeRouteTest(Base):
         self.assertEqual((shown["vocabulary"]["en"]["queen"], shown["vocabulary"]["fa"]["queen"]), ("queen", "ملکه"))
         self.assertEqual(shown["colors"]["light"]["honey"], "#f5b301")
         self.assertEqual(shown["files"], {"overview": "/theme/overview.js", "style": "/theme/overview.css", "logo": "/theme/logo.svg"})
-        self.assertEqual([each["name"] for each in body["themes"]], ["hive", "plain"])
+        self.assertEqual([each["name"] for each in body["themes"]], ["hive", "construction", "plain"])
 
     def test_an_installs_own_theme_gives_its_words_and_hive_for_those_it_lacks(self):
         own_theme(self.local, vocabulary={"en": {"queen": "foreman", "meadow": "site plan"}})
