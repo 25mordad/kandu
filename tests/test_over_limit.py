@@ -76,9 +76,10 @@ class PageTest(unittest.TestCase):
         self.page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
 
     def test_the_patch_and_the_card_turn_red(self):
-        self.assertIn('${patch.over ? " over" : ""}" cx=', self.page)  # the meadow's soil
+        hive = ROOT / "kandu" / "themes" / "hive"  # the Hive theme draws the meadow
+        self.assertIn('${patch.over ? " over" : ""}" cx=', (hive / "overview.js").read_text(encoding="utf-8"))  # the meadow's soil
         self.assertIn("${limitBadge(overLimit(lastState, project.name))}", self.page)  # its card on the Work tab
-        self.assertRegex(self.page, r"\.soil\.over \{[^}]*stroke:")  # an outline a pause never draws
+        self.assertRegex((hive / "overview.css").read_text(encoding="utf-8"), r"\.soil\.over \{[^}]*stroke:")  # an outline a pause never draws
         self.assertIn("const key = JSON.stringify([lang, words, projects, lastState.paused_projects, lastState.over_limit]);", self.page)  # the list redraws when it changes
 
     def test_the_legend_explains_the_red_while_it_shows_in_both_languages(self):

@@ -162,8 +162,9 @@ class PageTest(unittest.TestCase):
         self.assertIn('data-to-queen="${esc(v.task)}"', self.page.split("function sheetFoot(")[1].split("\n}\n")[0])
         self.assertIn('if (hit("to-queen")) { toQueen(hit("to-queen")); return; }', self.page)
         self.assertIn('item.mark.status?.state === "stuck" && !working.has(item.task)', self.page)
-        for table in ("const COLUMN_ORDER = [\"Stuck\"", '  "Stuck": {swatch:'):
-            self.assertIn(table, self.page)
+        self.assertIn("const COLUMN_ORDER = [\"Stuck\"", self.page)
+        drawing = (ROOT / "kandu" / "themes" / "hive" / "overview.js").read_text(encoding="utf-8")  # the Hive theme's
+        self.assertIn('    "Stuck": {swatch:', drawing)
 
 
 if __name__ == "__main__":

@@ -123,7 +123,12 @@ class RouteTest(Base):
         self.assertEqual(list(body["languages"]), ["en", "fa"])
         for code in ("en", "fa"):
             shipped = json.loads((SHIPPED / f"{code}.json").read_text(encoding="utf-8"))
-            self.assertEqual(body["languages"][code]["page"], shipped["page"], code)
+            served = body["languages"][code]["page"]
+            self.assertEqual(served.keys(), shipped["page"].keys(), code)
+            self.assertEqual(served["add_project"], shipped["page"]["add_project"], code)  # a text with no themed word, as written
+            self.assertNotIn("{{", json.dumps(served, ensure_ascii=False), code)  # each themed word is the theme's
+        self.assertEqual(body["languages"]["en"]["page"]["empty_meadow"], "The meadow is empty: no task is on a board yet.")
+        self.assertEqual(body["languages"]["fa"]["page"]["empty_meadow"], "مرغزار خالی است: هنوز تسکی روی هیچ بوردی نیست.")
         self.assertEqual(body["languages"]["fa"]["language"]["dir"], "rtl")
 
     def test_an_added_file_is_served_and_opens_sessions_in_it(self):

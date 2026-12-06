@@ -67,7 +67,9 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Check** | A read-only run the queen sends to find one thing out about a task; the run is the checker |
 | **Drop ask** | The queen's question to the user to drop one task from another's `Blocked by`, with her reason; only the user's yes on the dashboard takes it out of the issue. Off until the user turns it on |
 | **Loop guard** | The per-task limit on each of the queen's steps; past it the task stops for the user |
-| **Look** | The dashboard's appearance. The dashboard has one look, Classic new, on every address. Avoid: template, theme, skin |
+| **Look** | The dashboard's appearance. The dashboard has one look, Classic new, on every address; a theme changes its words and picture, never the look. Avoid: template, skin |
+| **Theme** | The install's choice of vocabulary, colors, logo and overview picture for every page and message the user sees; the logic never changes with it. Avoid: skin, template |
+| **Vocabulary** | A theme's file of display names for Kandu's roles and things, one per language. Avoid: dictionary, translation table |
 | **Classic new look** | The dashboard's one look, compact: one header row, the numbers as a strip of chips, an explanation on every part. Avoid: new classic, classic 2 |
 | **Token gauge** | In the Classic new look, the small gauge under a project's name on the meadow: its tokens today against its daily token limit, red once it reaches the limit |
 | **Calm** | A switch in the dashboard's header, each browser's own choice: nothing moves, the live stream closes and the state is read once a minute. Avoid: quiet mode, low-power mode |

@@ -19,7 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
-               tasks, text, timer, tries, upstream, version, waits)
+               tasks, text, theme, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, install_setting_values, set_install_settings, set_project_field,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
@@ -35,6 +35,8 @@ from .tasks import TaskError
 
 CLASSIC_NEW_PAGE = Path(__file__).with_name("classic-new.html")  # the dashboard's one look, on every address (ADR 0002)
 FONT = Path(__file__).with_name("vazirmatn.woff2")
+THEME_PATH = "/theme/"  # the active theme's picture: its drawing, its styles and colours, its logo (theme.py)
+THEME_FILES = {"overview": "overview.js", "style": "overview.css", "logo": "logo.svg"}
 TOKEN_ENV = "KANDU_DASHBOARD_TOKEN"
 MAX_BODY = 16384  # a POST's form body; a longer one is refused whole, never cut, as a cut form would save half a command
 BODY_ONLY = ("token", "chat_id")  # secrets a POST takes only from its body, so no URL or log ever holds one
@@ -458,8 +460,28 @@ class Api:
 
     def languages(self, query):
         """The words of every language Kandu has a file for (text.py), keyed by its code, English first, each with
-        English for a key it lacks."""
-        return {"languages": text.all_languages()}
+        English for a key it lacks, and each themed word in the active theme's vocabulary."""
+        return {"languages": text.all_languages(self.theme_name(), self.local_dir)}
+
+    def theme_name(self):
+        """The install's theme, `dashboard.theme`; Hive when it names none that is present (theme.py)."""
+        return theme.chosen(self.config.settings.dashboard.theme, self.local_dir)
+
+    def theme(self, query):
+        """The active theme (theme.py, ADR 0003): its name, its own names, whether it is the install's own, its
+        colours, its vocabulary in every language Kandu has a file for, and the addresses of its picture's files; and
+        every theme present. Only what the user sees changes with it: fields, routes and events keep Kandu's words."""
+        name = self.theme_name()
+        shown = theme.describe(name, self.local_dir)
+        shown["vocabulary"] = {code: theme.vocabulary(name, code, self.local_dir) for code in text.languages()}
+        shown["files"] = {key: f"{THEME_PATH}{filename}" for key, filename in THEME_FILES.items()}
+        every = [{key: value for key, value in theme.describe(each, self.local_dir).items() if key in ("name", "names", "own")}
+                 for each in theme.themes(self.local_dir)]
+        return {"theme": shown, "themes": every}
+
+    def theme_file(self, filename):
+        """A file of the active theme's picture, as bytes, with its content type."""
+        return theme.file(self.theme_name(), filename, self.local_dir), theme.FILES[filename]
 
     def release(self, query):
         """What the next release would be, from `python -m kandu.release` with no yes: it changes nothing.
@@ -1797,6 +1819,7 @@ ROUTES = [
     ("POST", "/upstream/bring-in", Api.bring_in_updates),
     ("GET", "/release", Api.release),
     ("GET", "/languages", Api.languages),
+    ("GET", "/theme", Api.theme),
     ("POST", "/release", Api.cut_release),
     ("POST", "/upgrade/read", Api.upgrade_read),
 ]
@@ -1948,6 +1971,9 @@ def make_handler(api):
                 self._send(200, CLASSIC_NEW_PAGE.read_bytes(), "text/html; charset=utf-8", cache=False)
             elif path == f"/{FONT.name}":
                 self._send(200, FONT.read_bytes(), "font/woff2")
+            elif path.startswith(THEME_PATH) and path[len(THEME_PATH):] in THEME_FILES.values():
+                api.refresh_config()
+                self._send(200, *api.theme_file(path[len(THEME_PATH):]), cache=False)
             elif path == f"{API}/stream":
                 self._stream()
             else:

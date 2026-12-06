@@ -4,11 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kandu</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 28'%3E%3Cpath fill='%23f5b301' d='M8 0h16l8 14-8 14H8L0 14z'/%3E%3C/svg%3E">
+<link rel="icon" href="/theme/logo.svg">
+<!-- The active theme: its colours, its overview's styles and its logo's mark, before the page's own styles (theme.py). -->
+<link rel="stylesheet" href="/theme/overview.css">
 <style>
 @font-face { font-family:Vazirmatn; src:url("/vazirmatn.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
-:root { color-scheme:light dark; --bg:#f6f5f2; --surface:#fff; --sunken:#f1efea; --ink:#1d1b18; --muted:#6c675e; --line:#e6e3dc; --accent:#9a6400; --honey:#f5b301; --on-honey:#2a1d00; --bad:#c43d2f; --good:#2f8a4e; --shadow:0 1px 2px #0000000d, 0 8px 24px #0000000a; --sky-top:#cfe9f5; --sky-low:#fdf2cf; --grass:#a9cf6b; --grass-deep:#7fb24d; --soil:#b98b4e; --hive:#e9a820; --hive-dark:#b87b0f; --sans:Vazirmatn, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
-@media (prefers-color-scheme: dark) { :root { --bg:#131210; --surface:#1b1a17; --sunken:#23211d; --ink:#eeece6; --muted:#a29d92; --line:#2f2c27; --accent:#f5b301; --bad:#f0806f; --good:#6fce8e; --shadow:0 1px 2px #0000004d; --sky-top:#141b33; --sky-low:#3a2a2c; --grass:#3f5a2b; --grass-deep:#2e4620; --soil:#5e4221; --hive:#d39516; --hive-dark:#8d5e0b; } }
+:root { color-scheme:light dark; --shadow:0 1px 2px #0000000d, 0 8px 24px #0000000a; --sans:Vazirmatn, system-ui, sans-serif; --mono:ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+@media (prefers-color-scheme: dark) { :root { --shadow:0 1px 2px #0000004d; } }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 html { -webkit-text-size-adjust:100%; }
@@ -39,7 +41,6 @@ input, select, textarea.field-text { font:400 14px/1.4 var(--sans); min-height:3
 .top { position:sticky; top:0; z-index:5; background:color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter:blur(10px); border-bottom:1px solid var(--line); }
 .bar { display:flex; align-items:center; gap:10px; max-width:1240px; margin:auto; padding:10px 16px; flex-wrap:wrap; }
 .brand { display:flex; align-items:center; gap:9px; font-size:18px; font-weight:700; }
-.brand::before { content:""; width:20px; height:18px; background:var(--honey); clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%); }
 .pulse { display:inline-flex; align-items:center; gap:7px; min-width:0; font-size:13px; color:var(--muted); }
 .version { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; color:var(--muted); background:var(--sunken); border:1px solid var(--line); border-radius:999px; padding:2px 9px; text-decoration:none; }
 .version.latest { color:var(--good); }
@@ -184,11 +185,7 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .legend-group b { flex:0 0 100%; font-size:12px; font-weight:600; color:var(--muted); }
 .legend span { display:inline-flex; align-items:center; gap:4px; }
 .legend svg { width:auto; flex:none; }
-.legend .sway, .legend .wait-ring, .legend .wing { animation:none; }
 .clickable { cursor:pointer; }
-.sky-top { stop-color:var(--sky-top); } .sky-low { stop-color:var(--sky-low); }
-.hill { fill:var(--grass); } .hill.far { fill:var(--grass-deep); opacity:.7; }
-.soil { fill:var(--soil); opacity:.45; }
 .comb { line-height:1.4; padding:16px 20px; border-top:1px solid var(--line); }
 .comb b { display:block; margin-bottom:10px; }
 .cells { display:flex; flex-wrap:wrap; gap:4px; }
@@ -196,11 +193,6 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .cell.full { background:var(--honey); cursor:pointer; }
 .cell.full:hover { filter:brightness(1.08); }
 .cell small { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:400; font-size:10px; }
-.patch-off .bloom { filter:grayscale(.3); opacity:.8; }
-.patch-off .sway, .patch-off .wait-ring { animation:none; }
-.soil.off { opacity:.25; }
-.soil.over { fill:#e03131; opacity:.55; stroke:#a61e1e; stroke-width:3; }
-.soil.off.over { opacity:.4; }
 .badge.limit { background:#c92a2a; color:#fff; }
 .badge.limit::before { background:#fff; }
 .patch-paused { fill:#d9604f; }
@@ -209,15 +201,6 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .switch.off .track { fill:#d9604f; }
 .switch.off .knob { transform:translateX(-16px); }
 .switch.busy { opacity:.5; pointer-events:none; }
-.sign { fill:none; stroke:#3a2608; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
-.sign.light { stroke:#fff; stroke-width:2.4; }
-.sign.solid { fill:#3a2608; stroke:none; }
-.sign-text { fill:#3a2608; font:700 14px var(--sans); text-anchor:middle; }
-.mark { fill:#fffdf5; stroke:#3a2608; stroke-width:1; }
-.mark.ask { fill:#f2a65a; }
-.mark.yours { fill:#e8590c; }
-.mark-text { fill:#3a2608; font:700 9.5px var(--sans); text-anchor:middle; }
-.wait-ring { fill:none; stroke:#e8590c; stroke-width:4; }
 .patch-name { fill:var(--ink); font:600 15px var(--sans); text-anchor:middle; }
 .kanduban-mark circle { fill:var(--surface); stroke:var(--ink); stroke-width:1.5; }
 .kanduban-mark text { fill:var(--ink); font:700 11px var(--sans); text-anchor:middle; }
@@ -225,21 +208,7 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .tgauge-row { display:flex; align-items:center; justify-content:center; height:100%; }  /* the token gauge under a patch's name */
 .flower-number { fill:var(--ink); font:600 13px var(--sans); text-anchor:middle; }
 .meadow-note { fill:var(--ink); font:15px var(--sans); text-anchor:middle; }
-.band { fill:var(--hive); stroke:var(--hive-dark); stroke-width:2; }
-.door { fill:#3a2608; }
-.asleep .band { filter:saturate(.55) brightness(.75); }
-.zzz { fill:var(--ink); font:700 20px var(--sans); opacity:.8; }
 @keyframes spin { to { transform:rotate(360deg); } }
-.wing { fill:#fff; opacity:.75; stroke:#7c6238; stroke-width:.6; transform-box:fill-box; transform-origin:50% 100%; }
-.flying .wing { animation:flap .16s ease-in-out infinite alternate; }  /* only a bee whose agent runs flaps */
-.wing.low { transform-origin:50% 0; }
-@keyframes flap { from { transform:scaleY(1); } to { transform:scaleY(.45); } }
-.body { fill:#f5b301; stroke:#3a2608; stroke-width:1; } .stripe { fill:#3a2608; } .head { fill:#3a2608; }
-.reviewer .body { fill:#9f7be0; } .scout .body { fill:#4fb6c9; } .splitter .body { fill:#62c48d; }
-.queen .body { fill:#d98a00; }
-.lens { fill:#ffffff88; stroke:#3a2608; stroke-width:2; }
-.tool { fill:#fffdf5; stroke:#3a2608; stroke-width:1; }
-.halo { fill:none; stroke:#f5b301; stroke-width:4; transform-box:fill-box; transform-origin:center; animation:halo 1.8s ease-out infinite; }
 @keyframes halo { from { opacity:.9; transform:scale(.6); } to { opacity:0; transform:scale(1.5); } }
 .speech rect, .speech path { fill:#fffdf5; stroke:#3a2608; stroke-width:1.2; }
 .speech text { fill:#3a2608; font:600 13px var(--sans); text-anchor:middle; unicode-bidi:plaintext; }
@@ -371,8 +340,6 @@ button.schip, a.schip { cursor:pointer; } button.schip:hover, a.schip:hover { ba
 .legend span { gap:2px; }
 main { gap:8px; padding-top:8px; }
 @media (prefers-reduced-motion: reduce) { .awake-ring { animation:none; } }
-/* Wake the queen carries her crown, in honey. */
-.crown { flex:none; width:18px; height:18px; fill:var(--honey); stroke:var(--hive-dark); stroke-width:1.4; stroke-linejoin:round; }
 /* A task's sheet, the Kandu Clean look's: its colours named as there, from the Classic look's own. */
 #sheet { --amber:#b4500a; --red:var(--bad); --green:var(--good); --blue:#2f62b0; --surface2:var(--sunken); --ink2:var(--muted); --ink3:var(--muted); --honey-ink:var(--on-honey); }
 @media (prefers-color-scheme: dark) { #sheet { --amber:#f2a05c; --blue:#86a9ee; } }
@@ -484,7 +451,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
     <button id="stop" class="btn danger icon" data-hint="hint_stop" data-t-attr="aria-label" data-t="stop">■</button>
     <button id="resume" class="btn primary icon" data-hint="hint_resume" data-t-attr="aria-label" data-t="resume" hidden>▶</button>
     <button id="reload" class="btn plain" data-hint="hint_reload"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16M5.5 8h1.5M11.5 8h1.5M11.5 11.5h1.5M17.5 8h1.5"/></svg><span class="lbl" data-t="read_board"></span></button>
-    <button id="wake" class="btn plain" data-mode="wake"><svg class="crown" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5l4.6 3.9L12 5l4.4 7.4L21 8.5 19.2 19H4.8z"/></svg><span id="wakelabel" class="lbl" data-t="wake_queen"></span></button>
+    <button id="wake" class="btn plain" data-mode="wake"><span id="wakelabel" class="lbl" data-t="wake_queen"></span></button>
     <button id="restart" class="btn plain" data-hint="hint_restart"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg><span class="lbl" data-t="restart_kandu"></span></button>
     <span id="didbanbox" class="flightbox"></span>
     <span id="zanbourdarbox" class="flightbox"></span>
@@ -617,8 +584,11 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   <div id="addresult"></div>
 </form></dialog>
 <div id="toast" class="toast" role="status" hidden></div>
+<!-- The active theme's overview picture and icons, OVERVIEW, which the page draws through (theme.py). -->
+<script src="/theme/overview.js"></script>
 <script>
 const $ = id => document.getElementById(id);
+$("wake").insertAdjacentHTML("afterbegin", OVERVIEW.icons.wake);  // the theme's icon for Wake the queen
 const esc = text => String(text ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const get = path => fetch("/api/v1" + path).then(r => r.ok ? r.json() : Promise.reject(r.status));
 const FIELD_KEY = "kandu-field", LANGUAGE_KEY = "kandu-language", TAB_KEY = "kandu-tab", CLOSED_KEY = "kandu-closed-projects";
@@ -666,7 +636,7 @@ const bdi = text => `<bdi>${esc(text)}</bdi>`;
 // Isolated, so `#` stays before its number inside right-to-left text.
 const numberOf = task => `\u2066#${num(Number(task.split("#")[1]))}\u2069`;
 const repoOf = task => task.split("#")[0].split("/").pop();
-const badge = (column, label) => `<span class="badge" style="--c:${FLOWERS[column]?.swatch || "#a8a297"}">${esc(tr(label || column))}</span>`;
+const badge = (column, label) => `<span class="badge" style="--c:${OVERVIEW.swatch(column)}">${esc(tr(label || column))}</span>`;
 // An open by-hand task waits for the user, never for the queen, whatever its column.
 const stateText = item => item.yours ? t("by_hand_yours") : tr(item.column === "waiting" ? "waiting for machine" : item.column);
 const stateBadge = item => item.yours ? `<span class="badge" style="--c:#e8590c">${esc(t("by_hand_yours"))}</span>` : badge(item.column, item.column === "waiting" ? "waiting for machine" : item.column);
@@ -841,121 +811,14 @@ async function approve(button) {
   showTask(button.dataset.approve);
 }
 
-// The meadow. Everything on it comes from real state: a bee flies only while a real agent runs.
-
-const FLOWERS = {
-  "Backlog": {swatch: "#a8a297"},
-  "Ready": {swatch: "#8fc46a"},
-  "In progress": {swatch: "#5b9bf0", petal: "#5b9bf0"},
-  "In review": {swatch: "#b394ea", petal: "#b394ea"},
-  "Needs info": {swatch: "#f2a65a", petal: "#f2a65a"},
-  "Needs split": {swatch: "#e0689a", petal: "#e0689a"},
-  "Blocked": {swatch: "#d9604f"},
-  "Stuck": {swatch: "#c43d2f"},
-  "Technical debt": {swatch: "#7a8a45"},
-  "Done": {swatch: "#c98f00"},
-  "waiting": {swatch: "#a8a297"},
-  "Your approval": {swatch: "#e8590c", petal: "#f5c518", heart: "#5b3a16"},
-  "Approved": {swatch: "#2f8a4e", petal: "#8fd19e", heart: "#2f8a4e"},
-};
+// The meadow. Everything on it comes from real state: a bee flies only while a real agent runs. The active theme
+// draws it, through OVERVIEW (/theme/overview.js): the page places the patches and says what is there.
 const ON_THE_WAY = ["Ready", "In progress", "In review"];  // A column that says more than this is left as it is.
-const PETALS = [0, 60, 120, 180, 240, 300];
-const RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-const CROWN = "M-7 -5 l3.5 4 3.5 -5 3.5 5 3.5 -4 v8 h-14z";
-// An open by-hand task is the user's: a hand in place of the queen's crown, as she never picks it.
-const HAND = '<path class="sign" style="fill:#f08c4a;stroke-width:1.2" transform="translate(0 -6)" d="M-4 4 V-2 a1 1 0 0 1 2 0 V-5 a1 1 0 0 1 2 0 V-6 a1 1 0 0 1 2 0 V-5 a1 1 0 0 1 2 0 V0 l1.6 -1.6 a1 1 0 0 1 1.4 1.4 L2 4.5 Q1 6 -1 6 H-2 Q-4 6 -4 4z"/>';
-const SCALES = {Small: .72, Medium: 1, Large: 1.4};
 const CELL_W = 62, CELL_H = 100, COMB_ROW = 12;
-const CHECK = '<path class="sign light" d="M-4.5 0 L-1 3.5 L5 -3.5"/>';
-const SIGNS = {
-  "Backlog": `<path class="sign" fill="#f5b301" transform="translate(0 -7) scale(.8)" d="${CROWN}"/>`,
-  "Ready": '<path class="sign solid" d="M-3 -10 L4 -5.5 L-3 -1z"/>',
-  "waiting": '<path class="sign" d="M-3.5 -10 h7 l-7 8 h7z"/>',
-  "In progress": '<circle class="sign solid" cx="-3.6" r="1.5"/><circle class="sign solid" r="1.5"/><circle class="sign solid" cx="3.6" r="1.5"/>',
-  "In review": '<circle class="sign" cx="-1" cy="-1" r="3.4"/><path class="sign" d="M1.6 1.6 L4.6 4.6"/>',
-  "Needs info": '<text class="sign-text" y="5">?</text>',
-  "Needs split": '<path class="sign" stroke-dasharray="2 2" d="M0 -6 V6"/><path class="sign" d="M-2.2 -2 L-5 0 L-2.2 2 M2.2 -2 L5 0 L2.2 2"/>',
-  "Technical debt": '<path class="sign" style="stroke:#c9ae5a;stroke-width:1.8" d="M-21 -7 L-25 -13 M-7 -16 L-9 -24 M6 -19 L9 -27 M20 -9 L25 -14"/>',
-  "Your approval": CHECK,
-  "Approved": CHECK,
-  "Stuck": '<text class="sign-text" x="-15" y="13.5" style="fill:#c43d2f;font-size:12px">!</text>',
-};
-// Each one sits in a small round mark under the flower.
-const MARKS = {
-  door: '<rect class="sign solid" x="-3.6" y="-1" width="7.2" height="5" rx="1"/><path class="sign" d="M-2.1 -1 V-2.2 a2.1 2.1 0 0 1 4.2 0 V-1"/>',
-  back: '<path class="sign" d="M3.8 3.4 V.4 a2.2 2.2 0 0 0 -2.2 -2.2 H-3.6 M-1.6 -4 L-3.8 -1.8 L-1.6 .4"/>',
-  slice: '<circle class="sign" cx="-1.9" r="2.5"/><circle class="sign" cx="1.9" r="2.5"/>',
-  unsized: '<path class="sign" d="M-4.8 -1.8 h9.6 v3.6 h-9.6z M-2.4 -1.8 v1.6 M0 -1.8 v1.6 M2.4 -1.8 v1.6"/>',
-  yours: '<text class="mark-text" y="3.4">!</text>',
-};
-
-function bloom(column, index, sign = SIGNS[column]) {
-  const sway = `sway${index % 2 ? " alt" : ""}`;
-  if (column === "Blocked" || column === "Stuck") {  // Stuck droops as Blocked does: neither moves on by itself.
-    const mark = column === "Stuck" ? sign : '<path class="sign" style="stroke:#c43d2f;stroke-width:2.2" d="M-18 6 l6 6 M-12 6 l-6 6"/>';
-    return `<g><path d="M0 34 Q2 10 -13 6" fill="none" stroke="#8a7f66" stroke-width="3"/>
-      <circle cx="-15" cy="9" r="6" fill="#9a8f80"/>${mark}<circle cx="-5" cy="33" r="3" fill="#9a8f80"/><circle cx="7" cy="34" r="3" fill="#9a8f80"/></g>`;
-  }
-  if (column === "Technical debt") {  // Wild grass with dry tips: no flower, and nobody planted it.
-    const blade = (x, tip, top, fill) => `<path d="M${x - 4} 34 Q${x + (tip - x) * .3} 12 ${tip} ${top} Q${x + (tip - x) * .75} 14 ${x + 4} 34z" fill="${fill}"/>`;
-    return `<g class="${sway}">${blade(-8, -21, -7, "#5d6b34")}${blade(8, 20, -9, "#5d6b34")}${blade(-3, -7, -16, "#6f7f3d")}${blade(3, 6, -19, "#6f7f3d")}
-      ${blade(-11, -24, 12, "#7f8c45")}${blade(11, 25, 11, "#7f8c45")}${blade(0, 1, 2, "#8b9650")}${sign}</g>`;
-  }
-  if (column === "Ready" || column === "waiting" || column === "Backlog") {
-    const tip = column === "Ready" ? "#8fc46a" : "#c9c4b6";
-    return `<g class="${sway}"><path d="M0 34 V2" stroke="#4f8a3a" stroke-width="3"/><ellipse cx="7" cy="20" rx="7" ry="3" fill="#6da84f"/>
-      <ellipse cy="-5" rx="8" ry="12" fill="#6da84f"/><ellipse cy="-6" rx="6" ry="8" fill="${tip}"/>${sign}</g>`;
-  }
-  const {petal, heart} = FLOWERS[column];
-  const stem = '<path d="M0 34 V4" stroke="#4f8a3a" stroke-width="3"/><ellipse cx="7" cy="22" rx="7" ry="3" fill="#6da84f"/>';
-  if (heart) {
-    const rays = RAYS.map(a => `<ellipse cy="-15" rx="4.2" ry="8" fill="${petal}" stroke="#3a260844" transform="rotate(${a})"/>`).join("");
-    const ring = column === "Your approval" ? '<circle class="wait-ring" r="24"/>' : "";
-    return `<g class="${sway}">${stem}${ring}${rays}<circle r="10" fill="${heart}"/>${sign}</g>`;
-  }
-  const petals = PETALS.map(a => `<ellipse cy="-11" rx="6" ry="9" fill="${petal}" transform="rotate(${a})"/>`).join("");
-  return `<g class="${sway}">${stem}${petals}<circle r="8.5" fill="#f5b301"/>${sign}</g>`;
-}
-
-function markAt(x, drawing, kind = "") {
-  return `<g transform="translate(${x} 34)"><circle class="mark ${kind}" r="7"/>${drawing}</g>`;
-}
-
-// The marks a task carries, from the local log, under its flower.
-function marksOf(item) {
-  const {size, door, sent_back: back, slice, questions, yours} = item.mark || {};
-  return [door && door !== "two-way" ? {key: "door", drawing: MARKS.door} : null, back ? {key: "back", drawing: MARKS.back} : null,
-          slice ? {key: "slice", drawing: MARKS.slice} : null,
-          size || item.column === "Technical debt" || item.by_hand ? null : {key: "unsized", drawing: MARKS.unsized},
-          questions ? {key: "questions", drawing: `<text class="mark-text" y="3.4">${num(questions)}</text>`, kind: "ask"} : null,
-          yours ? {key: "yours", drawing: MARKS.yours, kind: "yours"} : null].filter(Boolean);
-}
-
-function flower(item, index) {
-  const scale = SCALES[item.mark?.size] || 1;
-  const marks = marksOf(item);
-  const start = -(marks.length - 1) * 7.5;
-  return `<g class="bloom" transform="translate(0 34) scale(${scale}) translate(0 -34)">${bloom(item.column, index, item.yours ? HAND : undefined)}</g>
-    ${marks.map(({drawing, kind}, i) => markAt(start + i * 15, drawing, kind)).join("")}`;
-}
 
 // What shows on hover over a task.
 function taskTitle(item) {
   return `${item.task} · ${item.title} · ${stateText(item)}${item.by_hand && !item.yours ? ` · ${t("by_hand")}` : ""}${heldLines(item.mark, item.blockers).map(line => ` · ${line}`).join("")}`;
-}
-
-const BEE_TOOLS = {
-  reviewer: '<path class="lens" d="M21 5 l6 7"/><circle class="lens" cx="18" cy="1" r="6"/>',
-  scout: '<path class="lens" d="M-12 0 H-24"/><path class="tool" d="M-24 0 v-11 l10 3.5 -10 3.5z"/>',
-  splitter: '<rect class="tool" x="-13" y="-15" width="26" height="6" rx="1"/><path class="lens" style="stroke-width:1" d="M-8 -15 v3 M-3 -15 v3 M2 -15 v3 M7 -15 v3"/>',
-  inspector: '<rect class="tool" x="15" y="-9" width="10" height="13" rx="1.5"/><path class="lens" style="stroke-width:1" d="M17.5 -5 h5 M17.5 -2 h5 M17.5 1 h3"/>',
-};
-
-function bee(kind, size = 1) {
-  return `<g class="${kind}" transform="scale(${size})">
-    <ellipse class="wing" cx="-2" cy="-8" rx="6" ry="8"/><ellipse class="wing low" cx="-2" cy="8" rx="6" ry="8"/>
-    <ellipse class="body" rx="12" ry="7"/><rect class="stripe" x="-6" y="-6.6" width="3.4" height="13.2"/><rect class="stripe" x="0" y="-7" width="3.4" height="14"/>
-    <circle class="head" cx="11" r="4.5"/>${BEE_TOOLS[kind] || ""}</g>`;
 }
 
 // A small speech bubble that does not move with the bee, so it can be read.
@@ -966,49 +829,6 @@ function speech(x, y, text, back = false) {
 }
 
 function isFix(phase) { return /^fix round/.test(phase || ""); }
-
-function beeKind(phase) {
-  if (/^review/.test(phase)) return "reviewer";
-  if (/^sizing/.test(phase)) return "splitter";
-  return phase === "live check" ? "scout" : "worker";
-}
-
-function flight(worker, kind, spot, hive, index) {
-  const label = `<title>${esc(worker.task)} · ${esc(tr(worker.phase))}</title>`;
-  const run = worker.run_id ? ` class="clickable" data-run="${esc(worker.run_id)}"` : "";
-  if (still()) return `<g${run} transform="translate(${spot.x} ${spot.y - 26})">${label}${bee(kind)}</g>`;
-  if (kind !== "worker") {
-    const circle = `M${spot.x - 26} ${spot.y} a26 26 0 1 1 52 0 a26 26 0 1 1 -52 0`;
-    return `<g${run}>${label}<g class="flying">${bee(kind)}</g><animateMotion dur="${5 + index}s" repeatCount="indefinite" rotate="auto" path="${circle}"/></g>`;
-  }
-  const midY = Math.min(hive.y, spot.y) - 70;
-  const midX = (hive.x + spot.x) / 2;
-  const path = `M${hive.x} ${hive.y} Q${midX} ${midY} ${spot.x} ${spot.y - 18} Q${midX} ${midY + 150} ${hive.x} ${hive.y}`;
-  return `<g${run}>${label}<g class="flying">${bee(kind)}</g><animateMotion dur="${9 + index * 2}s" repeatCount="indefinite" rotate="auto" calcMode="linear"
-    keyTimes="0;0.4;0.65;1" keyPoints="0;0.5;0.5;1" path="${path}"/></g>`;
-}
-
-// Bazras looks at a whole project, so it circles the patch's name, not a flower.
-function inspectorBee(looking, projects) {
-  const patch = looking && projects.find(p => p.name === looking.project);
-  if (!patch) return "";
-  const x = patch.x + patch.width / 2, y = nameY(patch) - 22;
-  const said = t(looking.judging ? "bazras_judging" : "bazras_looking");
-  const run = looking.judging ? ` class="clickable" data-run="${esc(looking.run_id)}"` : "";
-  const label = `<title>${esc(looking.project)} · ${esc(said)}</title>`;
-  if (still()) return `<g${run} transform="translate(${x} ${y})">${label}${bee("inspector")}</g>${speech(x, y - 22, said)}`;
-  const circle = `M${x - 60} ${y} a60 22 0 1 1 120 0 a60 22 0 1 1 -120 0`;
-  return `<g${run}>${label}<g class="flying">${bee("inspector")}</g><animateMotion dur="7s" repeatCount="indefinite" rotate="auto" path="${circle}"/></g>${speech(x, y - 30, said)}`;
-}
-
-function hive(x, y, asleep, queenRun) {
-  const widths = [52, 88, 112, 124, 124];
-  const bands = widths.map((w, i) => `<rect class="band" x="${-w / 2}" y="${-96 + i * 25}" width="${w}" height="27" rx="13"/>`).join("");
-  const naps = asleep ? `<text class="zzz" x="56" y="-92">z</text><text class="zzz two" x="70" y="-108">z</text><text class="zzz three" x="84" y="-124">z</text>` : "";
-  return `<g class="${asleep ? "asleep" : ""}" transform="translate(${x} ${y})"><title>${t("hive")}</title>${bands}<path class="door" d="M-16 29 a16 16 0 0 1 32 0z"/>
-    <g${queenRun ? ` class="clickable" data-run="${esc(queenRun)}"` : ""} transform="translate(0 -44) rotate(-90)">${queenRun ? '<circle class="halo" r="38"/><circle class="halo" r="38" style="animation-delay:.9s"/>' : ""}${queenRun ? `<g class="flying">${bee("queen", 1.5)}</g>` : bee("queen", 1.5)}</g>
-    <path d="M-10 -80 l5 8 5 -8 5 8 5 -8 v12 h-20z" fill="#f5b301" stroke="#3a2608"/>${naps}${queenRun ? speech(0, -112, t("queen_deciding")) : ""}</g>`;
-}
 
 function fields(state, queue) {
   const projects = Object.entries(queue?.projects || {}).map(([name, columns]) => ({name, tasks:
@@ -1166,16 +986,16 @@ function renderScene(state, queue) {
       const x = patch.x + (i % patch.perRow) * CELL_W + CELL_W / 2 + (patch.width - patch.perRow * CELL_W) / 2;
       const y = patch.y + Math.floor(i / patch.perRow) * CELL_H + 54;
       spots[item.task] = {x, y};
-      return `<g class="clickable" data-review="${esc(item.task)}" transform="translate(${x} ${y})"><title>${esc(taskTitle(item))}</title>${flower(item, i)}
+      return `<g class="clickable" data-review="${esc(item.task)}" transform="translate(${x} ${y})"><title>${esc(taskTitle(item))}</title>${OVERVIEW.task(item, i)}
         <text class="flower-number" y="52">${numberOf(item.task)}</text></g>`;
     }).join("");
     const middle = patch.x + patch.width / 2;
     const limit = patch.over ? `<title>${esc(`${t("over_limit")} · ${limitText(patch.over)}`)}</title>` : "";
-    return `<ellipse class="soil${patch.paused ? " off" : ""}${patch.over ? " over" : ""}" cx="${middle}" cy="${patch.y + patch.height / 2 + 8}" rx="${patch.width / 2}" ry="${patch.height / 2}">${limit}</ellipse>
+    return `${OVERVIEW.plot(patch, limit)}
       <g class="${patch.paused ? "patch-off" : ""}"><text class="patch-name clickable" data-name="${esc(patch.name)}" data-settings-open="${esc(patch.name)}" x="${middle}" y="${nameY(patch)}"><title>${esc(t("set_open_hint"))}</title>\u2066${esc(patch.name)}\u2069${patch.paused ? ` · <tspan class="patch-paused">${t("project_on_pause")}</tspan>` : ""}${mergeMark(patch)}</text>${flowers}</g>${patchSwitch(patch)}${kandubanMark(patch)}${gaugeUnder(patch)}`;
   }).join("");
-  const bees = (state.workers || []).map((worker, i) => spots[worker.task] ? flight(worker, beeKind(worker.phase), spots[worker.task], {x: home.x, y: home.y + 20}, i) : "").join("")
-    + inspectorBee(looking, projects);
+  const bees = (state.workers || []).map((worker, i) => spots[worker.task] ? OVERVIEW.agent(worker, spots[worker.task], {x: home.x, y: home.y + 20}, i) : "").join("")
+    + OVERVIEW.inspector(looking, projects);
   // Neighbouring flowers take turns on two rows, so their labels do not cover each other.
   const talking = (state.workers || []).filter(worker => spots[worker.task] && worker.phase)
     .sort((a, b) => spots[a.task].x - spots[b.task].x);
@@ -1185,10 +1005,7 @@ function renderScene(state, queue) {
   }).join("");
   const note = done.length || projects.some(p => p.tasks.length) ? "" : `<text class="meadow-note" x="${width / 2}" y="${height / 2 + 10}">${t(queue ? "empty_meadow" : "reading_board")}</text>`;
   box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" role="img" aria-label="${t("hive")}" class="${stopped ? "paused" : ""}">
-    <defs><linearGradient id="sky" x2="0" y2="1"><stop class="sky-top" offset="0"/><stop class="sky-low" offset="1"/></linearGradient></defs>
-    <rect width="${width}" height="${height}" fill="url(#sky)"/>
-    <path class="hill far" d="M0 26 Q${width * .3} 6 ${width * .6} 24 T${width} 18 V${height} H0z"/>
-    <path class="hill" d="M0 40 Q${width * .4} 18 ${width} 38 V${height} H0z"/>
+    ${OVERVIEW.ground(width, height)}
     ${patches}${bees}${talk}${note}</svg>`;
   for (const name of box.querySelectorAll(".patch-name")) {  // Only the drawn name knows how wide it is.
     const b = name.getBBox();
@@ -1202,23 +1019,10 @@ function renderScene(state, queue) {
   renderComb(done, queue?.done_days);
 }
 
+// What each drawing on the overview means, as the theme draws it.
 function renderLegend() {
-  const entry = (drawing, label, box, height) => `<span><svg viewBox="${box}" style="height:${height}px" aria-hidden="true">${drawing}</svg>${esc(label)}</span>`;
-  const group = (title, entries) => `<div class="legend-group"><b>${t(title)}</b>${entries.join("")}</div>`;
-  const kinds = ["Stuck", "Your approval", "Approved", "Needs info", "Needs split", "In review", "In progress", "Ready", "waiting", "Blocked", "Backlog", "Technical debt"];
-  const flowers = [...kinds.map(kind => entry(bloom(kind, 0), tr(kind === "waiting" ? "waiting for machine" : kind), "-28 -28 56 66", 24)),
-                   entry(bloom("Backlog", 0, HAND), t("by_hand_yours"), "-28 -28 56 66", 24)];
-  const sizes = Object.keys(SCALES).map(size => entry(flower({column: "In progress", mark: {size}}, 0), tr(size), "-34 -46 68 84", 28));
-  const mark = (drawing, key, kind) => entry(markAt(0, drawing, kind), t(key), "-9 25 18 18", 13);
-  const signs = [mark(MARKS.door, "mark_door"), mark(MARKS.back, "sent_back"), mark(MARKS.slice, "mark_slice"), mark(MARKS.unsized, "mark_unsized"),
-                 mark(`<text class="mark-text" y="3.4">${num(3)}</text>`, "mark_questions", "ask"), mark(MARKS.yours, "waits_for_you", "yours")];
-  const queen = `${bee("queen")}<path transform="translate(11 -9)" fill="#f5b301" stroke="#3a2608" d="${CROWN}"/>`;
-  const bees = [[queen, "bee_queen"], [bee("worker"), "bee_worker"], [bee("reviewer"), "bee_reviewer"], [bee("scout"), "bee_scout"], [bee("splitter"), "bee_splitter"], [bee("inspector"), "bee_inspector"]]
-    .map(([drawing, key]) => entry(drawing, t(key), "-28 -20 58 40", 16));
-  const over = Object.keys(lastState?.over_limit || {}).length  // The legend explains the red only while it shows.
-    ? group("legend_projects", [entry('<ellipse class="soil over" rx="21" ry="9"/>', t("legend_over_limit"), "-24 -12 48 24", 12)]) : "";
   $("legend").title = t("hint_legend");
-  $("legend").innerHTML = group("legend_flowers", flowers) + group("legend_sizes", sizes) + group("legend_marks", signs) + group("legend_bees", bees) + over;
+  $("legend").innerHTML = OVERVIEW.legend(Object.keys(lastState?.over_limit || {}).length > 0);
 }
 
 function meter(label, value, limit) {
@@ -1272,9 +1076,8 @@ function hiveChip(s) {
   const asleep = s.stop_requested || s.supervisor !== "awake";
   const said = stopWord(s) || tr(s.supervisor || "never ran");
   const ring = asleep || still() ? "" : '<circle class="awake-ring" cy="-34" r="62"/><circle class="awake-ring" cy="-34" r="62" style="animation-delay:1.2s"/>';
-  const queen = s.queen_run ? '<circle class="halo" cy="-44" r="38"/><circle class="halo" cy="-44" r="38" style="animation-delay:.9s"/>' : "";
   const run = s.queen_run ? ` data-run="${esc(s.queen_run)}" title="${esc(t("queen_deciding"))}"` : ` title="${esc(t("hive"))} · ${esc(said)}"`;
-  return `<span class="hivechip ${asleep ? "asleep" : "awake"}"${run}><svg viewBox="-100 -150 200 205" aria-hidden="true"${s.stop_requested ? ' class="paused"' : ""}>${ring}${hive(0, 0, asleep, null)}${queen}</svg><b>${esc(said)}</b></span>`;
+  return `<span class="hivechip ${asleep ? "asleep" : "awake"}"${run}><svg viewBox="${OVERVIEW.homeBox}" aria-hidden="true"${s.stop_requested ? ' class="paused"' : ""}>${ring}${OVERVIEW.home(asleep, !!s.queen_run)}</svg><b>${esc(said)}</b></span>`;
 }
 
 function renderStats(s) {
@@ -1618,7 +1421,7 @@ function projectCard(project, shown, total, searching) {
   const inConfig = lastState.paused_in_config.includes(project.name);  // Only a change of config resumes this one.
   const pause = `${paused ? `<span class="badge" style="--c:#d9604f">${t("project_on_pause")}</span>` : ""}${inConfig ? "" : `<button class="btn small project-pause" data-pause="${esc(project.name)}" data-paused="${paused}">${t(paused ? "resume_project" : "pause_project")}</button>`}`;
   return `<details class="card project" data-project="${esc(project.name)}"${open ? " open" : ""}><summary><button type="button" class="textlink project-name" data-settings-open="${esc(project.name)}" title="${esc(t("set_open_hint"))}">${bdi(project.name)}</button>${limitBadge(overLimit(lastState, project.name))}<span class="number">${num(total)}</span>
-    <span class="counts">${counts.map(([column, count]) => `<span class="badge" style="--c:${FLOWERS[column].swatch}" title="${esc(tr(column === "waiting" ? "waiting for machine" : column))}">${num(count)}</span>`).join("")}</span>${pause}</summary>${bazrasLine(project.name)}${table}</details>`;
+    <span class="counts">${counts.map(([column, count]) => `<span class="badge" style="--c:${OVERVIEW.swatch(column)}" title="${esc(tr(column === "waiting" ? "waiting for machine" : column))}">${num(count)}</span>`).join("")}</span>${pause}</summary>${bazrasLine(project.name)}${table}</details>`;
 }
 
 // The project's last look, in its card; only for a project Bazras looks at.

@@ -38,6 +38,8 @@ def assistant_line(*tools):
     return json.dumps({"type": "assistant", "message": {"content": content}})
 
 
+HIVE_OVERVIEW = ROOT / "kandu" / "themes" / "hive" / "overview.js"  # the Hive theme's drawing of the overview
+
 class Base(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1123,9 +1125,10 @@ class DocsTest(unittest.TestCase):
 class HiveTest(unittest.TestCase):
     def setUp(self):
         self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
+        self.drawing = HIVE_OVERVIEW.read_text(encoding="utf-8")
 
     def test_every_queue_column_has_a_flower(self):
-        flowers = re.search(r"const FLOWERS = \{(.*?)\n\};", self.page, re.DOTALL).group(1)
+        flowers = re.search(r"const FLOWERS = \{(.*?)\n  \};", self.drawing, re.DOTALL).group(1)
         for column in dashboard.QUEUE_COLUMNS:
             self.assertIn(f'"{column}":', flowers)
 
@@ -1135,9 +1138,9 @@ class HiveTest(unittest.TestCase):
         self.assertIn('get(`/tasks/${repo}/${number}`)', self.page)
 
     def test_every_flower_has_a_sign_and_a_place_in_the_legend(self):
-        signs = re.search(r"const SIGNS = \{(.*?)\n\};", self.page, re.DOTALL).group(1)
-        kinds = re.search(r"const kinds = \[(.*?)\];", self.page).group(1)
-        flowers = re.findall(r'^  "([\w ]+)":', re.search(r"const FLOWERS = \{(.*?)\n\};", self.page, re.DOTALL).group(1), re.MULTILINE)
+        signs = re.search(r"const SIGNS = \{(.*?)\n  \};", self.drawing, re.DOTALL).group(1)
+        kinds = re.search(r"const kinds = \[(.*?)\];", self.drawing).group(1)
+        flowers = re.findall(r'^    "([\w ]+)":', re.search(r"const FLOWERS = \{(.*?)\n  \};", self.drawing, re.DOTALL).group(1), re.MULTILINE)
         for column in flowers:
             if column == dashboard.DONE:  # It leaves the field for the comb.
                 continue
@@ -1147,7 +1150,7 @@ class HiveTest(unittest.TestCase):
 
     def test_technical_debt_is_counted_and_its_weeds_are_not_called_unsized(self):
         self.assertIn('columns["Technical debt"].length', self.page)
-        self.assertIn('size || item.column === "Technical debt"', self.page)
+        self.assertIn('size || item.column === "Technical debt"', self.drawing)
 
     def test_every_action_shows_it_is_working(self):
         self.assertEqual(self.page.count("post("), 2)  # Its definition, and the one call in `act`.
@@ -1160,8 +1163,8 @@ class HiveTest(unittest.TestCase):
     def test_the_page_shows_the_queen_and_a_task_sent_back(self):
         self.assertIn("state.queen_run", self.page)
         self.assertIn("isFix(worker.phase)", self.page)
-        self.assertIn('"sent_back"', self.page)
-        self.assertIn("bee_queen", self.page)
+        self.assertIn('"sent_back"', self.drawing)
+        self.assertIn("bee_queen", self.drawing)
 
     def test_an_open_run_keeps_updating(self):
         self.assertIn("if (shownRun) showRun(shownRun)", self.page)
@@ -1188,16 +1191,17 @@ class ByHandPageTest(unittest.TestCase):
     """An open by-hand task reads as the user's own work on the page (issue #58)."""
     def setUp(self):
         self.page = dashboard.CLASSIC_NEW_PAGE.read_text(encoding="utf-8")
+        self.drawing = HIVE_OVERVIEW.read_text(encoding="utf-8")
         self.text = words()
 
     def test_an_open_by_hand_flower_draws_a_hand_and_the_legend_shows_it(self):
-        self.assertIn("const HAND = ", self.page)
-        self.assertIn("bloom(item.column, index, item.yours ? HAND : undefined)", self.page)
-        legend = self.page.split("function renderLegend()")[1].split("\n}\n")[0]
+        self.assertIn("const HAND = ", self.drawing)
+        self.assertIn("bloom(item.column, index, item.yours ? HAND : undefined)", self.drawing)
+        legend = self.drawing.split("function legend(over)")[1].split("\n  }\n")[0]
         self.assertIn('entry(bloom("Backlog", 0, HAND), t("by_hand_yours")', legend)
 
     def test_no_by_hand_flower_is_called_unsized(self):
-        self.assertIn('size || item.column === "Technical debt" || item.by_hand ? null : {key: "unsized", drawing: MARKS.unsized}', self.page)
+        self.assertIn('size || item.column === "Technical debt" || item.by_hand ? null : {key: "unsized", drawing: MARKS.unsized}', self.drawing)
 
     def test_its_state_reads_by_hand_waits_for_you_in_both_languages(self):
         self.assertEqual(self.text["en"]["by_hand_yours"], "By hand, waits for you")

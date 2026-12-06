@@ -188,6 +188,7 @@ class Dashboard:
     bind: str
     port: int
     show_requests: bool = False    # list open requests with their decision maps; off until the user turns it on
+    theme: str = "hive"            # what the user sees: a shipped theme, or the install's own under `<local>/themes/`
 
 
 @dataclass
@@ -460,6 +461,8 @@ def _check_settings(s, problems):
     _check_backup(s.backup.enabled, s.backup.at, s.backup.destination, s.backup.keep, problems)
     if not 1 <= s.dashboard.port <= 65535:
         problems.append(f"dashboard.port: must be between 1 and 65535, got {s.dashboard.port}")
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s.dashboard.theme):
+        problems.append(f"dashboard.theme: a theme's folder name, lowercase letters, digits and dashes, got {s.dashboard.theme!r}")
 
 
 def _check_run_tmp(enabled, folder, where, problems):
