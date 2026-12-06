@@ -70,6 +70,7 @@ EVENT_FIELDS = {
     "project_setting_carried": ("project", "setting", "value"),
     "project_field_changed": ("project", "field", "new"),   # a field changed after the project was added (DESIGN §1B)
     "project_rules_changed": ("project", "field"),          # a rule text changed; the text itself is never logged
+    "project_command_changed": ("project", "field"),        # a test, setup, deploy or run_local command changed; never logged
     "main_tested": ("project", "repo", "commit", "run", "passed", "failing"),  # one run of the tests on a `main` commit
     "main_red": ("project", "repo", "commit", "failing", "since"),  # two runs on one commit failed: merges wait
     "main_green": ("project", "repo", "commit"),  # a `main` commit passed after a red one

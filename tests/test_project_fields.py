@@ -120,7 +120,7 @@ class SetProjectFieldTest(Base):
                    ("website", "reports", "docs/NOTES.md", "must be a list"),
                    ("website", "forbidden", ["a\nb"], "one line"),
                    ("website", "inspect.tests", "no", "true or false"),
-                   ("website", "test", "make", "not a setting the dashboard changes"),
+                   ("website", "permissions", [], "not a setting the dashboard changes"),
                    ("ghost", "forbidden", [], "no entry named")]
         for name, field_name, value, why in refused:
             with self.assertRaises(ConfigError, msg=field_name) as caught:
@@ -194,7 +194,7 @@ class ApiTest(Base):
         status, body = self.post("internal-tool", "task_tokens", {"API_KEY": "deploys"})
         self.assertEqual(status, 400)
         self.assertIn("needs secrets_from", body["error"])
-        for field_name, value in (("inspect_units", ["website"]), ("test", "make"), ("permissions", []),
+        for field_name, value in (("inspect_units", ["website"]), ("run", "clone"), ("permissions", []),
                                   ("forbidden", "not json")):
             self.assertEqual(self.post("website", field_name, value)[0], 400, field_name)
         self.assertEqual(dispatch(self.api, "POST", "/api/v1/projects/website/fields", TOKEN, "field=forbidden&value={")[0],

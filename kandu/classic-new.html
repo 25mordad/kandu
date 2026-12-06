@@ -1934,9 +1934,14 @@ const MODEL_KEYS = ["model_worker", "model_reviewer", "model_splitter", "model_l
 // `NAME: what it is for`; each one changed goes alone, its value in JSON in the request's body.
 const RULE_KEYS = ["secrets_from", "task_tokens", "forbidden", "repo_rules", "queen_rules", "reports"];
 const BAZRAS_KEYS = ["inspect_tests", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore"];
-const FIELD_KEYS = [...RULE_KEYS, ...BAZRAS_KEYS];
-const LIST_KEYS = ["forbidden", "reports", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore"];
-const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS]];
+// Then how it is tested, run and deployed, and the extra tools its agents may use. A command is sent as typed; an empty
+// one takes it out, and with the setup or deploy command its whole block. The deploy command comes before its mode,
+// so a new deploy is written first and its mode can change next.
+const RUN_KEYS = ["test", "setup_command", "setup_inputs", "run_local", "deploy_command", "deploy_mode", "deploy_live_url", "allowed_tools"];
+const COMMAND_KEYS = ["test", "setup_command", "run_local", "deploy_command"];
+const FIELD_KEYS = [...RULE_KEYS, ...BAZRAS_KEYS, ...RUN_KEYS];
+const LIST_KEYS = ["forbidden", "reports", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore", "setup_inputs", "allowed_tools"];
+const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS], ["set_group_run", RUN_KEYS]];
 
 function fieldDraft(key, value) {
   if (LIST_KEYS.includes(key)) return (value || []).join("\n");
@@ -1950,7 +1955,7 @@ function fieldValue(key, draft) {
   const lines = String(draft).split("\n").map(line => line.trim()).filter(Boolean);
   if (LIST_KEYS.includes(key)) return lines;
   if (key === "task_tokens") return Object.fromEntries(lines.map(line => line.includes(":") ? [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()] : [line, ""]));
-  return key === "secrets_from" ? String(draft).trim() : draft;
+  return key === "secrets_from" || key === "deploy_live_url" || COMMAND_KEYS.includes(key) ? String(draft).trim() : draft;
 }
 
 function settingsDraft(row) {
@@ -2024,7 +2029,8 @@ function settingControl(key, row, now) {
       <div class="model-row"><input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" placeholder="${esc(global)}" aria-label="${esc(label)}">
       <button type="button" class="btn small" data-draft="${key}" data-value=""${value ? "" : " disabled"}>${t("set_model_same")}</button></div></div>`;
   }
-  if (key === "secrets_from") return `<div class="set-field stack">${head}<input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
+  if (key === "deploy_mode") return seg([["direct", "set_deploy_direct"], ["preview", "set_deploy_preview"]]);
+  if (key === "secrets_from" || key === "deploy_live_url" || COMMAND_KEYS.includes(key)) return `<div class="set-field stack">${head}<input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
   if (FIELD_KEYS.includes(key) && key !== "inspect_tests") return `<div class="set-field stack">${head}<textarea class="field-text" rows="${RULE_KEYS.includes(key) && key.endsWith("_rules") ? 4 : 2}" dir="${key.endsWith("_rules") ? "auto" : "ltr"}" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" aria-label="${esc(label)}">${esc(value)}</textarea></div>`;
   if (key === "daily_token_limit") return `<div class="set-field">${head}<input type="number" class="tokens-field" min="1" step="100000" dir="ltr" inputmode="numeric" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
   return key === "max_parallel_workers" || key === "priority" ? step() : flip();

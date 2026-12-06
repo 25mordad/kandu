@@ -19,7 +19,8 @@ from tests import test_tasks_page as tasks
 from tests import test_today as today
 from tests.test_today import NODE, QUEUE, ROOT, Page, state
 
-FIELD_LINES = ("const RULE_KEYS = ", "const BAZRAS_KEYS = ", "const FIELD_KEYS = ", "const LIST_KEYS = ")
+FIELD_LINES = ("const RULE_KEYS = ", "const BAZRAS_KEYS = ", "const RUN_KEYS = ", "const COMMAND_KEYS = ", "const FIELD_KEYS = ",
+               "const LIST_KEYS = ")
 LINES = ("const MODEL_KEYS = ",) + FIELD_LINES + ("const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ")
 FUNCTIONS = ("fieldDraft", "fieldValue", "settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep", "applySettings", "settingsBody",
              "settingsFoot", "settingControl", "stepper", "kandubanOf", "flightControls",
@@ -35,7 +36,9 @@ def row(name, **fields):
             "secrets_from": "~/projects/website/.env", "task_tokens": {"IMAGE_API_KEY": "generating images"},
             "forbidden": ["migrations/"], "repo_rules": "CI must be green", "queen_rules": "", "reports": [],
             "inspect_tests": True, "inspect_units": ["website.service"], "inspect_cron": [], "inspect_logs": [],
-            "inspect_checks": [], "inspect_ignore": [],
+            "inspect_checks": [], "inspect_ignore": [], "test": "npm test", "setup_command": "npm ci",
+            "setup_inputs": ["package-lock.json"], "run_local": "", "deploy_command": "", "deploy_mode": "",
+            "deploy_live_url": "", "allowed_tools": [],
             "global_models": {"worker": "", "reviewer": "", "splitter": "claude-sonnet-5-5", "live_check": "", "bazras": ""}} | fields
 
 
@@ -176,6 +179,35 @@ return {now: {...setEdit.now}, calls: settingsCalls("website", setEdit.was, setE
         html = self.body(ROWS[0], "fa")
         for key in ("set_group_rules", "set_group_bazras", "set_secrets_from", "set_task_tokens", "set_inspect_checks"):
             self.assertIn(self.text["fa"][key], html, key)
+
+    def test_the_tests_deploy_and_tools_group_shows_each_field_after_bazras(self):
+        html = self.body(ROWS[0] | {"deploy_command": "make deploy", "deploy_mode": "preview",
+                                    "allowed_tools": ["Bash(npm install)"]})
+        at = [html.index(f">{self.text['en'][k]}<") for k in ("set_group_bazras", "set_group_run")]
+        self.assertEqual(at, sorted(at))
+        group = html[at[1]:]
+        for key in ("test", "setup_command", "setup_inputs", "run_local", "deploy_command", "deploy_mode",
+                    "deploy_live_url", "allowed_tools"):
+            self.assertIn(f'data-draft="{key}"', group, key)
+            self.assertIn(self.text["en"][f"set_{key}"], group, key)
+        self.assertIn('value="npm test"', group)
+        self.assertIn(">package-lock.json</textarea>", group)
+        self.assertIn('data-draft="deploy_mode" data-value="preview" aria-pressed="true"', group)
+        self.assertLess(group.index('data-draft="deploy_command"'), group.index('data-draft="deploy_mode"'))
+        fa = self.body(ROWS[0], "fa")
+        for key in ("set_group_run", "set_test", "set_deploy_mode", "set_allowed_tools"):
+            self.assertIn(self.text["fa"][key], fa, key)
+
+    def test_a_typed_command_is_sent_trimmed_and_an_empty_one_takes_it_out(self):
+        result = self.popup("""
+typeIn("test", " make check ");
+typeIn("setup_command", "");
+typeIn("allowed_tools", "Bash(make *)\\n");
+await saveSettings({});
+return {sent};""")
+        form = lambda key, value: {"path": "/projects/website/fields", "form": {"field": key, "value": json.dumps(value, separators=(",", ":"))}}
+        self.assertEqual(result["sent"], [form("test", "make check"), form("setup_command", ""),
+                                          form("allowed_tools", ["Bash(make *)"])])
 
     def test_typed_fields_change_the_draft_and_save_sends_each_alone_in_the_body(self):
         result = self.popup("""
@@ -545,10 +577,11 @@ class SaveThroughTheApiTest(unittest.TestCase):
             "paused": True, "max_parallel_workers": was["max_parallel_workers"] + 1, "priority": was["priority"] + 1,
             "daily_token_limit": 300000, "auto_merge": not was["auto_merge"], "frozen": not was["frozen"],
             "split_approval": "queen", "queen_answers_one_way": not was["queen_answers_one_way"],
-            "model_worker": "claude-haiku-5-5"}
+            "model_worker": "claude-haiku-5-5", "deploy_mode": "preview"}
         typed = {"forbidden": "infra/\n\nmigrations/ ", "repo_rules": "Ask first\nalways",
                  "task_tokens": "IMAGE_API_KEY: images\nMAPS_KEY: the map: and more", "inspect_tests": False,
-                 "inspect_checks": "make check"}  # as the pop-up's fields hold them
+                 "inspect_checks": "make check", "test": " make test ", "setup_inputs": "package-lock.json\n.nvmrc",
+                 "run_local": "", "allowed_tools": "Bash(npm install)\nBash(make *)"}  # as the pop-up's fields hold them
         page = Page()
         script = ("".join(page.line(start) for start in ("const MODEL_KEYS = ",) + FIELD_LINES + ("const SETTING_GROUPS = ",))
                   + "".join(page.function(name) for name in ("fieldDraft", "fieldValue", "settingsDraft", "settingsCalls")))
@@ -563,10 +596,13 @@ class SaveThroughTheApiTest(unittest.TestCase):
         self.assertEqual({k: after[k] for k in typed},
                          {"forbidden": ["infra/", "migrations/"], "repo_rules": "Ask first\nalways",
                           "task_tokens": {"IMAGE_API_KEY": "images", "MAPS_KEY": "the map: and more"},
-                          "inspect_tests": False, "inspect_checks": ["make check"]})
+                          "inspect_tests": False, "inspect_checks": ["make check"], "test": "make test",
+                          "setup_inputs": ["package-lock.json", ".nvmrc"], "run_local": "",
+                          "allowed_tools": ["Bash(npm install)", "Bash(make *)"]})
         fields = [e["field"] for e in self.store.events(self.store.today())
-                  if e["type"] in ("project_field_changed", "project_rules_changed")]
-        self.assertEqual(fields, ["task_tokens", "forbidden", "repo_rules", "inspect_tests", "inspect_checks"])
+                  if e["type"] in ("project_field_changed", "project_rules_changed", "project_command_changed")]
+        self.assertEqual(fields, ["task_tokens", "forbidden", "repo_rules", "inspect_tests", "inspect_checks", "test",
+                                  "setup_inputs", "run_local", "deploy_mode", "allowed_tools"])
         changed = {e["setting"]: (e["old"], e["new"]) for e in self.store.events(self.store.today())
                    if e["type"] == "project_setting_changed"}
         self.assertEqual(set(changed), {"priority", "daily_token_limit", "auto_merge", "frozen", "split_approval",

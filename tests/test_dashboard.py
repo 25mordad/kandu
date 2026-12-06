@@ -965,7 +965,9 @@ class ControlTest(Base):
                                                          "model_live_check", "model_bazras", "global_models", "secrets_from",
                                                          "task_tokens", "forbidden", "repo_rules", "queen_rules", "reports",
                                                          "inspect_tests", "inspect_units", "inspect_cron", "inspect_logs",
-                                                         "inspect_checks", "inspect_ignore"})
+                                                         "inspect_checks", "inspect_ignore", "test", "setup_command",
+                                                         "setup_inputs", "run_local", "deploy_command", "deploy_mode",
+                                                         "deploy_live_url", "allowed_tools"})
 
     def test_the_split_switch_is_kept_wins_over_the_registry_and_is_logged(self):
         self.api.config.projects[0].split_approval = "queen"

@@ -540,6 +540,8 @@ def _check_projects(projects, s, problems):
         for report in p.reports:
             if not report.strip():
                 problems.append(f"{where}.reports: a path must not be empty")
+        if not p.test.strip():   # Kandu has no "no tests" mode: `sh -c ""` would pass every change untested
+            problems.append(f"{where}.test: must not be empty")
         if p.setup is not None:
             if not p.setup.command.strip():
                 problems.append(f"{where}.setup.command: must not be empty")
@@ -1024,12 +1026,18 @@ def _set_project_map_value(text, name, block, key, value):
 
 
 # What a project's settings pop-up changes after the project is added, each written in its entry in `projects.yaml`
-# (DESIGN §1B), with the kind of its value. Only locations and names: no secret value is ever read or written here.
-# A key with a dot is in the entry's `inspect` block, Bazras's look. The next run uses them; a run at work keeps its own.
+# (DESIGN §1B), with the kind of its value. Only locations, names and commands: no secret value is read or written here.
+# A key with a dot is in that block of the entry: `inspect`, Bazras's look, `setup` or `deploy`. The next run uses them;
+# a run at work keeps its own.
 PROJECT_FIELDS = {"secrets_from": "location", "task_tokens": "tokens", "forbidden": "list", "repo_rules": "text",
                   "queen_rules": "text", "reports": "list", "inspect.tests": "bool", "inspect.units": "list",
-                  "inspect.cron": "list", "inspect.logs": "list", "inspect.checks": "list", "inspect.ignore": "list"}
+                  "inspect.cron": "list", "inspect.logs": "list", "inspect.checks": "list", "inspect.ignore": "list",
+                  "test": "command", "setup.command": "command", "setup.inputs": "list", "deploy.command": "command",
+                  "deploy.mode": "line", "deploy.live_url": "location", "allowed_tools": "list", "run_local": "command"}
 RULE_FIELDS = ("repo_rules", "queen_rules")   # free text, logged only as changed
+COMMAND_FIELDS = ("test", "setup.command", "deploy.command", "run_local")   # commands, logged only as changed
+# An empty command takes these out: run_local its key, setup.command and deploy.command their whole block.
+DROPPED_WHEN_EMPTY = ("run_local", "setup.command", "deploy.command")
 
 
 def _one_line(text, where, problems):
@@ -1051,11 +1059,15 @@ def _field_value(name, field_name, value):
             problems.append(f"{where}: must be true or false")
     elif kind == "location":
         value = _one_line(value or "", where, problems) or None
-    elif kind == "text":
+    elif kind == "line":
+        value = _one_line(value, where, problems)
+    elif kind in ("text", "command"):
         if not isinstance(value, str):
             problems.append(f"{where}: must be text")
         else:
             value = "\n".join(line.rstrip() for line in value.replace("\r\n", "\n").split("\n")).strip("\n")
+            if kind == "command":
+                value = value.strip() or (None if field_name in DROPPED_WHEN_EMPTY else "")
     elif kind == "list":
         if not isinstance(value, list):
             problems.append(f"{where}: must be a list")
@@ -1078,7 +1090,7 @@ def _written(kind, value, pad):
         return None
     if kind == "bool":
         return ["true" if value else "false"]
-    if kind == "text" and "\n" in value and not value.startswith((" ", "\t")):
+    if kind in ("text", "command") and "\n" in value and not value.startswith((" ", "\t")):
         return ["|-"] + [f"{pad}  {line}" if line else "" for line in value.split("\n")]
     return [json.dumps(value, ensure_ascii=False)]  # JSON's text, lists and maps are YAML's flow style too
 
@@ -1140,6 +1152,8 @@ def _set_project_field(text, name, field_name, value):
     if not block:
         written = _written(kind, value, " " * key_indent)
         return "\n".join(_set_key(lines, start, end, key_indent, key, written, f"{name}.{key}"))
+    if value is None and field_name in DROPPED_WHEN_EMPTY:  # no command: the block goes, with its other keys
+        return "\n".join(_set_key(lines, start, end, key_indent, block, None, f"{name}.{block}"))
     found = [i for i in range(start + 1, end) if re.match(rf"^ {{{key_indent}}}{block}:", lines[i])]
     if not found:
         if value is None:
@@ -1148,6 +1162,8 @@ def _set_project_field(text, name, field_name, value):
         pad = " " * key_indent
         written = _written(kind, value, pad + "  ")
         new = [f"{pad}{block}:", f"{pad}  {key}: {written[0]}"] + written[1:]
+        if field_name == "deploy.command":  # a new deploy is direct, as when a project is added; its mode can change
+            new.insert(1, f"{pad}  mode: direct")
         return "\n".join(lines[:last + 1] + new + lines[last + 1:])
     head = found[0]
     if re.match(rf"^ {{{key_indent}}}{block}:\s*[^\s#]", lines[head]):
@@ -1169,6 +1185,8 @@ def _set_project_field(text, name, field_name, value):
 def _read_field(project, field_name):
     block, _, key = field_name.rpartition(".")
     owner = getattr(project, block) if block else project
+    if owner is None and block != "inspect":
+        return None
     return getattr(owner or Inspect(), key)
 
 
@@ -1183,8 +1201,8 @@ def set_project_field(name, field_name, value, local_dir=DEFAULT_LOCAL_DIR):
     text = _set_project_field(path.read_text(encoding="utf-8"), name, field_name, value)
     config = _check_on_copy(local_dir, "projects.yaml", text)
     project = next(p for p in config.projects if p.name == name)
-    expected = {"list": [], "tokens": {}, "text": ""}.get(PROJECT_FIELDS[field_name]) if value is None else value
-    if _read_field(project, field_name) != expected:
+    got = _read_field(project, field_name)
+    if got not in (None, "", [], {}) if value is None else got != value:
         raise ConfigError([f"{name}.{field_name}: could not be written; change it in projects.yaml by hand"])
     _replace_file(path, text)
     return value

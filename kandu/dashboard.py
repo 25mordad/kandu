@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, text, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
-                     RESTART_SETTINGS, RULE_FIELDS, install_setting_values, set_install_settings, set_project_field,
+                     RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, install_setting_values, set_install_settings, set_project_field,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
@@ -1549,21 +1549,37 @@ class Api:
 
     @staticmethod
     def _project_fields(project):
-        """Its rules, secret location, task token names, reports and Bazras's lists, as `projects.yaml` has them. Only
-        locations and names: the file `secrets_from` names is never read here."""
-        inspect = project.inspect or Inspect()
-        return {key.replace(".", "_"): getattr(inspect, key[8:]) if key.startswith("inspect.") else getattr(project, key)
-                for key in PROJECT_FIELDS} | {"secrets_from": project.secrets_from or ""}
+        """Its rules, secret location, task token names, reports, Bazras's lists, test and setup commands, deploy,
+        allowed tools and run_local, as `projects.yaml` has them; a missing one is empty. Only locations, names and
+        commands: the file `secrets_from` names is never read here."""
+        inspect, setup, deploy = project.inspect or Inspect(), project.setup, project.deploy
+        blocks = {"inspect": inspect, "setup": setup, "deploy": deploy}
+        row = {}
+        for key in PROJECT_FIELDS:
+            block, _, name = key.rpartition(".")
+            owner = blocks[block] if block else project
+            row[key.replace(".", "_")] = getattr(owner, name) if owner is not None else []
+        empty = {"secrets_from": project.secrets_from, "run_local": project.run_local,
+                 "setup_command": setup and setup.command, "deploy_command": deploy and deploy.command,
+                 "deploy_mode": deploy and deploy.mode, "deploy_live_url": deploy and deploy.live_url}
+        return row | {key: value or "" for key, value in empty.items()}
+
+    @staticmethod
+    def _field_key(field_name):
+        """The PROJECT_FIELDS key a settings row's field names: `inspect_units` is `inspect.units`."""
+        block, _, rest = field_name.partition("_")
+        key = f"{block}.{rest}" if block in ("inspect", "setup", "deploy") and rest else field_name
+        return key if key in PROJECT_FIELDS else None
 
     def change_project_field(self, query, name):
         """Changes one of a project's fields after it is added (DESIGN §1B): `field` names it, as the settings row does,
         and `value` is its new value in JSON, sent in the body. It is checked on a copy of the config first, then written
         in its entry in `projects.yaml`; the next run uses it, and a run at work keeps what it started with. The log holds
-        the new value; a rule text is logged only as changed."""
+        the new value; a rule text or a command is logged only as changed, and a command is answered only as changed."""
         project = self._project(name)
         field_name = query.get("field", [""])[0]
-        key = field_name.replace("inspect_", "inspect.", 1) if field_name.startswith("inspect_") else field_name
-        if key not in PROJECT_FIELDS:
+        key = self._field_key(field_name)
+        if key is None:
             raise ApiError(400, f"{project.name}.{field_name}: not a setting the dashboard changes")
         try:
             value = json.loads(query.get("value", [""])[0])
@@ -1575,6 +1591,9 @@ class Api:
         except ConfigError as e:
             raise ApiError(400, e.problems[0]) from None
         self.refresh_config()
+        if key in COMMAND_FIELDS:  # a command may hold more than the user means to show; it stays in projects.yaml
+            self.store.record("project_command_changed", project=project.name, field=field_name)
+            return {field_name: "changed"}
         if key in RULE_FIELDS:
             self.store.record("project_rules_changed", project=project.name, field=field_name)
         else:
