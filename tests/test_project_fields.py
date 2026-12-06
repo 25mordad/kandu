@@ -194,7 +194,7 @@ class ApiTest(Base):
         status, body = self.post("internal-tool", "task_tokens", {"API_KEY": "deploys"})
         self.assertEqual(status, 400)
         self.assertIn("needs secrets_from", body["error"])
-        for field_name, value in (("inspect_units", ["website"]), ("run", "clone"), ("permissions", []),
+        for field_name, value in (("inspect_units", ["website"]), ("archived", True), ("permissions", []),
                                   ("forbidden", "not json")):
             self.assertEqual(self.post("website", field_name, value)[0], 400, field_name)
         self.assertEqual(dispatch(self.api, "POST", "/api/v1/projects/website/fields", TOKEN, "field=forbidden&value={")[0],

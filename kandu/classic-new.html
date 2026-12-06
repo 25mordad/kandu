@@ -933,7 +933,7 @@ function kandubanOf(name) {
   return flights.open.find(f => f.kind === "kanduban" && f.project === name);
 }
 
-// The switch sits beside the patch's name; a project paused in the config has none, since only the config resumes it.
+// The switch sits beside the patch's name; a project paused in the config has none: its settings pop-up resumes it, taking the pause out of the config.
 function patchSwitch(patch) {
   if (lastState.paused_in_config.includes(patch.name)) return "";
   return `<g class="switch clickable${patch.paused ? " off" : ""}" data-pause="${esc(patch.name)}" data-paused="${patch.paused}" data-for="${esc(patch.name)}">
@@ -1418,7 +1418,7 @@ function projectCard(project, shown, total, searching) {
     : `<div class="empty">${t("empty")}</div>`;
   const open = searching || !closed.has(project.name);
   const paused = lastState.paused_projects.includes(project.name);
-  const inConfig = lastState.paused_in_config.includes(project.name);  // Only a change of config resumes this one.
+  const inConfig = lastState.paused_in_config.includes(project.name);  // Its settings pop-up resumes this one.
   const pause = `${paused ? `<span class="badge" style="--c:#d9604f">${t("project_on_pause")}</span>` : ""}${inConfig ? "" : `<button class="btn small project-pause" data-pause="${esc(project.name)}" data-paused="${paused}">${t(paused ? "resume_project" : "pause_project")}</button>`}`;
   return `<details class="card project" data-project="${esc(project.name)}"${open ? " open" : ""}><summary><button type="button" class="textlink project-name" data-settings-open="${esc(project.name)}" title="${esc(t("set_open_hint"))}">${bdi(project.name)}</button>${limitBadge(overLimit(lastState, project.name))}<span class="number">${num(total)}</span>
     <span class="counts">${counts.map(([column, count]) => `<span class="badge" style="--c:${OVERVIEW.swatch(column)}" title="${esc(tr(column === "waiting" ? "waiting for machine" : column))}">${num(count)}</span>`).join("")}</span>${pause}</summary>${bazrasLine(project.name)}${table}</details>`;
@@ -1482,7 +1482,7 @@ async function changeStep(button) {
 }
 
 // The settings section: Kandu's pace, then one row per project, in the registry's order. A project paused in its
-// config shows a switch that cannot move, since only the config resumes it. A change goes to the API at once and
+// config shows a switch that cannot move here: its settings pop-up resumes it. A change goes to the API at once and
 // the next state redraws.
 // What each column of the project table does, shown on hover over its head.
 const HEAD_HINTS = {setting_workers: "setting_workers_hint", setting_priority: "setting_priority_hint", setting_tokens: "setting_tokens_hint",
@@ -1742,23 +1742,32 @@ const BAZRAS_KEYS = ["inspect_tests", "inspect_units", "inspect_cron", "inspect_
 // so a new deploy is written first and its mode can change next.
 const RUN_KEYS = ["test", "setup_command", "setup_inputs", "run_local", "deploy_command", "deploy_mode", "deploy_live_url", "allowed_tools"];
 const COMMAND_KEYS = ["test", "setup_command", "run_local", "deploy_command"];
-const FIELD_KEYS = [...RULE_KEYS, ...BAZRAS_KEYS, ...RUN_KEYS];
-const LIST_KEYS = ["forbidden", "reports", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore", "setup_inputs", "allowed_tools"];
-const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS], ["set_group_run", RUN_KEYS]];
+// Where and how it runs. What changed of these goes in one call, so a machine and its path, or a family and its board,
+// are checked and saved together; the server refuses them while anything runs on the project.
+const PLACE_KEYS = ["machine", "path", "run", "repos", "board", "family", "description"];
+const LINE_KEYS = ["machine", "path", "board", "family", "description"];
+const FIELD_KEYS = [...PLACE_KEYS, ...RULE_KEYS, ...BAZRAS_KEYS, ...RUN_KEYS];
+const LIST_KEYS = ["repos", "forbidden", "reports", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore", "setup_inputs", "allowed_tools"];
+const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_place", PLACE_KEYS], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS], ["set_group_run", RUN_KEYS]];
 
 function fieldDraft(key, value) {
   if (LIST_KEYS.includes(key)) return (value || []).join("\n");
   if (key === "task_tokens") return Object.entries(value || {}).map(([name, purpose]) => `${name}: ${purpose}`).join("\n");
+  if (key === "board") return typeof value === "string" ? value : value ? `${value.owner} #${value.number}` : "";
   return value ?? "";
 }
 
 // What a field's draft sends: a list without its empty lines, each token split at its first colon.
 function fieldValue(key, draft) {
-  if (typeof draft !== "string" && (LIST_KEYS.includes(key) || key === "task_tokens")) draft = fieldDraft(key, draft);
+  if (typeof draft !== "string" && (LIST_KEYS.includes(key) || key === "task_tokens" || key === "board")) draft = fieldDraft(key, draft);
   const lines = String(draft).split("\n").map(line => line.trim()).filter(Boolean);
   if (LIST_KEYS.includes(key)) return lines;
   if (key === "task_tokens") return Object.fromEntries(lines.map(line => line.includes(":") ? [line.slice(0, line.indexOf(":")).trim(), line.slice(line.indexOf(":") + 1).trim()] : [line, ""]));
-  return key === "secrets_from" || key === "deploy_live_url" || COMMAND_KEYS.includes(key) ? String(draft).trim() : draft;
+  if (key === "board") {  // "owner #number"; anything else goes as typed, for the server to say what is wrong
+    const found = String(draft).trim().match(/^([\w.-]+)\s*#?\s*(\d+)$/);
+    return found ? {owner: found[1], number: Number(found[2])} : String(draft).trim();
+  }
+  return LINE_KEYS.includes(key) || key === "secrets_from" || key === "deploy_live_url" || COMMAND_KEYS.includes(key) ? String(draft).trim() : draft;
 }
 
 function settingsDraft(row) {
@@ -1775,7 +1784,10 @@ function settingsCalls(name, was, now) {
   const changed = key => FIELD_KEYS.includes(key) ? JSON.stringify(fieldValue(key, now[key])) !== JSON.stringify(fieldValue(key, was[key])) : now[key] !== was[key];
   const call = key => FIELD_KEYS.includes(key) ? {setting: key, path: `/projects/${project}/fields`, form: {field: key, value: JSON.stringify(fieldValue(key, now[key]))}}
     : {setting: key, path: path(key, now[key])};
-  return [...SETTING_GROUPS.flatMap(([, keys]) => keys), "name"].filter(changed).map(call);
+  const place = PLACE_KEYS.filter(changed);
+  const together = place.length ? [{setting: place[0], settings: place, path: `/projects/${project}/fields`, form: {fields: JSON.stringify(Object.fromEntries(place.map(key => [key, fieldValue(key, now[key])])))}}] : [];
+  return [...SETTING_GROUPS.flatMap(([, keys]) => keys), "name"].filter(changed)
+    .flatMap(key => !PLACE_KEYS.includes(key) ? [call(key)] : key === place[0] ? together : []);
 }
 
 // Turning "merges by itself" on asks first; turning it off asks nothing.
@@ -1798,7 +1810,7 @@ async function applySettings(name, edit, send) {
     if (call.setting === "name" && !edit.now.name) { edit.refused.push({setting: "name", why: tr("give the project a name")}); continue; }
     const answer = await send(call.path, call.form);
     if (answer.ok) {
-      edit.was = {...edit.was, [call.setting]: edit.now[call.setting]};
+      for (const setting of call.settings || [call.setting]) edit.was = {...edit.was, [setting]: edit.now[setting]};
       if (call.setting === "name") edit.name = edit.now.name;
       continue;
     }
@@ -1811,7 +1823,7 @@ async function applySettings(name, edit, send) {
 const SETTING_LABELS = {name: "set_name", paused: "set_run_label", max_parallel_workers: "setting_workers", priority: "setting_priority", daily_token_limit: "setting_tokens", auto_merge: "setting_auto_merge", frozen: "setting_frozen", split_approval: "set_split_by", queen_answers_one_way: "set_one_way_by", watch_main: "set_watch_main", multi_user: "set_multi_user", model_worker: "set_model_worker", model_reviewer: "set_model_reviewer", model_splitter: "set_model_splitter", model_live_check: "set_model_live_check", model_bazras: "set_model_bazras", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}`]))};
 const SETTING_HINTS = {name: "set_name_hint", max_parallel_workers: "setting_workers_hint", priority: "setting_priority_hint", daily_token_limit: "setting_tokens_hint", auto_merge: "mode_auto_hint", frozen: "mode_frozen_hint", watch_main: "set_watch_main_hint", multi_user: "set_multi_user_hint", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}_hint`]))};
 
-// One setting's control, drawn from the draft. A pause set in the config shows and cannot move.
+// One setting's control, drawn from the draft. Resuming a project paused in its config takes that pause out of it.
 function settingControl(key, row, now) {
   const label = t(SETTING_LABELS[key]), value = now[key];
   const hint = row.paused_in_config && key === "paused" ? t("paused_in_config_hint") : SETTING_HINTS[key] ? t(SETTING_HINTS[key]) : "";
@@ -1820,7 +1832,10 @@ function settingControl(key, row, now) {
     `<button type="button" data-draft="${key}" data-value="${v}" aria-pressed="${String(value) === v}"${off ? " disabled" : ""}>${t(text)}</button>`).join("")}</div></div>`;
   const step = () => `<div class="set-field">${head}<span class="stepper"><button type="button" class="btn small" data-draft="${key}" data-by="-1" aria-label="${esc(`${t("less")}: ${label}`)}"${value <= 1 ? " disabled" : ""}>−</button><b class="number">${num(value)}</b><button type="button" class="btn small" data-draft="${key}" data-by="1" aria-label="${esc(`${t("more")}: ${label}`)}">+</button></span></div>`;
   const flip = () => `<div class="set-field">${head}<button type="button" class="flip" role="switch" aria-checked="${Boolean(value)}" data-draft="${key}" aria-label="${esc(label)}"><i></i></button></div>`;
-  if (key === "paused") return seg([["false", "set_running"], ["true", "project_on_pause"]], row.paused_in_config);
+  if (key === "paused") return seg([["false", "set_running"], ["true", "project_on_pause"]]);
+  if (key === "run") return seg([["clone", "set_run_clone"], ["in-place", "set_run_in_place"]]);
+  if (key === "description") return `<div class="set-field stack">${head}<input type="text" class="name-field" dir="auto" autocomplete="off" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
+  if (LINE_KEYS.includes(key)) return `<div class="set-field stack">${head}<input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;
   if (key === "split_approval") return seg([["user", "set_me"], ["queen", "set_the_queen"]]);
   if (key === "queen_answers_one_way") return seg([["false", "set_me"], ["true", "set_the_queen"]]);
   if (key === "name") return `<div class="set-field stack">${head}<input type="text" class="name-field" dir="ltr" autocomplete="off" autocapitalize="off" spellcheck="false" data-draft="${key}" value="${esc(value)}" aria-label="${esc(label)}"></div>`;

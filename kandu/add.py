@@ -20,6 +20,7 @@ from pathlib import Path
 import yaml
 
 from . import memory, tasks
+from .boards import missing_columns
 from .config import (BOARD_COLUMNS, DEFAULT_LOCAL_DIR, RUN_MODES, SSH_REACH, Board, ConfigError, Machine, _set_machine_values,
                      load_config)
 from .github import GitHubError
@@ -390,6 +391,45 @@ def detect(config, machine, path, repo="", runner=None):
     proposal["deploy_task"] = not proposal["deploy"]  # no deploy found: a first task can write one
     return {"proposal": proposal, "warnings": warnings, "copy": "present" if present else "will be cloned",
             "board": f"{family_board.owner} #{family_board.number}" if family_board else "a new board"}
+
+
+def check_copy(config, name, machine, path, repo, runner=None):
+    """Checks a project's new place before it is saved (DESIGN §1B): `machine` answers, and `path` on it holds a git
+    copy of `repo` that is no other project's. Returns the path as the config writes it; raises AddError with what
+    failed."""
+    if not any(m.name == machine for m in config.settings.machines):
+        raise AddError(f"unknown machine {machine!r}")
+    host = (runner or Runner(config)).hosts[machine]
+    try:
+        path = home_path(host, path)
+        lines = host.check(["sh", "-c", LOOK, "sh", host.absolute(path)]).splitlines()
+    except RunnerError as e:
+        raise AddError(f"machine {machine} did not answer: {e}") from None
+    if "missing" in lines:
+        raise AddError(f"there is no folder at {path} on {machine}")
+    if "git" not in lines:
+        raise AddError(f"the folder at {path} on {machine} is not a git copy")
+    remote = next((line[7:].strip() for line in lines if line.startswith("remote ")), "")
+    match = REMOTE.search(remote)
+    found = f"{match.group(1)}/{match.group(2)}" if match else ""
+    if found.lower() != repo.lower():
+        raise AddError(f"the copy at {path} on {machine} belongs to {found or 'no GitHub repo'}, not {repo}")
+    for p in config.projects:
+        if p.name != name and p.machine == machine and p.path.rstrip("/") == path.rstrip("/"):
+            raise AddError(f"this path is already the project {p.name!r}")
+    return path
+
+
+def check_board(github, owner, number):
+    """Checks that the board exists and has Kandu's columns; raises AddError with what failed."""
+    board = Board(owner=owner, number=number)
+    try:
+        found = github.board_columns(board)
+    except GitHubError as e:
+        raise AddError(f"board {owner} #{number} could not be read: {e}") from None
+    missing = missing_columns(board, found)
+    if missing:
+        raise AddError(f"board {owner} #{number} lacks Kandu's columns: {', '.join(missing)}")
 
 
 def _items(value):

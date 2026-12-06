@@ -1036,7 +1036,12 @@ PROJECT_FIELDS = {"secrets_from": "location", "task_tokens": "tokens", "forbidde
                   "queen_rules": "text", "reports": "list", "inspect.tests": "bool", "inspect.units": "list",
                   "inspect.cron": "list", "inspect.logs": "list", "inspect.checks": "list", "inspect.ignore": "list",
                   "test": "command", "setup.command": "command", "setup.inputs": "list", "deploy.command": "command",
-                  "deploy.mode": "line", "deploy.live_url": "location", "allowed_tools": "list", "run_local": "command"}
+                  "deploy.mode": "line", "deploy.live_url": "location", "allowed_tools": "list", "run_local": "command",
+                  "machine": "name", "path": "name", "run": "name", "repos": "list", "board": "board", "family": "name",
+                  "description": "line"}
+# Where and how a project runs: changed only while nothing runs on it and no supervisor cycle runs, and a new machine,
+# path, repo or board is checked before it is saved (DESIGN §1B).
+PLACE_FIELDS = ("machine", "path", "run", "repos", "board", "family", "description")
 RULE_FIELDS = ("repo_rules", "queen_rules")   # free text, logged only as changed
 COMMAND_FIELDS = ("test", "setup.command", "deploy.command", "run_local")   # commands, logged only as changed
 # An empty command takes these out: run_local its key, setup.command and deploy.command their whole block.
@@ -1064,6 +1069,16 @@ def _field_value(name, field_name, value):
         value = _one_line(value or "", where, problems) or None
     elif kind == "line":
         value = _one_line(value, where, problems)
+    elif kind == "name":
+        value = _one_line(value, where, problems)
+        if not value and not problems:
+            problems.append(f"{where}: must not be empty")
+    elif kind == "board":
+        owner, number = (value.get("owner"), value.get("number")) if isinstance(value, dict) else (None, None)
+        if not isinstance(owner, str) or not owner.strip() or type(number) is not int or number < 1:
+            problems.append(f"{where}: give the board's owner and its number, such as acme-org #1")
+        else:
+            value = {"owner": _one_line(owner, where, problems), "number": number}
     elif kind in ("text", "command"):
         if not isinstance(value, str):
             problems.append(f"{where}: must be text")
@@ -1186,6 +1201,8 @@ def _set_project_field(text, name, field_name, value):
 
 
 def _read_field(project, field_name):
+    if field_name == "board":
+        return project.board and {"owner": project.board.owner, "number": project.board.number}
     block, _, key = field_name.rpartition(".")
     owner = getattr(project, block) if block else project
     if owner is None and block != "inspect":
@@ -1199,16 +1216,44 @@ def set_project_field(name, field_name, value, local_dir=DEFAULT_LOCAL_DIR):
     Only the key's own lines change: every other entry and comment stays, and so does the comment beside the key. The
     whole config is checked on a copy first, so a value the check refuses writes nothing, and its message is raised.
     """
-    value = _field_value(name, field_name, value)
+    return set_project_fields(name, {field_name: value}, local_dir)[field_name]
+
+
+def project_field_values(name, values):
+    """Each value as it is written, from what the dashboard sent; raises ConfigError on a wrong kind or none given."""
+    if not values:
+        raise ConfigError([f"{name}: give a field to change"])
+    return {field_name: _field_value(name, field_name, value) for field_name, value in values.items()}
+
+
+def set_project_fields(name, values, local_dir=DEFAULT_LOCAL_DIR):
+    """Changes several of PROJECT_FIELDS in a project's entry at once, as set_project_field changes one: the config is
+    checked on a copy with all of them, so fields that only go together, such as a machine and its path, are saved
+    together or not at all. Returns the values as written, by field."""
+    values = project_field_values(name, values)
     path = Path(local_dir) / "projects.yaml"
-    text = _set_project_field(path.read_text(encoding="utf-8"), name, field_name, value)
+    text = path.read_text(encoding="utf-8")
+    for field_name, value in values.items():
+        text = _set_project_field(text, name, field_name, value)
     config = _check_on_copy(local_dir, "projects.yaml", text)
     project = next(p for p in config.projects if p.name == name)
-    got = _read_field(project, field_name)
-    if got not in (None, "", [], {}) if value is None else got != value:
-        raise ConfigError([f"{name}.{field_name}: could not be written; change it in projects.yaml by hand"])
+    for field_name, value in values.items():
+        got = _read_field(project, field_name)
+        if got not in (None, "", [], {}) if value is None else got != value:
+            raise ConfigError([f"{name}.{field_name}: could not be written; change it in projects.yaml by hand"])
     _replace_file(path, text)
-    return value
+    return values
+
+
+def resume_in_config(name, local_dir=DEFAULT_LOCAL_DIR):
+    """Takes a project's pause out of its entry in `projects.yaml`: `paused: true` becomes `paused: false`, keeping
+    every other line and comment, once the config passes its check on a copy."""
+    path = Path(local_dir) / "projects.yaml"
+    text = _set_project_values(path.read_text(encoding="utf-8"), name, {"paused": False})
+    config = _check_on_copy(local_dir, "projects.yaml", text)
+    if next(p for p in config.projects if p.name == name).paused:
+        raise ConfigError([f"{name}.paused: could not be written; change it in projects.yaml by hand"])
+    _replace_file(path, text)
 
 
 def set_pace(values, local_dir=DEFAULT_LOCAL_DIR):

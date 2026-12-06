@@ -946,11 +946,6 @@ class ControlTest(Base):
         self.assertEqual(self.store.paused_projects(), set())
         self.assertEqual(self.post("/api/v1/projects/ghost/pause")[0], 404)
 
-    def test_a_pause_in_the_config_cannot_be_lifted_here(self):
-        self.api.config.projects[0].paused = True
-        self.assertEqual(self.post("/api/v1/projects/website/resume")[0], 409)
-        self.assertEqual(self.get("/api/v1/state")[1]["paused_projects"], ["website"])
-
     def test_the_settings_list_every_project_in_the_registrys_order(self):
         self.api.config.projects[0].priority, self.api.config.projects[1].priority = 2, 1
         self.store.pause_project("internal-tool")
@@ -969,7 +964,8 @@ class ControlTest(Base):
                                                          "inspect_tests", "inspect_units", "inspect_cron", "inspect_logs",
                                                          "inspect_checks", "inspect_ignore", "test", "setup_command",
                                                          "setup_inputs", "run_local", "deploy_command", "deploy_mode",
-                                                         "deploy_live_url", "allowed_tools"})
+                                                         "deploy_live_url", "allowed_tools", "machine", "path", "run",
+                                                         "repos", "board", "family", "description"})
 
     def test_the_split_switch_is_kept_wins_over_the_registry_and_is_logged(self):
         self.api.config.projects[0].split_approval = "queen"

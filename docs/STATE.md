@@ -88,7 +88,7 @@ state/
 | `machine_changed` | `machine`, `ssh`, `always_on`: the user changed a machine's SSH alias or whether it is always on, from the settings tab; each holds its new value |
 | `machine_removed` | `machine`: the user removed a machine from the settings tab |
 | `project_setting_changed` | `project`, `setting`, `old`, `new`: the user changed a project's setting in the dashboard's settings section; `old` is what it was, from the state or else the registry. `priority`, `daily_token_limit`, `auto_merge` and `frozen` are written in the registry |
-| `project_field_changed` | `project`, `field`, `new`: the user changed one of the project's fields in `projects.yaml` from its settings pop-up (DESIGN §1B); `new` is the value as written, never a secret value |
+| `project_field_changed` | `project`, `field`, `new`: the user changed one of the project's fields in `projects.yaml` from its settings pop-up (DESIGN §1B), its place among them (`machine`, `path`, `run`, `repos`, `board`, `family`, `description`), or lifted a pause written there (`paused`, false); `new` is the value as written, never a secret value |
 | `project_rules_changed` | `project`, `field`: the user changed `repo_rules` or `queen_rules` from its settings pop-up; the text is never logged |
 | `project_command_changed` | `project`, `field`: the user changed `test`, `setup_command`, `deploy_command` or `run_local` from its settings pop-up; the command is never logged |
 | `pace_changed` | `old`, `new`: the user changed `wake_every_minutes` or `max_cycle_minutes` in the dashboard; each holds both values |

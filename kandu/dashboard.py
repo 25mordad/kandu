@@ -15,13 +15,15 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, text, theme, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
-                     RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, install_setting_values, set_install_settings, set_project_field,
+                     RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, PLACE_FIELDS, install_setting_values, set_install_settings, project_field_values,
+                     resume_in_config, set_project_fields,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
@@ -1531,11 +1533,21 @@ class Api:
         return {"paused": True}
 
     def resume_project(self, query, name):
+        """Lifts the project's pause: the dashboard's, and a `paused: true` in its entry in `projects.yaml`, which
+        becomes `paused: false` once the config passes its check on a copy."""
         project = self._project(name)
+        was_paused = project.name in self._paused()
         if project.paused:
-            raise ApiError(409, "this project is paused in its config")
-        if project.name in self._paused():
+            try:
+                with self._add_lock:
+                    resume_in_config(project.name, self.local_dir)
+            except ConfigError as e:
+                raise ApiError(400, e.problems[0]) from None
+            self.refresh_config()
+            self.store.record("project_field_changed", project=project.name, field="paused", new=False)
+        if project.name in self.store.paused_projects():
             self.store.resume_project(project.name)
+        if was_paused:
             self.store.record("project_resumed", project=project.name)
         return {"paused": False}
 
@@ -1584,7 +1596,8 @@ class Api:
         empty = {"secrets_from": project.secrets_from, "run_local": project.run_local,
                  "setup_command": setup and setup.command, "deploy_command": deploy and deploy.command,
                  "deploy_mode": deploy and deploy.mode, "deploy_live_url": deploy and deploy.live_url}
-        return row | {key: value or "" for key, value in empty.items()}
+        board = project.board and {"owner": project.board.owner, "number": project.board.number}
+        return row | {key: value or "" for key, value in empty.items()} | {"board": board or ""}
 
     @staticmethod
     def _field_key(field_name):
@@ -1594,33 +1607,72 @@ class Api:
         return key if key in PROJECT_FIELDS else None
 
     def change_project_field(self, query, name):
-        """Changes one of a project's fields after it is added (DESIGN §1B): `field` names it, as the settings row does,
-        and `value` is its new value in JSON, sent in the body. It is checked on a copy of the config first, then written
-        in its entry in `projects.yaml`; the next run uses it, and a run at work keeps what it started with. The log holds
-        the new value; a rule text or a command is logged only as changed, and a command is answered only as changed."""
+        """Changes a project's fields after it is added (DESIGN §1B): `field` names one, as the settings row does, and
+        `value` is its new value in JSON; or `fields` maps several to their values, in JSON, saved together or not at
+        all. They are checked on a copy of the config first, then written in its entry in `projects.yaml`; the next run
+        uses them, and a run at work keeps what it started with. The log holds each new value; a rule text or a
+        command is logged only as changed, and a command is answered only as changed.
+
+        Where and how it runs (PLACE_FIELDS) changes only while nothing runs on the project and no cycle runs, and a
+        new machine, path or repo is saved only once the machine answers and the path holds a git copy of the repo,
+        a new board once it exists with Kandu's columns."""
         project = self._project(name)
-        field_name = query.get("field", [""])[0]
-        key = self._field_key(field_name)
-        if key is None:
-            raise ApiError(400, f"{project.name}.{field_name}: not a setting the dashboard changes")
+        given = self._given_fields(project, query)
+        values = {self._field_key(field_name): value for field_name, value in given.items()}
+        if None in values:
+            wrong = next(field_name for field_name in given if self._field_key(field_name) is None)
+            raise ApiError(400, f"{project.name}.{wrong}: not a setting the dashboard changes")
+        place = any(key in PLACE_FIELDS for key in values)
         try:
-            value = json.loads(query.get("value", [""])[0])
-        except ValueError:
-            raise ApiError(400, f"{project.name}.{field_name}: give its value in JSON") from None
-        try:
-            with self._add_lock:
-                value = set_project_field(project.name, key, value, self.local_dir)
+            with self._add_lock, (rename.while_idle(self.store, project.name) if place else nullcontext()):
+                if place:
+                    values = self._checked_place(project, project_field_values(project.name, values))
+                values = set_project_fields(project.name, values, self.local_dir)
+        except rename.RenameError as e:
+            raise ApiError(409, str(e)) from None
+        except add.AddError as e:
+            raise ApiError(400, str(e)) from None
         except ConfigError as e:
             raise ApiError(400, e.problems[0]) from None
         self.refresh_config()
-        if key in COMMAND_FIELDS:  # a command may hold more than the user means to show; it stays in projects.yaml
-            self.store.record("project_command_changed", project=project.name, field=field_name)
-            return {field_name: "changed"}
-        if key in RULE_FIELDS:
-            self.store.record("project_rules_changed", project=project.name, field=field_name)
-        else:
-            self.store.record("project_field_changed", project=project.name, field=field_name, new=value)
-        return {field_name: self._project_fields(self._project(project.name))[field_name]}
+        row, answer = self._project_fields(self._project(project.name)), {}
+        for key, value in values.items():
+            field_name = key.replace(".", "_")
+            if key in COMMAND_FIELDS:  # a command may hold more than the user means to show; it stays in projects.yaml
+                self.store.record("project_command_changed", project=project.name, field=field_name)
+                answer[field_name] = "changed"
+                continue
+            if key in RULE_FIELDS:
+                self.store.record("project_rules_changed", project=project.name, field=field_name)
+            else:
+                self.store.record("project_field_changed", project=project.name, field=field_name, new=value)
+            answer[field_name] = row[field_name]
+        return answer
+
+    @staticmethod
+    def _given_fields(project, query):
+        """The fields a call changes, by the settings row's names, with their values read from JSON."""
+        try:
+            if "fields" in query:
+                given = json.loads(query["fields"][0])
+                if not isinstance(given, dict) or not given:
+                    raise ValueError
+                return given
+            return {query.get("field", [""])[0]: json.loads(query.get("value", [""])[0])}
+        except ValueError:
+            raise ApiError(400, f"{project.name}: give each value in JSON") from None
+
+    def _checked_place(self, project, values):
+        """The values with a new path written as the config writes it, once the new place is checked. Raises
+        AddError with what failed."""
+        if any(key in values for key in ("machine", "path", "repos")) and values.get("repos", project.repos):
+            machine, path = values.get("machine", project.machine), values.get("path", project.path)
+            written = add.check_copy(self.config, project.name, machine, path, values.get("repos", project.repos)[0])
+            if "path" in values or written != project.path:
+                values = values | {"path": written}
+        if "board" in values:
+            add.check_board(self.github, values["board"]["owner"], values["board"]["number"])
+        return values
 
     @staticmethod
     def _read_value(kind, setting, text):
@@ -1671,9 +1723,12 @@ class Api:
             changes[setting] = value
         if registry:
             old = {setting: self._registry_value(project, setting) for setting in registry}
+            idle = rename.while_idle(self.store, project.name) if "multi_user" in registry else nullcontext()
             try:
-                with self._add_lock:
+                with self._add_lock, idle:  # who the board's cards are for is where it runs, as a machine is
                     set_project_values(project.name, registry, self.local_dir)
+            except rename.RenameError as e:
+                raise ApiError(409, str(e)) from None
             except ConfigError as e:
                 raise ApiError(400, e.problems[0]) from None
             self.refresh_config()

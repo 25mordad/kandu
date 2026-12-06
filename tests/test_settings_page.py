@@ -19,7 +19,8 @@ from tests import test_tasks_page as tasks
 from tests import test_today as today
 from tests.test_today import NODE, QUEUE, ROOT, Page, state
 
-FIELD_LINES = ("const RULE_KEYS = ", "const BAZRAS_KEYS = ", "const RUN_KEYS = ", "const COMMAND_KEYS = ", "const FIELD_KEYS = ",
+FIELD_LINES = ("const RULE_KEYS = ", "const BAZRAS_KEYS = ", "const RUN_KEYS = ", "const COMMAND_KEYS = ", "const PLACE_KEYS = ",
+               "const LINE_KEYS = ", "const FIELD_KEYS = ",
                "const LIST_KEYS = ")
 LINES = ("const MODEL_KEYS = ",) + FIELD_LINES + ("const SETTING_GROUPS = ", "const SETTING_LABELS = ", "const SETTING_HINTS = ")
 FUNCTIONS = ("fieldDraft", "fieldValue", "settingsDraft", "settingsCalls", "mergeOnAsked", "saveStep", "applySettings", "settingsBody",
@@ -38,7 +39,9 @@ def row(name, **fields):
             "inspect_tests": True, "inspect_units": ["website.service"], "inspect_cron": [], "inspect_logs": [],
             "inspect_checks": [], "inspect_ignore": [], "test": "npm test", "setup_command": "npm ci",
             "setup_inputs": ["package-lock.json"], "run_local": "", "deploy_command": "", "deploy_mode": "",
-            "deploy_live_url": "", "allowed_tools": [],
+            "deploy_live_url": "", "allowed_tools": [], "machine": "hive-box", "path": "~/kandu-work/website",
+            "run": "clone", "repos": ["acme-org/website"], "board": {"owner": "acme-org", "number": 1}, "family": "acme",
+            "description": "Public website", "multi_user": False,
             "global_models": {"worker": "", "reviewer": "", "splitter": "claude-sonnet-5-5", "live_check": "", "bazras": ""}} | fields
 
 
@@ -134,12 +137,59 @@ return {now: {...setEdit.now}, calls: settingsCalls("website", setEdit.was, setE
         self.assertIn('<b class="number">3</b>', html)
         self.assertRegex(html, r'role="switch" aria-checked="false" data-draft="auto_merge"')
 
-    def test_a_pause_set_in_the_config_shows_and_cannot_be_changed(self):
+    def test_a_pause_set_in_the_config_shows_and_can_be_resumed(self):
         html = self.body(row("blog", paused=True, paused_in_config=True))
-        pause = html.split('data-draft="paused"')[0].rsplit("<div", 1)[1] + html.split('data-draft="paused"')[1].split("</div>")[0]
-        self.assertIn("disabled", pause)
+        pause = re.findall(r'<button[^>]*data-draft="paused"[^>]*>', html)
+        self.assertEqual(len(pause), 2)
+        self.assertFalse(any("disabled" in button for button in pause))
         self.assertIn(self.text["en"]["paused_in_config_hint"], html)
-        self.assertNotIn("disabled", self.body(row("blog", paused=True)).split('data-draft="paused"')[1].split(">")[0])
+        self.assertIn(self.text["fa"]["paused_in_config_hint"], self.body(row("blog", paused=True, paused_in_config=True), "fa"))
+        result = self.run_js(f"const r = {json.dumps(row('blog', paused=True, paused_in_config=True))};"
+                             "return settingsCalls('blog', settingsDraft(r), {...settingsDraft(r), paused: false});")
+        self.assertEqual(result, [{"setting": "paused", "path": "/projects/blog/resume"}])
+
+    def test_the_where_it_runs_group_shows_each_field_after_work(self):
+        html = self.body(ROWS[0])
+        at = [html.index(f">{self.text['en'][k]}<") for k in ("set_group_work", "set_group_place", "set_group_merge")]
+        self.assertEqual(at, sorted(at))
+        group = html[at[1]:at[2]]
+        for key in ("machine", "path", "run", "repos", "board", "family", "description"):
+            self.assertIn(f'data-draft="{key}"', group, key)
+            self.assertIn(self.text["en"][f"set_{key}"], group, key)
+        self.assertIn('value="hive-box"', group)
+        self.assertIn('value="acme-org #1"', group)
+        self.assertIn(">acme-org/website</textarea>", group)
+        self.assertIn('data-draft="run" data-value="clone" aria-pressed="true"', group)
+        self.assertIn('data-draft="multi_user"', html[at[0]:at[1]])
+        fa = self.body(ROWS[0], "fa")
+        for key in ("set_group_place", "set_machine", "set_path", "set_run", "set_run_in_place", "set_repos", "set_board",
+                    "set_family", "set_description"):
+            self.assertIn(self.text["fa"][key], fa, key)
+
+    def test_where_it_runs_is_sent_in_one_call_so_a_machine_and_its_path_are_saved_together(self):
+        result = self.popup("""
+typeIn("machine", " studio ");
+typeIn("path", "~/code/website");
+typeIn("board", "acme-org #4");
+press("run", "in-place");
+typeIn("forbidden", "infra/");
+await saveSettings({});
+return {sent};""")
+        fields = {"machine": "studio", "path": "~/code/website", "run": "in-place", "board": {"owner": "acme-org", "number": 4}}
+        self.assertEqual(result["sent"], [
+            {"path": "/projects/website/fields", "form": {"fields": json.dumps(fields, separators=(",", ":"))}},
+            {"path": "/projects/website/fields", "form": {"field": "forbidden", "value": '["infra/"]'}}])
+
+    def test_a_refused_place_keeps_the_pop_up_open_with_what_failed(self):
+        result = self.popup("""
+server = path => path.endsWith("/fields") ? {error: "machine studio did not answer: no route to host"} : true;
+typeIn("machine", "studio");
+typeIn("path", "~/code/website");
+await saveSettings({});
+return sheet();""")
+        self.assertTrue(result["open"])
+        self.assertIn("machine studio did not answer", result["body"])
+        self.assertIn(self.text["en"]["set_machine"], result["body"])
 
     def test_removing_the_project_sits_at_the_bottom_apart_and_marked_as_dangerous(self):
         html = self.body(ROWS[0])
@@ -577,7 +627,8 @@ class SaveThroughTheApiTest(unittest.TestCase):
             "paused": True, "max_parallel_workers": was["max_parallel_workers"] + 1, "priority": was["priority"] + 1,
             "daily_token_limit": 300000, "auto_merge": not was["auto_merge"], "frozen": not was["frozen"],
             "split_approval": "queen", "queen_answers_one_way": not was["queen_answers_one_way"],
-            "model_worker": "claude-haiku-5-5", "deploy_mode": "preview"}
+            "model_worker": "claude-haiku-5-5", "deploy_mode": "preview", "run": "in-place",
+            "description": "The shop's public site"}
         typed = {"forbidden": "infra/\n\nmigrations/ ", "repo_rules": "Ask first\nalways",
                  "task_tokens": "IMAGE_API_KEY: images\nMAPS_KEY: the map: and more", "inspect_tests": False,
                  "inspect_checks": "make check", "test": " make test ", "setup_inputs": "package-lock.json\n.nvmrc",
@@ -601,7 +652,7 @@ class SaveThroughTheApiTest(unittest.TestCase):
                           "allowed_tools": ["Bash(npm install)", "Bash(make *)"]})
         fields = [e["field"] for e in self.store.events(self.store.today())
                   if e["type"] in ("project_field_changed", "project_rules_changed", "project_command_changed")]
-        self.assertEqual(fields, ["task_tokens", "forbidden", "repo_rules", "inspect_tests", "inspect_checks", "test",
+        self.assertEqual(fields, ["run", "description", "task_tokens", "forbidden", "repo_rules", "inspect_tests", "inspect_checks", "test",
                                   "setup_inputs", "run_local", "deploy_mode", "allowed_tools"])
         changed = {e["setting"]: (e["old"], e["new"]) for e in self.store.events(self.store.today())
                    if e["type"] == "project_setting_changed"}
