@@ -19,11 +19,11 @@ from contextlib import nullcontext
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (add, archive, backup, bazras, clean, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
+from . import (add, archive, backup, bazras, clean, firstrun, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, text, theme, timer, tries, upstream, version, waits)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, PLACE_FIELDS, install_setting_values, set_install_settings, project_field_values,
-                     resume_in_config, set_project_fields,
+                     resume_in_config, set_project_fields, set_first_run, FIRST_RUN_LIMITS,
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_reference_copy, set_run_tmp, set_inspect, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
@@ -313,8 +313,9 @@ class Api:
     def __init__(self, config, store, github, logs_dir, token=None, clock=time.monotonic, start_cycle=timer.start_cycle,
                  local_dir=DEFAULT_LOCAL_DIR, timer_on=timer.timer_on, flights_=None, restart=timer.restart,
                  backup_timer=timer.enable_backup, install_dir=upstream.INSTALL_DIR, gate=None, release=None,
-                 owners=reachable_owners):
+                 owners=reachable_owners, prerequisites=firstrun.prerequisites):
         self.config = config
+        self.prerequisites = prerequisites  # what bin/install finds missing, read again for the first-run setup
         self.gate = gate or ghlimit.GATE
         self.store = store
         self.github = github
@@ -826,6 +827,57 @@ class Api:
                 self.store.record("setting_changed", setting=key, old=old.get(key), new=value)
         return {"install_settings": self._install_settings(),
                 "restart": [key for key in written if key in RESTART_SETTINGS and old.get(key) != written[key]]}
+
+    def setup(self, query):
+        """Whether the first-run setup waits (DESIGN §1A): while it does, every address of the page opens it."""
+        return {"pending": firstrun.pending(self.local_dir)}
+
+    def setup_check(self, query):
+        """What the first-run setup asks, each with its recommended value, and what `bin/install` finds missing, read
+        again now. A POST, with the token, as it runs `gh` and `claude`; the page asks the token before anything."""
+        missing = self.prerequisites()
+        logins = firstrun.logins_missing(missing)
+        try:
+            reachable = [] if any(what.startswith("gh") for what in logins) else self.reachable_owners()
+        except GitHubError:
+            reachable = []
+        github = self.config.settings.github
+        account = reachable[0] if reachable else ""
+        chosen = [owner for owner in github.owners if owner]
+        session, week = firstrun.RECOMMENDED_LIMITS
+        offered = theme.offered(self.local_dir)
+        return {
+            "pending": firstrun.pending(self.local_dir),
+            "missing": [{"what": what, "fix": fix, "login": what in logins} for what, fix in missing],
+            "logged_in": not logins,
+            "account": account,
+            "owners": list(dict.fromkeys([*reachable, *chosen])),
+            "recommended": {"github.account": account or github.account, "github.owners": chosen or ([account] if account else []),
+                            "language": self.config.settings.language, "dashboard.theme": theme.DEFAULT,
+                            FIRST_RUN_LIMITS[0]: session, FIRST_RUN_LIMITS[1]: week},
+            "choices": {"language": text.languages(),
+                        "dashboard.theme": [each for each in theme.catalog(self.local_dir) if each["name"] in offered]},
+        }
+
+    def setup_finish(self, query):
+        """Writes the first-run setup's answers in `kandu.yaml`, after the whole config passes its check on a copy, and
+        marks the setup done, so it never shows again. Refused while `claude` or `gh` is not logged in."""
+        if not firstrun.pending(self.local_dir):
+            raise ApiError(409, "the first-run setup is done: change these in the settings tab")
+        if query.get("confirmed", [""])[0] != "true":
+            raise ApiError(400, "confirm the GitHub account Kandu works as")
+        logins = firstrun.logins_missing(self.prerequisites())
+        if logins:
+            raise ApiError(409, f"not logged in yet: {', '.join(logins)}; log in, then finish again", {"logins": logins})
+        try:
+            with self._add_lock:
+                written = set_first_run(query, self.local_dir)
+        except ConfigError as e:
+            raise ApiError(400, e.problems[0]) from None
+        firstrun.mark_done(self.local_dir)
+        self.refresh_config()
+        self.store.record("first_run_setup_done", settings=written)
+        return {"pending": False, "settings": written}
 
     def github_owners(self, query):
         """The users and organizations the GitHub login `gh` uses can reach, so the owners are picked, not typed."""
@@ -1821,6 +1873,9 @@ ROUTES = [
     ("POST", "/requests", Api.change_show_requests),
     ("POST", "/settings", Api.change_install_settings),
     ("POST", "/github/owners", Api.github_owners),
+    ("GET", "/setup", Api.setup),
+    ("POST", "/setup/check", Api.setup_check),
+    ("POST", "/setup/finish", Api.setup_finish),
     ("GET", "/bazras", Api.bazras_reports),
     ("GET", "/flights", Api.list_flights),
     ("POST", "/flights/didban", Api.open_didban),

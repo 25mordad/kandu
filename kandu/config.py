@@ -1499,6 +1499,12 @@ def set_install_settings(given, local_dir=DEFAULT_LOCAL_DIR):
         problems.append("give a setting to change")
     if problems:
         raise ConfigError(problems)
+    return _write_values(values, local_dir)
+
+
+def _write_values(values, local_dir):
+    """Writes each `a.b.c` key's value in `kandu.yaml` line by line, so its comments stay, and only after the whole
+    config passes its check on a copy."""
     path = Path(local_dir) / "kandu.yaml"
     text = path.read_text(encoding="utf-8")
     for key, value in values.items():
@@ -1510,6 +1516,29 @@ def set_install_settings(given, local_dir=DEFAULT_LOCAL_DIR):
     _check_on_copy(local_dir, "kandu.yaml", text)
     _replace_file(path, text)
     return values
+
+
+# What the dashboard's first-run setup asks (DESIGN §1A), beside the two usage limits.
+FIRST_RUN_SETTINGS = ("github.account", "github.owners", "language", "dashboard.theme")
+FIRST_RUN_LIMITS = ("claude.limits.session_5h_percent", "claude.limits.weekly_percent")
+
+
+def set_first_run(given, local_dir=DEFAULT_LOCAL_DIR):
+    """Writes the first-run setup's answers in `kandu.yaml`: `given` maps each key of FIRST_RUN_SETTINGS and
+    FIRST_RUN_LIMITS to what the page sent, a list of strings. Every answer is needed; nothing is written unless all
+    are right and the whole config passes its check on a copy. Returns the values written, by key."""
+    problems = []
+    values = {key: _read_install_value(key, given.get(key, []), problems, local_dir) for key in FIRST_RUN_SETTINGS}
+    for key in FIRST_RUN_LIMITS:
+        raw = (given.get(key) or [""])[-1].strip()
+        if not raw.isdigit():
+            problems.append(f"{key}: must be a whole number between 1 and 100")
+            continue
+        values[key] = int(raw)
+        _check_percent(values[key], key, problems)
+    if problems:
+        raise ConfigError(problems)
+    return _write_values(values, local_dir)
 
 
 # Keys Kandu once read and no longer does. An old config may still hold them: they are ignored, never an error.

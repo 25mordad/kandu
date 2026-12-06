@@ -431,9 +431,26 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
 .tg-note { font-size:12px; }
 .tg-h { font-size:13px; font-weight:700; margin:10px 0 6px; }
 .archived { padding:10px 14px; } .archived summary { cursor:pointer; font-weight:600; } .archived-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:6px 0; } .archived-row .btn { margin-inline-start:auto; }
+/* The first-run setup: while it waits, it is the whole page (DESIGN §1A). */
+body.first-run > header.top, body.first-run > main { display:none; }
+.firstrun { max-width:680px; margin:32px auto; padding:0 12px; }
+.firstrun .card { padding:20px 22px; }
+.firstrun h1 { margin:0 0 6px; font-size:22px; }
+.fr-group { display:grid; gap:6px; margin-block:16px; min-width:0; }
+.fr-label { font-weight:600; }
+.fr-group input[type=text], .fr-group input[type=password], .fr-group select { max-width:22em; }
+.fr-group input[type=number] { width:6em; }
+.fr-rec { color:var(--muted); font-size:12px; font-weight:400; }
+.fr-check, .fr-owners label, .fr-limit { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.fr-owners { display:grid; gap:4px; }
+.fr-missing { margin:0; padding-inline-start:20px; }
+.fr-missing li.login { color:var(--bad); }
+.fr-missing code { font-size:12px; }
+.fr-error { color:var(--bad); min-height:1.4em; margin:8px 0 0; }
 </style>
 </head>
 <body>
+<section id="firstrun" class="firstrun" hidden><div class="card"><h1 data-t="fr_title"></h1><p class="muted" data-t="fr_why"></p><div id="frbody"></div><p id="frerror" class="fr-error" role="alert"></p></div></section>
 <header class="top">
   <div class="bar">
     <span class="brand" data-t="brand"></span>
@@ -2865,12 +2882,111 @@ function setCalm(on) {
   tick();
 }
 $("calm").onclick = () => setCalm(!calm);
-// The words come first: nothing is drawn before them. The browser's own choice of language wins.
-get("/languages").then(data => {
-  LANGUAGES = data.languages;
-  TEXT = Object.fromEntries(Object.entries(LANGUAGES).map(([code, words]) => [code, words.page]));
-  if (LANGUAGES[saved(LANGUAGE_KEY)]) lang = saved(LANGUAGE_KEY);
-  applyLanguage();
+// The first-run setup (DESIGN §1A): while it waits, every address opens it instead of the dashboard. It asks the token
+// first, then what the install needs before its first project, each with its recommended value, and shows what
+// bin/install finds missing, read again on the page. It finishes only while claude and gh are logged in, then opens
+// the "+ Project" form.
+const FR_LIMITS = ["claude.limits.session_5h_percent", "claude.limits.weekly_percent"];
+let frCheck = null, frDraft = {};
+function showFirstRun() {
+  document.body.classList.add("first-run");
+  $("firstrun").hidden = false;
+  renderFirstRun();
+}
+// What the user answered so far, so a new read or a new language keeps it.
+function frRead() {
+  if (!$("fraccount")) return;
+  frDraft = {"github.account": $("fraccount").value.trim(), confirmed: $("frconfirm").checked,
+             "github.owners": [...document.querySelectorAll("[data-fr-owner]")].filter(box => box.checked).map(box => box.value),
+             language: $("frlanguage").value, "dashboard.theme": $("frtheme").value,
+             [FR_LIMITS[0]]: $("frsession").value, [FR_LIMITS[1]]: $("frweek").value};
+}
+function renderFirstRun() {
+  $("frerror").textContent = "";
+  if (!frCheck) {
+    $("frbody").innerHTML = `<p class="muted">${esc(t("fr_token_why"))}</p>
+      <div class="fr-group"><label class="fr-label" for="frtoken">${esc(t("control_token"))}</label><input id="frtoken" type="password" autocomplete="off" dir="ltr"></div>
+      <div class="actions"><button type="button" class="btn primary" id="frtokenbtn">${esc(t("continue"))}</button></div>`;
+    $("frtokenbtn").onclick = e => frContinue(e.currentTarget);
+    $("frtoken").onkeydown = e => { if (e.key === "Enter") frContinue($("frtokenbtn")); };
+    $("frtoken").focus();
+    return;
+  }
+  const c = frCheck, r = c.recommended, value = key => frDraft[key] ?? r[key];
+  const rec = shown => `<span class="fr-rec">${esc(fillIn("fr_recommended", {value: shown}))}</span>`;
+  const owners = value("github.owners"), themeName = each => each.names?.[lang] || each.names?.en || each.name;
+  const themes = c.choices["dashboard.theme"], recTheme = themes.find(each => each.name === r["dashboard.theme"]);
+  const missing = c.missing.map(m => `<li class="${m.login ? "login" : ""}"><bdi dir="ltr">${esc(m.what)}</bdi> · ${esc(t("fr_run"))} <code dir="ltr">${esc(m.fix)}</code></li>`).join("");
+  $("frbody").innerHTML = `
+    <div class="fr-group"><label class="fr-label" for="fraccount">${esc(t("fr_account"))} ${rec(r["github.account"] || "—")}</label>
+      <span class="muted">${esc(t("fr_account_hint"))}</span>
+      <input id="fraccount" type="text" dir="ltr" autocomplete="off" value="${esc(value("github.account"))}">
+      <label class="fr-check"><input id="frconfirm" type="checkbox"${frDraft.confirmed ? " checked" : ""}><span>${esc(t("fr_account_confirm"))}</span></label></div>
+    <div class="fr-group"><span class="fr-label">${esc(t("fr_owners"))} ${rec(r["github.owners"].join(", ") || "—")}</span>
+      <span class="muted">${esc(t("fr_owners_hint"))}</span>
+      <div class="fr-owners" id="frowners">${c.owners.length ? c.owners.map(owner => `<label><input type="checkbox" data-fr-owner value="${esc(owner)}"${owners.includes(owner) ? " checked" : ""}><bdi dir="ltr">${esc(owner)}</bdi></label>`).join("") : `<span class="muted">${esc(t("fr_owners_none"))}</span>`}</div></div>
+    <div class="fr-group"><label class="fr-label" for="frlanguage">${esc(t("fr_language"))} ${rec(LANGUAGES[r.language]?.language.name || r.language)}</label>
+      <select id="frlanguage">${c.choices.language.map(code => `<option value="${esc(code)}"${code === value("language") ? " selected" : ""}>${esc(LANGUAGES[code]?.language.name || code)}</option>`).join("")}</select></div>
+    <div class="fr-group"><label class="fr-label" for="frtheme">${esc(t("fr_theme"))} ${rec(recTheme ? themeName(recTheme) : r["dashboard.theme"])}</label>
+      <select id="frtheme">${themes.map(each => `<option value="${esc(each.name)}"${each.name === value("dashboard.theme") ? " selected" : ""}>${esc(themeName(each))}</option>`).join("")}</select></div>
+    <div class="fr-group"><span class="fr-label">${esc(t("fr_limits"))}</span><span class="muted">${esc(t("fr_limits_hint"))}</span>
+      <label class="fr-limit"><span>${esc(t("session"))}</span><input id="frsession" type="number" min="1" max="100" dir="ltr" value="${esc(value(FR_LIMITS[0]))}">${rec(pct(r[FR_LIMITS[0]]))}</label>
+      <label class="fr-limit"><span>${esc(t("week"))}</span><input id="frweek" type="number" min="1" max="100" dir="ltr" value="${esc(value(FR_LIMITS[1]))}">${rec(pct(r[FR_LIMITS[1]]))}</label></div>
+    <div class="fr-group"><span class="fr-label">${esc(t("fr_missing"))}</span>
+      ${missing ? `<ul class="fr-missing" id="frmissing">${missing}</ul>` : `<span id="frmissing" class="muted">${esc(t("fr_nothing_missing"))}</span>`}
+      ${c.logged_in ? "" : `<p class="fr-error" id="frlogins">${esc(t("fr_login_first"))}</p>`}
+      <div class="actions"><button type="button" class="btn small" id="frrecheck">${esc(t("fr_check_again"))}</button></div></div>
+    <div class="actions"><button type="button" class="btn primary" id="frfinish"${c.logged_in ? "" : " disabled"}>${esc(t("fr_finish"))}</button></div>`;
+  $("frlanguage").onchange = () => { frRead(); lang = $("frlanguage").value; save(LANGUAGE_KEY, lang); applyLanguage(); renderFirstRun(); };
+  $("frrecheck").onclick = e => { frRead(); frContinue(e.currentTarget); };
+  $("frfinish").onclick = e => frFinish(e.currentTarget);
+}
+// One POST of the setup, with the token; answers [ok, what the server said].
+async function frPost(path, form) {
+  const r = await fetch("/api/v1" + path, {method: "POST", body: form,
+    headers: {Authorization: "Bearer " + token, "Content-Type": "application/x-www-form-urlencoded"}});
+  if (r.status === 403) token = "";
+  return [r.ok, await r.json().catch(() => ({})), r.status];
+}
+async function frContinue(button) {
+  if ($("frtoken")) token = $("frtoken").value;
+  if (!token) { $("frerror").textContent = t("token_required"); return; }
+  await busy(button, async () => {
+    const [ok, answer, status] = await frPost("/setup/check", new URLSearchParams());
+    if (!ok) {
+      if (status === 403) frCheck = null;
+      renderFirstRun();
+      $("frerror").textContent = status === 403 ? t("token_required") : tr(answer.error) || t("request_failed");
+      return;
+    }
+    frCheck = answer;
+    renderFirstRun();
+  });
+}
+async function frFinish(button) {
+  frRead();
+  const form = new URLSearchParams({confirmed: frDraft.confirmed, "github.account": frDraft["github.account"]});
+  for (const owner of frDraft["github.owners"]) form.append("github.owners", owner);
+  for (const key of ["language", "dashboard.theme", ...FR_LIMITS]) form.set(key, frDraft[key]);
+  const done = await busy(button, async () => {
+    const [ok, answer] = await frPost("/setup/finish", form);
+    if (!ok) {
+      if (answer.logins) { const [read, check] = await frPost("/setup/check", new URLSearchParams()); if (read) { frCheck = check; renderFirstRun(); } }
+      $("frerror").textContent = tr(answer.error) || t("request_failed");
+    }
+    return ok;
+  });
+  if (!done) return;
+  $("firstrun").hidden = true;
+  document.body.classList.remove("first-run");
+  history.replaceState(null, "", "/settings");
+  startDashboard();
+  toast(t("fr_done"));
+  await until(() => lastState, 15000);
+  openAdd();
+}
+
+function startDashboard() {
   applyCalm();
   openAddress();
   renderLive();
@@ -2879,6 +2995,16 @@ get("/languages").then(data => {
   if (calm) refresh();
   tick();
   setInterval(() => { if (shownRun && !document.hidden && !calm) showRun(shownRun).catch(() => {}); }, 5000);
+}
+// The words come first: nothing is drawn before them. The browser's own choice of language wins.
+get("/languages").then(async data => {
+  LANGUAGES = data.languages;
+  TEXT = Object.fromEntries(Object.entries(LANGUAGES).map(([code, words]) => [code, words.page]));
+  if (LANGUAGES[saved(LANGUAGE_KEY)]) lang = saved(LANGUAGE_KEY);
+  applyLanguage();
+  const setup = await get("/setup").catch(() => ({pending: false}));
+  if (setup.pending) showFirstRun();
+  else startDashboard();
 }, status => {  // no words to say it in yet, so in English, and it stays until the page is reloaded
   $("toast").textContent = `Kandu could not load its language files (/api/v1/languages: ${status}). See the dashboard's log, then reload the page.`;
   $("toast").hidden = false;

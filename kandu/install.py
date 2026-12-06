@@ -15,13 +15,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import timer
+from . import firstrun, timer
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .dashboard import TOKEN_ENV
 
 REPO_DIR = Path(__file__).resolve().parent.parent
 DASHBOARD_UNIT = f"{timer.UNIT_NAME}-dashboard.service"
 VENV_PYTHON = Path(".venv") / "bin" / "python"
+CLAUDE_MISSING, CLAUDE_LOGGED_OUT = "claude", "claude is not logged in"
+GH_MISSING, GH_LOGGED_OUT = "gh", "gh is not logged in"
+LOGINS = (CLAUDE_MISSING, CLAUDE_LOGGED_OUT, GH_MISSING, GH_LOGGED_OUT)  # what keeps the first-run setup from finishing
 
 
 def package_fix(package, which=shutil.which):
@@ -54,17 +57,17 @@ def missing_prerequisites(user):
     """One (what, fix) per missing prerequisite; an empty list when everything is there."""
     missing = []
     if not shutil.which("claude"):
-        missing.append(("claude", "curl -fsSL https://claude.ai/install.sh | bash"))
+        missing.append((CLAUDE_MISSING, "curl -fsSL https://claude.ai/install.sh | bash"))
     else:
         code, out = _run(["claude", "auth", "status"])
         if code != 0 or '"loggedIn": true' not in out:
-            missing.append(("claude is not logged in", "claude auth login"))
+            missing.append((CLAUDE_LOGGED_OUT, "claude auth login"))
     if not shutil.which("gh"):
-        missing.append(("gh", package_fix("gh")))
+        missing.append((GH_MISSING, package_fix("gh")))
     else:
         code, out = _run(["gh", "auth", "status"])
         if code != 0:
-            missing.append(("gh is not logged in", "gh auth login -s project"))
+            missing.append((GH_LOGGED_OUT, "gh auth login -s project"))
         elif "'project'" not in out:
             missing.append(("gh lacks the project scope", "gh auth refresh -s project"))
     if not shutil.which("tmux"):
@@ -74,6 +77,12 @@ def missing_prerequisites(user):
     elif linger(user) != "yes":
         missing.append(("linger, so the dashboard starts at boot", f"sudo loginctl enable-linger {user}"))
     return missing
+
+
+def with_local_bin(path):
+    """PATH with ~/.local/bin first, where claude installs itself."""
+    local_bin = str(Path.home() / ".local" / "bin")
+    return path if path.split(os.pathsep)[0] == local_bin else f"{local_bin}{os.pathsep}{path}"
 
 
 def _home_path(path):
@@ -134,7 +143,8 @@ def write_config(local_dir, say):
         say("ok", f"{settings.name} kept")
     else:
         settings.write_text(minimal_config(_home_path(REPO_DIR), github_login()), encoding="utf-8")
-        say("made", f"{settings.name}, minimal")
+        firstrun.mark_pending(local_dir)  # a fresh config: the dashboard's first open shows the first-run setup
+        say("made", f"{settings.name}, minimal; the dashboard's first-run setup asks for the rest")
         wrote = True
     registry = local_dir / "projects.yaml"
     if registry.exists():
@@ -191,7 +201,7 @@ def _say(level, message):
 
 
 def main(argv=None):
-    os.environ["PATH"] = f"{Path.home() / '.local' / 'bin'}:{os.environ['PATH']}"  # where claude installs itself
+    os.environ["PATH"] = with_local_bin(os.environ["PATH"])
     parser = argparse.ArgumentParser(description="Install Kandu; the second half of bin/install.")
     parser.add_argument("--local", default=DEFAULT_LOCAL_DIR, help="config directory (default: local/)")
     parser.add_argument("--units", default=timer.UNITS_DIR, help="systemd user units directory")

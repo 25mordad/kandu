@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kandu import doctor
+from kandu import doctor, firstrun
 from kandu.config import load_config
 
 REPO = Path(__file__).resolve().parent.parent
@@ -122,6 +122,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("systemctl --user enable --now kandu-dashboard.service", self.calls())
         self.assertFalse([c for c in self.calls() if "kandu.timer" in c or "kandu-sync" in c or "kandu-bazras" in c])
         self.assertIn("http://127.0.0.1:8790", out)
+        self.assertTrue(firstrun.pending(self.copy / "local"))  # the dashboard's first open shows the first-run setup
 
     def test_a_second_run_changes_nothing_and_says_so(self):
         self.assertEqual(self.install()[0], 0)
@@ -225,6 +226,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("kandu.config", out)
         for name, text in kept.items():
             self.assertEqual((local / name).read_text(encoding="utf-8"), text)
+        self.assertFalse(firstrun.pending(local))  # an install with its own config never sees the first-run setup
 
 
 class DoctorInstallTest(unittest.TestCase):

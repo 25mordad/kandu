@@ -74,4 +74,5 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Token gauge** | In the Classic new look, the small gauge under a project's name on the meadow: its tokens today against its daily token limit, red once it reaches the limit |
 | **Calm** | A switch in the dashboard's header, each browser's own choice: nothing moves, the live stream closes and the state is read once a minute. Avoid: quiet mode, low-power mode |
 | **Language file** | One language's words for the dashboard and Kandu's messages, `kandu/languages/<code>.json`; the languages Kandu offers are the files present, and a key a file lacks shows the English text. Avoid: locale file, translation file |
+| **First-run setup** | The dashboard's page on its first open after `bin/install`, asking what the install needs before its first project: the GitHub account and owners, the default language, the theme and the usage limits. Avoid: wizard, onboarding |
 | **View address** | A dashboard view's own URL: its tab, then the task's sheet, project's settings pop-up or run's log open over it, as `/tasks/task/<owner>/<repo>/<number>`. Avoid: route, deep link |

@@ -48,6 +48,8 @@ bin/install
 
 It checks `python3`, `git`, `claude` (logged in), `gh` (logged in, with the `project` scope), `tmux` and `systemd` user services with linger. It never installs a system package or logs in by itself: for each one missing it prints one line, `missing ...; run: ...`, with the command that fixes it. Fix them and run `bin/install` again; a second run changes nothing that is already right and says so.
 
+Then open the dashboard (§4). On its first open after `bin/install` it shows the **first-run setup**: give the dashboard token (`KANDU_DASHBOARD_TOKEN` in `local/.env`), confirm the GitHub account read from `gh`, pick the owners Kandu may work in, and choose the default language, the theme and the usage limits; each comes with a recommended value. The page lists what `bin/install` still finds missing, with **Check again**, and does not finish while `claude` or `gh` is not logged in. **Finish and add a project** writes `local/kandu.yaml`, keeping its comments, and opens the "+ Project" form (§5). The setup never shows again; change those answers later in the settings tab. For an advanced setup, run `/kandu-setup` (§3) instead.
+
 Kandu always runs from its own `.venv`, never from the system Python.
 
 **By hand**, if `bin/install` cannot run on your system:

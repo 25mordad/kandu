@@ -410,7 +410,7 @@ class KandubanHandoffTest(unittest.TestCase):
         message = f"{handoff.JOB_HEAD}\n\n{job.strip()}"
         local = (self.store.flights_dir / f"{self.key}.first.md").read_text(encoding="utf-8")
         self.assertEqual(local, message)
-        there = [given for command, given in self.machines.inputs if command[0] == "ssh" and "first" in command[-1]]
+        there = [given for command, given in self.machines.inputs if command[0] == "ssh" and command[-1].endswith(".first.md")]
         self.assertEqual(there, [message])
 
     def test_a_report_is_typed_into_the_open_didban_marked_as_from_the_projects_kanduban(self):
