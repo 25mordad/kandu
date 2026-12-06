@@ -118,6 +118,8 @@ EVENT_FIELDS = {
     "machine_unreachable": ("machine", "since", "waiting"),  # the outage is long and tasks wait: the user hears
     "machine_up": ("machine", "since", "told"),              # it answers again: the outage ends
     "machine_added": ("machine",),
+    "machine_changed": ("machine", "ssh", "always_on"),
+    "machine_removed": ("machine",),
     "upstream_checked": ("remote", "branch", "behind", "ahead"),
     "upstream_check_failed": ("remote", "branch", "reason"),
     "release_read": ("repo", "tag", "url"),

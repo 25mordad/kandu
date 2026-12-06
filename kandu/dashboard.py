@@ -292,6 +292,11 @@ def _holds(card, blocker):
     return queen.names_blocker(card.body, card.repo, blocker) or queen.in_relationships(card.blocked_by, blocker)
 
 
+def _ssh_alias(reach):
+    """The SSH alias in a machine's `reach`, or None for the machine Kandu runs on."""
+    return reach[4:] if reach.startswith("ssh ") else None
+
+
 class ApiError(Exception):
     def __init__(self, status, message, extra=None):
         super().__init__(message)
@@ -1294,6 +1299,45 @@ class Api:
         self.store.record("machine_added", machine=result["machine"])
         return result
 
+    def _known_machine(self, name):
+        if not any(m.name == name for m in self.config.settings.machines):
+            raise ApiError(404, f"no machine named {name}")
+
+    def change_machine(self, query, name):
+        """Changes a machine's SSH alias or whether it is always on, through the config. A new alias is saved only
+        after the machine answers on it."""
+        self._known_machine(name)
+        always_on = query.get("always_on", [None])[0]
+        if always_on not in (None, "true", "false"):
+            raise ApiError(400, "give always_on=true or always_on=false")
+        ssh = query.get("ssh", [None])[0]
+        try:
+            with self._add_lock:
+                result = add.change_machine(name, ssh if ssh else None,
+                                            None if always_on is None else always_on == "true", self.local_dir)
+        except ConfigError as e:
+            raise ApiError(400, e.problems[0]) from None
+        except add.AddError as e:
+            raise ApiError(400, str(e)) from None
+        self.refresh_config()
+        if result["changed"]:
+            self.store.record("machine_changed", machine=name, ssh=_ssh_alias(result["reach"]),
+                              always_on=result["always_on"])
+        return next(m for m in self._machines() if m["name"] == name)
+
+    def remove_machine(self, query, name):
+        """Takes a machine out of the config: refused for the brain's own machine and while a project, archived ones
+        included, runs on it."""
+        self._known_machine(name)
+        try:
+            with self._add_lock:
+                result = add.remove_machine(name, self.local_dir)
+        except (add.AddError, ConfigError) as e:
+            raise ApiError(409, e.problems[0] if isinstance(e, ConfigError) else str(e)) from None
+        self.refresh_config()
+        self.store.record("machine_removed", machine=name)
+        return result
+
     def change_run_tmp(self, query, name):
         """Turns a machine's run temporary folder on or off, and sets its folder, through the config. The next run on
         that machine uses it."""
@@ -1620,7 +1664,7 @@ class Api:
     def _machines(self):
         """Each machine, and since when it has not answered, as the supervisor last saw it, or null while it does."""
         down = {m["machine"]: m["since"] for m in self.store.read_current().get("unreachable_machines") or []}
-        return [{"name": m.name, "always_on": m.always_on, "down_since": down.get(m.name),
+        return [{"name": m.name, "ssh": _ssh_alias(m.reach), "always_on": m.always_on, "down_since": down.get(m.name),
                  "run_tmp": m.run_tmp, "run_tmp_dir": m.run_tmp_dir}
                 for m in self.config.settings.machines]
 
@@ -1707,6 +1751,8 @@ ROUTES = [
     ("POST", "/restart", Api.restart),
     ("POST", "/machines", Api.add_machine),
     ("POST", "/machines/{name}/run-tmp", Api.change_run_tmp),
+    ("POST", "/machines/{name}/edit", Api.change_machine),
+    ("POST", "/machines/{name}/remove", Api.remove_machine),
     ("POST", "/projects/detect", Api.detect_project),
     ("POST", "/projects", Api.add_project),
     ("POST", "/wake", Api.wake),

@@ -518,7 +518,7 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   </section>
   <section data-panel="meadow" class="card meadow" hidden><div id="fieldtabs" class="fieldtabs"></div><div id="scene"></div><div id="comb" class="comb"></div><div id="legend" class="legend"></div></section>
   <section data-panel="bazras" class="list" hidden><div id="bazrasreports" class="list"></div></section>
-  <section data-panel="settings" class="list" hidden><div class="setgrid"><div class="card add-open"><div class="set-head"><button id="addopen" class="btn primary small" data-t="add_project" data-hint="add_why"></button><span class="info" data-hint="settings_about">ⓘ</span></div></div><div id="pacesettings" class="card"></div><div id="runtmpsettings" class="card"></div><div id="cleanmerged" class="card"></div></div><div id="installsettings" class="card"></div><div id="projectsettings" class="card"></div></section>
+  <section data-panel="settings" class="list" hidden><div class="setgrid"><div class="card add-open"><div class="set-head"><button id="addopen" class="btn primary small" data-t="add_project" data-hint="add_why"></button><span class="info" data-hint="settings_about">ⓘ</span></div></div><div id="pacesettings" class="card"></div><div id="machinesettings" class="card"></div><div id="runtmpsettings" class="card"></div><div id="cleanmerged" class="card"></div></div><div id="installsettings" class="card"></div><div id="projectsettings" class="card"></div></section>
   <section data-panel="days" class="list" hidden>
     <div class="card pad usage"><div class="toolbar"><h2 class="card-title" data-t="usage_title"></h2>
       <div class="usage-range"><select id="usagerange" data-t-attr="aria-label" data-t="usage_title"><option value="today" data-t="range_today"></option><option value="week" data-t="range_week"></option><option value="last7" data-t="range_last7"></option><option value="month" data-t="range_month"></option><option value="custom" data-t="range_custom"></option></select>
@@ -554,6 +554,12 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   <h2 data-t="parallel_title"></h2><p class="muted" data-t="parallel_why"></p>
   <label class="limit-field"><strong data-t="parallel_total"></strong><input id="paralleltotal" type="number" min="1" required></label>
   <h3 class="card-title" data-t="parallel_per_project"></h3><div id="parallelprojects"></div>
+  <div class="actions"><button class="btn primary" value="yes" data-t="save"></button><button class="btn" value="no" formnovalidate data-t="cancel"></button></div>
+</form></dialog>
+<dialog id="machinebox" class="small"><form method="dialog" class="dialog-body">
+  <h2><span data-t="machine_edit_title"></span> · <bdi id="machineboxname"></bdi></h2><p class="muted" data-t="machine_edit_why"></p>
+  <label class="limit-field"><span data-t="ssh_alias"></span><input id="machinessh" type="text" dir="ltr" placeholder="laptop"></label>
+  <label class="limit-field"><span data-t="always_on"></span><input id="machinealways" type="checkbox"></label>
   <div class="actions"><button class="btn primary" value="yes" data-t="save"></button><button class="btn" value="no" formnovalidate data-t="cancel"></button></div>
 </form></dialog>
 <dialog id="runtmpbox" class="small"><form method="dialog" class="dialog-body">
@@ -877,6 +883,15 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "change": "change",
   "save": "Save",
   "backup": "Backup",
+  "machines_title": "Machines",
+  "machines_why": "The machines Kandu works on. Change one's SSH alias or whether it is always on, or remove one no project runs on.",
+  "machine_local": "this machine",
+  "machine_always_on": "always on",
+  "machine_edit_title": "Machine",
+  "machine_edit_why": "A new SSH alias is saved only after the machine answers on it.",
+  "machine_saved": "{machine} saved",
+  "machine_remove": "Remove",
+  "machine_removed_msg": "{machine} removed",
   "run_tmp": "Run temporary folder",
   "run_tmp_off": "off",
   "run_tmp_title": "Run temporary folder",
@@ -1530,6 +1545,15 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "change": "تغییر",
   "save": "ذخیره",
   "backup": "پشتیبان",
+  "machines_title": "ماشین‌ها",
+  "machines_why": "ماشین‌هایی که کندو روی آن‌ها کار می‌کند. alias در SSH یک ماشین یا همیشه‌روشن بودنش را عوض کن، یا ماشینی را که هیچ پروژه‌ای روی آن اجرا نمی‌شود حذف کن.",
+  "machine_local": "همین ماشین",
+  "machine_always_on": "همیشه روشن",
+  "machine_edit_title": "ماشین",
+  "machine_edit_why": "alias تازهٔ SSH فقط وقتی ذخیره می‌شود که ماشین با آن جواب بدهد.",
+  "machine_saved": "{machine} ذخیره شد",
+  "machine_remove": "حذف",
+  "machine_removed_msg": "{machine} حذف شد",
   "run_tmp": "پوشهٔ موقت اجرا",
   "run_tmp_off": "خاموش",
   "run_tmp_title": "پوشهٔ موقت اجرا",
@@ -2164,6 +2188,8 @@ dialog.sheet[open] { display:flex; flex-direction:column; }
   "project_archived": "پروژه آرشیو شد",
   "project_restored": "پروژه از آرشیو برگشت",
   "machine_added": "ماشین اضافه شد",
+  "machine_changed": "ماشین تغییر کرد",
+  "machine_removed": "ماشین حذف شد",
   "machine_down": "ماشین جواب نداد",
   "machine_unreachable": "ماشین ساعت‌ها جواب نداده و تسک‌ها منتظرند",
   "machine_up": "ماشین دوباره جواب داد",
@@ -2980,6 +3006,48 @@ function upstreamCard(u) {
     <small>${esc(note)}<button class="textlink limit-edit" data-upstream-check>${t("upstream_check_now")}</button>${task}</small></div>`;
 }
 
+// The machines: each one's SSH alias and whether it is always on change in a pop-up; removing one asks on the
+// button itself, and the second click acts. The brain refuses while a project runs there, and for its own machine.
+function machinesCard(machines) {
+  const rows = machines.map(m => `<div class="pace-row"><span>${bdi(m.name)}</span><span class="muted">${m.ssh ? `<bdi dir="ltr">ssh ${esc(m.ssh)}</bdi>` : esc(t("machine_local"))}${m.always_on ? ` · ${esc(t("machine_always_on"))}` : ""}</span><span><button class="btn small" data-machine-edit="${esc(m.name)}">${t("change")}</button> <button class="btn small danger" data-machine-remove="${esc(m.name)}">${t("machine_remove")}</button></span></div>`);
+  return `<h2 class="card-title" title="${esc(t("machines_why"))}">${t("machines_title")}</h2>${rows.join("")}`;
+}
+
+function editMachine(button) {
+  const name = button.dataset.machineEdit, m = (lastState.machines || []).find(x => x.name === name);
+  if (!m) return;
+  const box = $("machinebox");
+  $("machineboxname").textContent = name;
+  $("machinessh").value = m.ssh || "";
+  $("machinessh").disabled = !m.ssh;
+  $("machinealways").checked = Boolean(m.always_on);
+  box.returnValue = "no";
+  box.addEventListener("close", async () => {
+    if (box.returnValue !== "yes") return;
+    const ssh = $("machinessh").value.trim();
+    const query = new URLSearchParams({always_on: $("machinealways").checked, ...(m.ssh && ssh ? {ssh} : {})});
+    if (await act(button, `/machines/${encodeURIComponent(name)}/edit?${query}`)) {
+      toast(fillIn("machine_saved", {machine: name}));
+      refreshState().catch(() => {});
+    }
+  }, {once: true});
+  box.showModal();
+}
+
+async function removeMachine(button) {
+  if (button.dataset.sure !== "true") {
+    button.dataset.sure = "true";
+    button.textContent = t("remove_sure");
+    return;
+  }
+  button.dataset.sure = "false";
+  const name = button.dataset.machineRemove;
+  if (!await act(button, `/machines/${encodeURIComponent(name)}/remove`)) { button.textContent = t("machine_remove"); return; }
+  toast(fillIn("machine_removed_msg", {machine: name}));
+  renderSettings.key = null;
+  refreshState().catch(() => {});
+}
+
 // A machine's run temporary folder: on, each run there gets its own folder inside it, removed when the run ends.
 function runTmpCard(machines) {
   const rows = machines.map(m => `<div class="pace-row"><span>${bdi(m.name)}</span><span class="muted">${m.run_tmp ? `<bdi dir="ltr">${esc(m.run_tmp_dir)}</bdi>` : esc(t("run_tmp_off"))}</span><button class="btn small" data-run-tmp="${esc(m.name)}">${t("change")}</button></div>`);
@@ -3483,6 +3551,7 @@ function renderSettings(s) {
 `;
   $("installsettings").innerHTML = installHtml(s.install_settings);
   $("cleanmerged").innerHTML = `<label title="${esc(t("weekly_pace_hint"))}"><input type="checkbox" data-weekly-pace${s.limits?.weekly_pace ? " checked" : ""}> ${t("weekly_pace")}</label><label title="${esc(t("clean_merged_hint"))}"><input type="checkbox" data-clean-merged${s.clean_merged ? " checked" : ""}> ${t("clean_merged")}</label><label title="${esc(t("reference_copy_hint"))}"><input type="checkbox" data-reference-copy${s.reference_copy ? " checked" : ""}> ${t("switch_reference_copy")}</label>`;
+  $("machinesettings").innerHTML = machinesCard(s.machines || []);
   $("runtmpsettings").innerHTML = runTmpCard(s.machines || []);
   const heads = ["setting_pause", "setting_workers", "setting_priority", "setting_tokens", "setting_auto_merge", "setting_frozen", "set_multi_user", "queen_accepts_splits", "queen_answers_one_way", "set_watch_main"];
   $("projectsettings").innerHTML = `<table class="rows"><thead><tr><th>${t("project")}</th>${heads.map(h => `<th class="fit" title="${esc(t(HEAD_HINTS[h] || h))}">${t(h)}</th>`).join("")}<th class="fit"></th></tr></thead><tbody>${body}</tbody></table>`;
@@ -4331,6 +4400,8 @@ document.addEventListener("click", e => {
   if (hit("parallel")) { changeParallel(hit("parallel")); return; }
   if (hit("backup")) { changeBackup(hit("backup")); return; }
   if (hit("run-tmp")) { changeRunTmp(hit("run-tmp")); return; }
+  if (hit("machine-edit")) { editMachine(hit("machine-edit")); return; }
+  if (hit("machine-remove")) { removeMachine(hit("machine-remove")); return; }
   if (hit("release")) { showRelease(); return; }
   if (hit("upstream-check")) { act(hit("upstream-check"), "/upstream/check").then(() => refreshState()).catch(() => {}); return; }
   if (hit("upstream-bring")) { act(hit("upstream-bring"), "/upstream/bring-in").then(answer => { if (answer) toast(t(answer.created ? "upstream_task_made" : "upstream_task_there")); return refreshState(); }).catch(() => {}); return; }

@@ -85,6 +85,8 @@ state/
 | `project_removed` | `project`: the user took a project out of Kandu, from the dashboard or with `kandu.remove` |
 | `project_renamed` | `old`, `new`: the user gave a project a new name in its settings pop-up; earlier events are read under `new` (see Rules) |
 | `machine_added` | `machine`: the user added a machine from the dashboard's form |
+| `machine_changed` | `machine`, `ssh`, `always_on`: the user changed a machine's SSH alias or whether it is always on, from the settings tab; each holds its new value |
+| `machine_removed` | `machine`: the user removed a machine from the settings tab |
 | `project_setting_changed` | `project`, `setting`, `old`, `new`: the user changed a project's setting in the dashboard's settings section; `old` is what it was, from the state or else the registry. `priority`, `daily_token_limit`, `auto_merge` and `frozen` are written in the registry |
 | `project_field_changed` | `project`, `field`, `new`: the user changed one of the project's fields in `projects.yaml` from its settings pop-up (DESIGN §1B); `new` is the value as written, never a secret value |
 | `project_rules_changed` | `project`, `field`: the user changed `repo_rules` or `queen_rules` from its settings pop-up; the text is never logged |

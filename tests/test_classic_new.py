@@ -186,6 +186,27 @@ class ServedClassicNewTest(Served):
         self.assertEqual(self.open("kandu-look=classic-new")[1], dashboard.CLASSIC_NEW_PAGE.read_bytes())
 
 
+class MachinesCardTest(unittest.TestCase):
+    """Classic new lists the machines with their SSH alias; each can be changed or removed (#180)."""
+
+    def test_each_machine_shows_its_alias_and_offers_change_and_remove(self):
+        machines = [{"name": "hive-box", "ssh": None, "always_on": True},
+                    {"name": "studio", "ssh": "studio-alias", "always_on": False}]
+        for lang in ("en", "fa"):
+            with self.subTest(lang=lang):
+                html = run_js(js(f"lang = {json.dumps(lang)};\n", line(PAGE, "const t = "), line(PAGE, "const esc = "),
+                                 line(PAGE, "const bdi = "), function(PAGE, "machinesCard"),
+                                 f"\nconsole.log(JSON.stringify(machinesCard({json.dumps(machines)})));"))
+                self.assertIn("ssh studio-alias", html)
+                self.assertIn(TEXT[lang]["machine_local"], html)
+                self.assertIn(TEXT[lang]["machine_always_on"], html)
+                self.assertIn('data-machine-edit="studio"', html)
+                self.assertIn('data-machine-remove="studio"', html)
+        self.assertNotEqual(TEXT["fa"]["machines_title"], TEXT["en"]["machines_title"])
+        self.assertIn('id="machinesettings"', PAGE)
+        self.assertIn('id="machinebox"', PAGE)
+
+
 class RunTmpTest(unittest.TestCase):
     """Classic new lists the machines' run temporary folders (#120); Change opens their pop-up."""
 
