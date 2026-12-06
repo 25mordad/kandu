@@ -230,7 +230,8 @@ class NotifierForTest(Base):
     def settings(self, adapter="telegram", language=None):
         telegram = SimpleNamespace(bot_token_env="TOKEN", chat_id_env="CHAT")
         notify_ = SimpleNamespace(adapter=adapter, telegram=telegram, events=["failure"], language=language)
-        return SimpleNamespace(notify=notify_, language="fa", supervisor=SimpleNamespace(queen=True))
+        return SimpleNamespace(notify=notify_, language="fa", supervisor=SimpleNamespace(queen=True),
+                               dashboard=SimpleNamespace(theme="hive"))
 
     def test_off(self):
         self.assertIsNone(notifier_for(self.settings("none"), self.store))
@@ -293,7 +294,7 @@ class SupervisorMainTest(Base):
         with mock.patch("sys.argv", ["supervisor"]), mock.patch.multiple(
                 "kandu.supervisor", StateStore=lambda: self.store, load_config=mock.Mock(), Supervisor=mock.Mock(),
                 open_github=mock.Mock(), Runner=mock.Mock(), _locked_cycle=cycle,
-                notifier_for=lambda settings, store: notifier):
+                notifier_for=lambda settings, store, local=None: notifier):
             supervisor.main()
         return notifier
 
@@ -308,7 +309,7 @@ class SupervisorMainTest(Base):
         with mock.patch("sys.argv", ["supervisor"]), mock.patch.multiple(
                 "kandu.supervisor", StateStore=lambda: self.store, load_config=mock.Mock(), Supervisor=mock.Mock(),
                 open_github=mock.Mock(), Runner=mock.Mock(),
-                _locked_cycle=mock.Mock(side_effect=RuntimeError), notifier_for=lambda settings, store: notifier):
+                _locked_cycle=mock.Mock(side_effect=RuntimeError), notifier_for=lambda settings, store, local=None: notifier):
             with self.assertRaises(RuntimeError):
                 supervisor.main()
         notifier.crashed.assert_called_once()

@@ -79,7 +79,7 @@ class KandubanTest(unittest.TestCase):
         machines = {"brain": SimpleNamespace(name="brain", reach="local"),
                     "builder": SimpleNamespace(name="builder", reach="ssh builder.example")}
         self.config = SimpleNamespace(machine=machines.get,
-                                      settings=SimpleNamespace(dashboard=SimpleNamespace(bind="127.0.0.1", port=8000)))
+                                      settings=SimpleNamespace(dashboard=SimpleNamespace(bind="127.0.0.1", port=8000, theme="hive")))
         self.flights = Flights(self.config, self.store, self.root / "logs", run=self.machines, clock=lambda: self.time[0],
                                spawn=lambda work: work(), projects_dir=self.root / "projects")
 

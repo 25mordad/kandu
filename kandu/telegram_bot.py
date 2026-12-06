@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from . import theme as themes
 from .notify import messages
 
 TOKEN_SHAPE = re.compile(r"\d{5,15}:[A-Za-z0-9_-]{30,60}")
@@ -105,7 +106,7 @@ def _data(*parts):
     return data if len(data.encode("utf-8")) <= CALLBACK_LIMIT else None
 
 
-def approve_markup(task, head, language):
+def approve_markup(task, head, language, theme=themes.DEFAULT, local_dir=None):
     """The button under a message about a PR that waits for the user's yes, or None when its data would not fit.
     It carries the head the message is about, so a commit pushed after the message is never approved by it."""
     if not head or len(head) < HEAD_CHARS:
@@ -113,11 +114,11 @@ def approve_markup(task, head, language):
     data = _data(APPROVE, task, head[:HEAD_CHARS])
     if data is None:
         return None
-    return {"inline_keyboard": [[{"text": _words(language)["tg_approve"], "callback_data": data}]]}
+    return {"inline_keyboard": [[{"text": _words(language, theme, local_dir)["tg_approve"], "callback_data": data}]]}
 
 
-def _words(language):
-    return messages(language)
+def _words(language, theme=themes.DEFAULT, local_dir=None):
+    return messages(language, theme, local_dir)
 
 
 def _chat_name(chat):
@@ -147,6 +148,10 @@ class Bot:
     def _language(self):
         settings = self.api.config.settings
         return settings.notify.language or settings.language
+
+    def _words(self):
+        """The messages' words in the notification language, naming roles and things in the install's theme."""
+        return _words(self._language(), self.api.theme_name(), self.api.local_dir)
 
     def secrets(self):
         telegram = self._telegram()
@@ -196,7 +201,7 @@ class Bot:
         token, chat = self.secrets()
         if not token or not chat:
             raise TelegramError("set the bot's token and the chat first")
-        call(token, "sendMessage", {"chat_id": chat, "text": _words(self._language())["tg_test"]})
+        call(token, "sendMessage", {"chat_id": chat, "text": self._words()["tg_test"]})
 
     # Taking presses.
 
@@ -242,7 +247,7 @@ class Bot:
             self.press(press, token, chat)
 
     def press(self, press, token, chat):
-        words = _words(self._language())
+        words = self._words()
         message = press.get("message") or {}
         where = str((message.get("chat") or {}).get("id", ""))
         action, _, rest = (press.get("data") or "").partition(":")
@@ -270,7 +275,8 @@ class Bot:
             return "changed"
         if action == CANCEL:
             self._answer(token, press, "")
-            self._markup(token, message, approve_markup(task, head, self._language()))
+            self._markup(token, message, approve_markup(task, head, self._language(), self.api.theme_name(),
+                                                               self.api.local_dir))
             return "cancelled"
         pr = self.api.github.find_pr(repo, int(number))
         if pr is None or pr.get("state") != "OPEN":

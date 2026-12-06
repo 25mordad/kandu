@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import text, waits
+from . import text, theme as themes, waits
 from .queen import COULD_NOT_FINISH
 
 TIMEOUT_SECONDS = 10
@@ -49,9 +49,10 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
 
 
 
-def messages(language):
-    """The notifications' words in the language, from its file (text.py); English for a key it lacks."""
-    return text.words(language, "messages")
+def messages(language, theme=themes.DEFAULT, local_dir=None):
+    """The notifications' words in the language, from its file (text.py); English for a key it lacks. Each role and
+    thing they name is the theme's word in that language (theme.py)."""
+    return text.words(language, "messages", theme, local_dir)
 
 
 class NotifyError(Exception):
@@ -174,13 +175,13 @@ def message_for(event, queen=False):
     return None
 
 
-def _render(message, language):
-    words = messages(language)
+def _render(message, language, theme=themes.DEFAULT, local_dir=None):
+    words = messages(language, theme, local_dir)
     level = LEVELS.get(message.text, STUCK)
     values = message.values | ({"what": _check_problems(message.values, words)} if message.text == "check_failed" else {})
     text = f"{MARKS[level]} {words[level]}\n" + words[message.text].format(**values)
     if message.wait:  # what it waits on, where and the next step
-        text += "".join(f"\n{line}" for line in waits.lines(message.wait, language))
+        text += "".join(f"\n{line}" for line in waits.lines(message.wait, language, theme=theme, local_dir=local_dir))
     task = message.values.get("task")
     if message.text in ("main_red", "main_green"):
         return f"{text}\nhttps://github.com/{message.values['repo']}/commits"
@@ -212,8 +213,10 @@ class Telegram:
 
 
 class Notifier:
-    def __init__(self, store, adapter, events, language, queen=False, buttons=False):
+    def __init__(self, store, adapter, events, language, queen=False, buttons=False, theme=themes.DEFAULT,
+                 local_dir=None):
         self.queen = queen
+        self.theme, self.local_dir = theme, local_dir  # whose words name Kandu's roles and things (theme.py)
         self.buttons = buttons  # an approve button under a PR that waits for the yes (telegram_bot.py)
         self.store = store
         self.adapter = adapter
@@ -248,7 +251,8 @@ class Notifier:
         from .telegram_bot import approve_markup  # here, as telegram_bot reads this module's words
         task = message.values["task"]
         reviewed = self.store.last_event("review_finished", task=task)  # the head the yes is asked for
-        return approve_markup(task, reviewed and reviewed.get("head_sha"), self.language)
+        return approve_markup(task, reviewed and reviewed.get("head_sha"), self.language, self.theme,
+                              self.local_dir)
 
     def tell(self, message):
         if message.kind not in self.events:
@@ -258,7 +262,7 @@ class Notifier:
                 if message.key is not None and self._told(message):
                     return
                 markup = self._buttons(message)
-                text = _render(message, self.language)
+                text = _render(message, self.language, self.theme, self.local_dir)
                 self.adapter.send(text, markup) if markup else self.adapter.send(text)
             except Exception as e:
                 reason = str(e) if isinstance(e, NotifyError) else type(e).__name__
@@ -267,11 +271,13 @@ class Notifier:
             self.store.record("notification_sent", kind=message.kind, key=message.key)
 
 
-def notifier_for(settings, store):
-    """Returns the configured notifier, or None when notifications are off."""
+def notifier_for(settings, store, local_dir=None):
+    """Returns the configured notifier, or None when notifications are off. It speaks in the install's theme, found
+    among the shipped ones and those in `local_dir`."""
     notify = settings.notify
     if notify.adapter == "none":
         return None
     adapter = Telegram(notify.telegram.bot_token_env, notify.telegram.chat_id_env)
     return Notifier(store, adapter, notify.events, notify.language or settings.language, settings.supervisor.queen,
-                    getattr(notify.telegram, "buttons", False))
+                    getattr(notify.telegram, "buttons", False), themes.chosen(settings.dashboard.theme, local_dir),
+                    local_dir)

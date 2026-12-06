@@ -2425,7 +2425,7 @@ def main():
     if args.dry_run:
         print("\n".join(supervisor.dry_run()))
         return 0
-    notifier = notifier_for(config.settings, store)
+    notifier = notifier_for(config.settings, store, args.local)
     if notifier is not None:
         store.listeners.append(notifier.on_event)
     try:

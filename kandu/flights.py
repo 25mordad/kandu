@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import didban, ghmeter, merge, queen, questions, sessions, text
+from . import didban, ghmeter, merge, queen, questions, sessions, text, theme
 from .config import DidbanBrain, DidbanConfig
 from .github import GitHubError
 from .runner import DEFAULT_LOGS_DIR, SSH_FAILED, Host, repo_path
@@ -30,6 +30,8 @@ KANDUBAN_FILE = didban.REPO_DIR / "prompts" / "kanduban.md"
 READING_FILE = didban.REPO_DIR / "prompts" / "reading.md"
 CARDS_FILE = didban.REPO_DIR / "prompts" / "cards.md"  # Not for Didban, which stays off board state.
 DIDBAN = "didban"
+# The theme's words a session is given, by Kandu's own: every role and thing, not the queen's pronouns (theme.py).
+PRONOUNS = ("queen_she", "queen_her")
 ZANBOURDAR = "zanbourdar"
 URL = re.compile(r"https://claude\.ai/code/session_\w+")
 TRUST = "Yes, I trust this folder"  # Claude asks this in a folder it has not seen, and "no" is the default.
@@ -89,8 +91,9 @@ def _in_thread(work):
 
 class Flights:
     def __init__(self, config, store, logs_dir=DEFAULT_LOGS_DIR, run=subprocess.run, clock=time.time,
-                 spawn=_in_thread, projects_dir=None, github=None):
+                 spawn=_in_thread, projects_dir=None, github=None, local_dir=None):
         self.config = config
+        self.local_dir = local_dir  # the install's config folder, where its own themes live (theme.py)
         self.github = github  # Kandu's copy of GitHub: the task's column, its PR and whether its issue is open
         self.store = store
         self.logs_dir = Path(logs_dir)
@@ -232,10 +235,23 @@ class Flights:
         state, message = didban.check_brain(brain)
         prompt = didban.system_prompt(DidbanConfig(brain=brain), didban.STATUS[state].format(message),
                                       **didban.waiting(brain, state), language=text.english_name(language), project=project)
-        prompt = "\n".join([prompt, reading(self.config, cards=False)])
+        prompt = "\n".join([prompt, *self._names(language, "didban"), reading(self.config, cards=False)])
         args = ["claude", "--session-id", session, "--name", didban.SESSION_NAME,
                 "--remote-control", didban.SESSION_NAME, "--disallowedTools", didban.BLOCKED_TOOLS]
         return args, prompt, didban.REPO_DIR, None
+
+    def _names(self, language, role):
+        """The line that tells a session the install's theme: what it calls itself and Kandu's roles and things when
+        it talks to the user, in the user's language. None with Hive, whose words are Kandu's own; its prompts,
+        GitHub, commits and code keep Kandu's words whatever the theme (ADR 0003)."""
+        name = theme.chosen(self.config.settings.dashboard.theme, self.local_dir)
+        if name == theme.DEFAULT:
+            return []
+        own, kandus = theme.vocabulary(name, language, self.local_dir), theme.vocabulary()
+        words = "; ".join(f"{kandus[key]} = {own[key]}" for key in kandus if key not in PRONOUNS and key in own)
+        return [f"- The user sees Kandu in its {name} theme. When you talk to the user, introduce yourself as "
+                f"{own[role]}, and name Kandu's roles and things by the theme's words, Kandu's word = the theme's: "
+                f"{words}. In your prompts, GitHub, commits and code they keep Kandu's words."]
 
     def _zanbourdar(self, session, language, first=None):
         name = "Kandu Zanbourdar"
@@ -245,7 +261,7 @@ class Flights:
                  f"- Kandu's live install, where you start: `{didban.REPO_DIR}`. Its config is in `local/` there.",
                  f"- Its run logs: `{self.logs_dir}`.",
                  f"- Kandu's API: `{api_url(self.config)}`.",
-                 f"- Speak {text.english_name(language)} with the user."]
+                 f"- Speak {text.english_name(language)} with the user.", *self._names(language, "zanbourdar")]
         return args, "\n".join(lines), didban.REPO_DIR, first
 
     def _kanduban(self, session, project, machine, host, language, first=None):
@@ -275,7 +291,7 @@ class Flights:
                  f"run in Kandu's live install on the brain, `{didban.REPO_DIR}`"
                  + (f", from machine `{machine.name}` if the brain can be reached from there; if it cannot, end with "
                     "the report as your last message and say it did not reach Didban." if host.ssh_target else "."),
-                 f"- Speak {text.english_name(language)} with the user."]
+                 f"- Speak {text.english_name(language)} with the user.", *self._names(language, "kanduban")]
         prompt = "\n".join(lines)
         if host.ssh_target is None:
             return args, prompt, Path(folder).expanduser(), first
@@ -367,7 +383,7 @@ class Flights:
                  f"- Kandu is installed at `{didban.REPO_DIR}`. The project's memory is `local/memory/{project.name}.md` there.",
                  f"- Its run logs, in `{self.logs_dir}`: {', '.join(f'`{r}.jsonl`' for r in runs) or 'none'}.",
                  f"- Kandu's API: `{api}`.",
-                 f"- Speak {text.english_name(language)} with the user."]
+                 f"- Speak {text.english_name(language)} with the user.", *self._names(language, "free_flight")]
         if machine.reach != "local":
             lines.insert(5, f"- Reach that machine with: `{machine.reach}`.")
         lines += ["", "## Its state, by Kandu's records", *state_lines(state)]

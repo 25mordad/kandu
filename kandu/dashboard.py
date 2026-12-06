@@ -324,7 +324,7 @@ class Api:
         self.start_cycle = start_cycle
         self.timer_on = timer_on
         self.local_dir = local_dir
-        self.flights = flights_ or flights.Flights(config, store, logs_dir, github=github)
+        self.flights = flights_ or flights.Flights(config, store, logs_dir, github=github, local_dir=local_dir)
         self.restart_kandu = restart
         self.reachable_owners = owners
         self.backup_timer = backup_timer

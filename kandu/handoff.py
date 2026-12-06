@@ -119,7 +119,7 @@ def main():
         return 0
     try:
         config = load_config(args.local)
-        flights = Flights(config, store, spawn=lambda work: work())
+        flights = Flights(config, store, spawn=lambda work: work(), local_dir=args.local)
         text = sys.stdin.read()
         if args.project is None:  # Zanbourdar, as before the Kanduban could take a job.
             print(hand_job(flights, text, args.language) if args.command == "job" else save_report(flights, text))

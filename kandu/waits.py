@@ -5,7 +5,7 @@ reasons Kandu records for a held merge (`merge.merge_waits` and the supervisor),
 """
 import re
 
-from . import text
+from . import text, theme as themes
 from .merge import FAILED
 
 YES, CHECK, BLOCKER, DECISION, UNKNOWN = "yes", "check", "blocker", "decision", "unknown"
@@ -96,10 +96,10 @@ def settled(reason):
     return from_reasons(holds) if holds else yes()
 
 
-def lines(wait, language, step=True):
+def lines(wait, language, step=True, theme=themes.DEFAULT, local_dir=None):
     """The wait in plain words: what it waits on, where the problem is, and the next step. `step` False leaves the
     step out, when an agent's note already says it."""
-    words = text.words(language, "waits")
+    words = text.words(language, "waits", theme, local_dir)
     on, where = wait["on"], []
     first = wait["checks"][0] if wait["checks"] else None
     if on == CHECK:
