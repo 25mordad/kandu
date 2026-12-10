@@ -108,6 +108,7 @@ CHANGE_QUERY = costed(f"""query($owner: String!, $name: String!, $number: Int!) 
 }}""")
 REPO_ISSUE_LIMIT = 500
 OPEN_PR_LIMIT = 100
+UPSTREAM_ISSUE_LIMIT = 100
 CONTENT_QUERY = costed("query($url: URI!) { resource(url: $url) { ... on Issue { id } ... on PullRequest { id } } }")
 ADD_ITEM = ("mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) "
             "{ item { id } } }")
@@ -659,6 +660,11 @@ class GitHub:
 
     def issue_text(self, repo, number):
         return self._json(["issue", "view", str(number), "--repo", repo, "--json", "title,body,url"])
+
+    def open_issues(self, repo, limit=UPSTREAM_ISSUE_LIMIT):
+        """Each open issue of `repo`, as {"number", "title"}; PRs are not issues here."""
+        return self._json(["issue", "list", "--repo", repo, "--state", "open", "--limit", str(limit),
+                           "--json", "number,title"])
 
     def issue_is_open(self, repo, number):
         data = self._json(["issue", "view", str(number), "--repo", repo, "--json", "state"])
