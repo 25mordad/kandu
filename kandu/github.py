@@ -537,6 +537,11 @@ class GitHub:
                 return made
             raise GitHubError(f"{e}; no issue was made, so running it again is safe") from e
 
+    def create_bug_report(self, repo, title, body):
+        """Files a bug report on Kandu's public repo, usually not the user's own, and returns its URL. It creates
+        and adds no label, which only the repo's maintainers may do; a lost answer is looked for as above."""
+        return self.create_issue(repo, title, body, spec=True)
+
     def _made_just_now(self, repo, title, body):
         """The URL of the newest issues' one with exactly this title and body, or None."""
         newest = self._json(["api", f"repos/{repo}/issues?state=all&sort=created&direction=desc&per_page=10"])

@@ -169,7 +169,7 @@ To update: `git fetch upstream && git merge upstream/main`, then `git push origi
 
 ## Reporting a bug in Kandu
 
-A bug in Kandu itself is reported as an issue on the public repo: [github.com/25mordad/kandu/issues](https://github.com/25mordad/kandu/issues), with its bug report template. The issue is public, so leave your own setup out of it. From your install, `.venv/bin/python -m kandu.bug_report --title "..." < body.md` checks the title and body against the private guard's terms, then prints them and the repo `upstream.remote` points to. It sends nothing: you file the issue yourself.
+A bug in Kandu itself is reported as an issue on the public repo: [github.com/25mordad/kandu/issues](https://github.com/25mordad/kandu/issues), with its bug report template. The issue is public, so leave your own setup out of it. From your install, `.venv/bin/python -m kandu.bug_report --title "..." < body.md` checks the title and body against the private guard's terms, then prints them and the repo `upstream.remote` points to. It sends nothing: you file the issue yourself, or run it again with `--yes` to file it on that repo and get its URL. It refuses and sends nothing on a private term, naming its line, and when `upstream.remote` is missing or not on GitHub. A report can also be filed through Didban: describe the bug in Kandu, and it offers to report it, writes it in English, shows you the final text, and files it with `--yes` only on your yes to that text.
 
 ## Setup — by conversation
 

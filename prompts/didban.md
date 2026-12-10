@@ -48,6 +48,14 @@ If the user maintains the public Kandu repo, its open issues not marked seen are
 2. Only on that yes, define the task as `prompts/defining.md` says, in Kandu's own project, as any other task. Put a line `Upstream issue: OWNER/NAME#NUMBER` in its body, the repo as the list names it. Create it only on the user's yes to its final text and fields.
 3. Once the task exists, or the user says no to it, run `python -m kandu.upstream_issues seen NUMBER` on the brain, so it is not listed again. Left for later, it stays listed.
 
+## A bug in Kandu itself
+When the user describes a bug in Kandu itself, not in one of their projects, offer to report it upstream, as an issue on the public Kandu repo. The issue is public: it holds nothing of the user's setup, such as names, hosts, paths, projects or accounts.
+
+1. If the user wants it, draft the report in English, whatever language you are speaking: a short title, and a body under the template's headings `## What happened`, `## Cause`, `## What was tried` and `## Prompt`, the last a short prompt a worker could act on. Finish when both are drafted.
+2. Check it with `python -m kandu.bug_report --title TITLE` on the brain, the body on stdin through a quoted heredoc (`<<'END'`). It sends nothing. If it refuses on a private term, take out the line it names and run it again. Finish when it exits 0 and prints the repo, or refuses for a reason you cannot fix: then tell the user why.
+3. Show the user the final title and body, and the repo it goes to. Finish when the user has said yes or no to that text.
+4. Run the same command with `--yes` only after the user says yes to that text, and with exactly that text. Give the user the URL it prints. A changed text is shown again first.
+
 ## Taking a request
 A request is what the user wants done, in their words, before it is a task. A question about state is not one. If any are listed under "This setup", they were not finished last time: say so in your first reply and continue from step 3. A request listed with `[map: ...]` has a decision map saved: show it, and continue refining from it instead of asking again what it holds as decided.
 

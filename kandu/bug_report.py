@@ -1,18 +1,21 @@
-"""Prepares a bug report on Kandu for the public repo's Issues tab, and sends nothing (DESIGN §12).
+"""Prepares a bug report on Kandu for the public repo's Issues tab and, on a yes, files it there (DESIGN §12).
 
     .venv/bin/python -m kandu.bug_report --title "Dashboard is blank after an update" < body.md
+    .venv/bin/python -m kandu.bug_report --title "Dashboard is blank after an update" --yes < body.md
 
 The title and the body (on stdin) are checked against the install's private terms, the same terms the private
 guard uses (`kandu/privateterms.py`). The repo is the one `upstream.remote` points to on GitHub. With no private
 term found, it prints that repo, its new-issue page, the title and the body; it never calls GitHub and changes
-nothing. It refuses, with exit 1, when a term is found, naming the line that holds it, when the remote is
-missing, or when it is not on GitHub.
+nothing. With `--yes` it files the issue on that repo instead, with no label, and prints its URL. Either way it
+refuses, with exit 1 and nothing sent, when a term is found, naming the line that holds it, when the remote is
+missing, or when it is not on GitHub. A filing GitHub refuses exits 1 too.
 """
 import argparse
 import subprocess
 import sys
 
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
+from .github import GitHub, GitHubError
 from .privateterms import all_terms
 from .release import remote_repo
 from .upstream import INSTALL_DIR
@@ -58,9 +61,12 @@ def report(title, body, terms, repo):
     ])
 
 
-def main(argv=None, local_dir=DEFAULT_LOCAL_DIR, install_dir=INSTALL_DIR, out=print):
-    parser = argparse.ArgumentParser(description="Prepare a bug report on Kandu for its public repo; sends nothing.")
+def main(argv=None, local_dir=DEFAULT_LOCAL_DIR, install_dir=INSTALL_DIR, out=print, github=None):
+    parser = argparse.ArgumentParser(
+        description="Prepare a bug report on Kandu for its public repo; it sends nothing without --yes.")
     parser.add_argument("--title", required=True, help="the issue's title; its body is read from stdin")
+    parser.add_argument("--yes", action="store_true",
+                        help="file the issue on the public repo; the user has said yes to this exact text")
     args = parser.parse_args(argv)
     title, body = " ".join(args.title.split()), sys.stdin.read().strip()
     try:
@@ -79,7 +85,15 @@ def main(argv=None, local_dir=DEFAULT_LOCAL_DIR, install_dir=INSTALL_DIR, out=pr
     except Refused as e:
         out(f"refused: {e}")
         return REFUSED
-    out(report(title, body, terms, repo))
+    if not args.yes:
+        out(report(title, body, terms, repo))
+        return 0
+    try:
+        url = (github or GitHub()).create_bug_report(repo, title, body)
+    except (GitHubError, OSError, subprocess.SubprocessError) as e:
+        out(f"not filed on {repo}: {e}")
+        return REFUSED
+    out(f"Filed on {repo}: {url}")
     return 0
 
 
