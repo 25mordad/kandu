@@ -54,6 +54,7 @@ STOPPED_BY_USER = "stopped by the user"
 CUT_OFF = "cycle time ran out while an agent was running"
 RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itself"
 WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
+WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
 WAITS_FOR_TEST_RUN = waits.TEST_RUN_BUSY
 ROOT = Path(__file__).resolve().parent.parent
 UNREAD_PR_BODY = ("The worker pushed this branch, but Kandu could not read its last message, so this description "
@@ -142,16 +143,17 @@ def _registered_items(config, github, paused):
                 yield project, item
 
 
-def read_tasks(config, github, paused=()):
+def read_tasks(config, github, paused=(), last_of=lambda key: None):
     """Returns the tasks the loop may work on: registered, not paused, and open.
 
-    A blocker does not hold back the work, only the merge (`_merge_waits`).
+    A `Ready` task waits to start until its blockers are done (`waits_to_start`). Once work started, a blocker
+    added later holds back only the merge (`_merge_waits`). `last_of` is as in `open_blockers`.
     """
     tasks = []
     for project, item in board_items(config, github, paused):
         if item.status not in (READY, *RESUMED):
             continue
-        if item.status == READY and not _can_start(github, item):
+        if item.status == READY and (not _can_start(github, item) or waits_to_start(github, item, last_of)):
             continue
         tasks.append(_task(project, item))
     return sorted(tasks, key=lambda t: t.order)
@@ -179,6 +181,21 @@ def open_blockers(github, repo, issue, last_of=lambda key: None):
     keys = dict.fromkeys(last_of(key) or key for key in (f"{r}#{n}" for r, n in task_blockers(issue["body"], repo, issue.get("blocked_by"))))
     pairs = [key.rpartition("#") for key in keys]
     return [f"{r}#{n}" for r, _, n in pairs if github.issue_is_open(r, int(n))]
+
+
+def waits_to_start(github, item, last_of=lambda key: None):
+    """The open blockers a card waits for before its work starts, or [] when it may start or has started.
+
+    Only a `Ready` card with no PR waits: work that started keeps going, and only its merge waits for a blocker
+    added since. Slices are each blocked by the one before, so they start one after another.
+    """
+    if item.status != READY or github.find_pr(item.repo, item.number) is not None:
+        return []
+    return open_blockers(github, item.repo, {"body": item.body, "blocked_by": item.blocked_by}, last_of)
+
+
+def start_wait_reason(blockers):
+    return waits.REASONS_APART.join(WAITS_TO_START.format(key) for key in blockers)
 
 
 # What ends a hold in her view: a new head, a dropped blocker, a new merge decision or a worker's step.
@@ -219,10 +236,10 @@ def merge_retry(events, key):
     return None
 
 
-def _at_work(item, events, github):
+def _at_work(item, events, github, last_of=lambda key: None):
     """A worker builds it or is about to. A review takes no worker's place, nor does a merge held only by blockers,
-    nor a `Ready` card whose issue is closed, which the loop never starts."""
-    if item.status == READY and not _can_start(github, item):
+    nor a `Ready` card whose issue is closed, which the loop never starts, nor one that waits for its blockers."""
+    if item.status == READY and (not _can_start(github, item) or waits_to_start(github, item, last_of)):
         return False
     return item.status in (READY, IN_PROGRESS) and not _held_by_blockers(events, f"{item.repo}#{item.number}")
 
@@ -276,8 +293,23 @@ class Supervisor:
 
     def _read_tasks(self):
         specs = tasks.specs(self.store)
-        return [task for task in read_tasks(self.config, self.github, self.store.paused_projects())
+        return [task for task in read_tasks(self.config, self.github, self.store.paused_projects(), self._last_of)
                 if task.key not in specs]
+
+    def _last_of(self, key):
+        return tasks.last_slice(self.store, key)
+
+    def _tell_start_waits(self):
+        """A `Ready` card that waits for its blockers is recorded once for each set of them (`start_waits`), so
+        the queen judges it once and its card says what it waits for. It costs no agent run."""
+        for project, item in self._board_items():
+            blockers = waits_to_start(self.github, item, self._last_of)
+            if not blockers:
+                continue
+            key, reason = f"{item.repo}#{item.number}", start_wait_reason(blockers)
+            last = self.store.last_event("decision", task=key)
+            if last is None or (last["decision"], last["reason"]) != ("start_waits", reason):
+                self.store.record("decision", task=key, project=project.name, decision="start_waits", reason=reason)
 
     def _sent_on(self):
         """Tasks outside the working columns that the queen sent a worker or a checker to."""
@@ -1804,7 +1836,11 @@ class Supervisor:
         for item in items:
             key = f"{item.repo}#{item.number}"
             retry = merge_retry(events, key)
-            if retry is not None:
+            blockers = waits_to_start(self.github, item, self._last_of)
+            if blockers:
+                waiting.append({"task": key, "status": item.status, "why": start_wait_reason(blockers),
+                                "stopped_for_a_loop": queen.waits_after_loop(events, key)})
+            elif retry is not None:
                 waiting.append({"task": key, "status": item.status, "why": RETRYING, "next_try": retry["next_try"],
                                 "stopped_for_a_loop": queen.waits_after_loop(events, key)})
             elif (item.status in (BLOCKED, NEEDS_INFO, IN_REVIEW) or _held_by_blockers(events, key)) and key in why:
@@ -1838,7 +1874,7 @@ class Supervisor:
                 "tokens_today": self.store.tokens_counted(today, project=project.name),
                 "daily_token_limit": project.daily_token_limit,
                 "max_parallel_workers": project.max_parallel_workers,
-                "at_work": sum(1 for item in ours if _at_work(item, events, self.github)),
+                "at_work": sum(1 for item in ours if _at_work(item, events, self.github, self._last_of)),
                 "first_in_line": self._first_in_line(project, board, backlog),
                 "waiting": self._waiting(ours, events),
                 "backlog": [{"task": f"{item.repo}#{item.number}", "title": item.title, "priority": item.priority,
@@ -2328,6 +2364,7 @@ class Supervisor:
                 self._size_backlog()
                 self._watch_main()
                 self._tell_stuck_cards()
+                self._tell_start_waits()
                 self._queen()
             except (GitHubError, RunnerError) as e:
                 self.queen_trouble = type(e).__name__

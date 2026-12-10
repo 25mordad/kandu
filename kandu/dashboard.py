@@ -143,7 +143,7 @@ def task_statuses(events):
         elif kind == "user_resumed" or (kind == "queen_decided" and event["action"] in queen.LIMITED):
             seen.update(ended=False, approved=False, waits=0, no_commit=None)
             say("fine")
-        elif kind == "task_picked" and seen["ended"]:
+        elif kind == "task_picked" and (seen["ended"] or seen["status"]["why"] == "start_waits"):
             seen.update(ended=False, waits=0, no_commit=None)
             say("fine")
         elif kind == "loop_stopped":
@@ -174,6 +174,8 @@ def task_statuses(events):
             elif decision in SETTLED and seen["stuck"]:
                 seen["no_commit"] = None  # Kandu took the PR as it is, so the round that pushed nothing is behind it
                 settled(reason)
+            elif decision == "start_waits":
+                say("fine", "start_waits", reason)
             elif decision == "merge_waits":
                 reasons = reason.split(REASONS_APART)
                 problems = [r for r in reasons if r in MERGE_PROBLEMS]

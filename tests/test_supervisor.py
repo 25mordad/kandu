@@ -842,10 +842,96 @@ class SelectionTest(Base):
         self.github.add(1)
         self.assertEqual(self.keys(), [])
 
-    def test_a_blocker_does_not_hold_back_the_work(self):
+    def test_an_open_blocker_holds_back_the_start(self):
         self.github.add(1, body="## Blocked by\n#2\n")
         self.github.open_issues.add((REPO, 2))
-        self.assertEqual(self.keys(), [f"{REPO}#1"])
+        self.assertEqual(self.keys(), [])
+
+    def test_a_task_already_at_work_keeps_working_when_a_blocker_is_added(self):
+        self.github.add(1, "In progress", body="## Blocked by\n#2\n")
+        self.github.add(3, "Ready", body="## Blocked by\n#2\n")
+        self.github.prs[(REPO, 3)] = {"number": 30, "state": "OPEN"}  # its work started before the blocker came
+        self.github.open_issues.add((REPO, 2))
+        self.assertEqual(self.keys(), [f"{REPO}#1", f"{REPO}#3"])
+
+
+class StartGateTest(Base):
+    """A `Ready` task with an open blocker does not start until all its blockers are done."""
+
+    def keys(self):
+        return [t.key for t in self.sup._read_tasks()]
+
+    def test_a_blocker_under_blocked_by_holds_the_start_until_it_is_done(self):
+        self.github.add(1, body="## Blocked by\n#2\n#3\n")
+        self.github.open_issues.update({(REPO, 2), (REPO, 3)})
+        self.assertEqual(self.keys(), [])
+        self.github.open_issues.discard((REPO, 2))
+        self.assertEqual(self.keys(), [])
+        self.github.open_issues.discard((REPO, 3))
+        self.assertEqual(self.keys(), [KEY])
+
+    def test_a_github_blocked_by_relationship_holds_the_start(self):
+        self.github.add(1, body="## Goal\nx\n", blocked_by=[{"repo": OTHER_REPO, "number": 4}])
+        self.github.open_issues.add((OTHER_REPO, 4))
+        self.assertEqual(self.keys(), [])
+        self.github.open_issues.discard((OTHER_REPO, 4))
+        self.assertEqual(self.keys(), [KEY])
+
+    def test_a_split_blocker_stands_for_its_last_slice(self):
+        self.github.add(1, body="## Blocked by\n#2\n")
+        self.store.record("task_split", task=f"{REPO}#2", project="website", children=[f"{REPO}#7", f"{REPO}#8"])
+        self.github.open_issues.update({(REPO, 2), (REPO, 8)})
+        self.assertEqual(self.keys(), [])
+        self.github.open_issues.discard((REPO, 8))  # the split task stays open until its last slice merges
+        self.assertEqual(self.keys(), [KEY])
+
+    def test_slices_of_a_split_start_one_after_another(self):
+        first, second, third = f"{REPO}#7", f"{REPO}#8", f"{REPO}#9"
+        self.store.record("task_split", task=f"{REPO}#2", project="website", children=[first, second, third])
+        self.github.add(7, body="## Blocked by\nnone\n")
+        self.github.add(8, body="## Blocked by\n#7\n")  # each slice is blocked by the one before it
+        self.github.add(9, body="## Blocked by\n#8\n")
+        self.assertEqual(self.keys(), [first])
+        self.github.open_issues.discard((REPO, 7))
+        self.assertEqual(self.keys(), [second])
+        self.github.open_issues.discard((REPO, 8))
+        self.assertEqual(self.keys(), [third])
+
+    def test_a_waiting_task_runs_no_agent_and_starts_by_itself_once_its_blocker_is_done(self):
+        self.github.add(1, body="## Blocked by\n#2\n")
+        self.github.open_issues.add((REPO, 2))
+        self.cycle()
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual(self.github.status(1), "Ready")
+        self.github.open_issues.discard((REPO, 2))
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 1)
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def test_a_waiting_task_takes_no_workers_place(self):
+        self.config.settings.supervisor.max_parallel_workers = 1
+        self.config.projects[0].max_parallel_workers = 1
+        self.github.add(1, body="## Blocked by\n#5\n")
+        self.github.add(3)
+        self.github.open_issues.add((REPO, 5))
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(3)), ("Ready", "Blocked"))
+
+    def test_the_wait_is_recorded_once_for_each_set_of_blockers(self):
+        self.github.add(1, body="## Blocked by\n#2\n")
+        self.github.open_issues.add((REPO, 2))
+        self.cycle()
+        self.cycle()
+        self.assertEqual([e["reason"] for e in self.decisions("start_waits")],
+                         [f"blocker {REPO}#2 is not done yet"])
+        self.github.edit_issue(REPO, 1, "", "## Blocked by\n#2\n#3\n")
+        self.github.open_issues.add((REPO, 3))
+        self.cycle()
+        self.assertEqual([e["reason"] for e in self.decisions("start_waits")][-1],
+                         f"blocker {REPO}#2 is not done yet; blocker {REPO}#3 is not done yet")
 
     def test_reviews_take_no_workers_place(self):
         self.config.settings.supervisor.max_parallel_workers = 1
@@ -1429,6 +1515,28 @@ class QueenAtWorkTest(Base):
                          [(f"{REPO}#1", "website", "its issue is closed")])
         message = notify.message_for(stuck[0])
         self.assertEqual((message.kind, message.text), ("failure", "card_stuck"))
+
+    def test_a_ready_task_that_waits_for_its_blocker_is_not_at_work_and_is_listed_as_waiting(self):
+        self.github.add(2, "Backlog")
+        self.github.add(1, "Ready", body="## Blocked by\n#2\n")
+        self.github.add(3, "Ready")
+        view = self.view()
+        self.assertEqual(view["at_work"], 1)
+        waiting = [w for w in view["waiting"] if w["task"] == KEY]
+        self.assertEqual(len(waiting), 1)
+        self.assertEqual(waiting[0]["why"], f"blocker {REPO}#2 is not done yet")
+
+    def test_she_judges_a_task_that_waits_to_start_once_not_every_cycle(self):
+        self.github.add(1, "Ready", body="## Blocked by\n#2\n")
+        self.github.open_issues.add((REPO, 2))  # not on the board: only the wait can wake her
+        looks = lambda: [r for r in self.runner.runs if r.schema == agents.QUEEN_SCHEMA]
+        self.runner.steps = [json.dumps({"brief": "It waits for its blocker.", "decisions": []})]
+        self.cycle()
+        self.assertEqual(len(looks()), 1)
+        self.assertIn(KEY, looks()[0].prompt)
+        self.cycle()
+        self.assertEqual(len(looks()), 1)
+        self.assertEqual(self.runner.runs, looks())  # no worker ran for it
 
     def test_a_task_in_review_is_not_at_work(self):
         self.github.add(1, "In review")
@@ -2598,7 +2706,7 @@ class MergeTest(Base):
         self.assertIn("Keep it?", self.sup._merge_waits(task, pr))
 
     def test_a_pr_merges_only_after_its_blockers(self):
-        self.github.add(5, body="## Blocked by\n#2\n")
+        self.github.add(5, "In progress", body="## Blocked by\n#2\n")
         self.github.open_issues.add((REPO, 2))
         task = next(t for t in read_tasks(self.config, self.github) if t.number == 5)
         self.store.record("review_finished", task=task.key, project="website", run_id="r", round=1, head_sha=SHA1,
@@ -2612,7 +2720,7 @@ class MergeTest(Base):
         self.assertNotIn(f"blocker {REPO}#2 is not merged yet", self.sup._merge_waits(task, pr))
 
     def blocked_task(self, body, blocked_by=()):
-        self.github.add(5, body=body, blocked_by=blocked_by)
+        self.github.add(5, "In progress", body=body, blocked_by=blocked_by)
         task = next(t for t in read_tasks(self.config, self.github) if t.number == 5)
         self.store.record("review_finished", task=task.key, project="website", run_id="r", round=1, head_sha=SHA1,
                           findings=0, blockers=0, door="two-way", criteria_met=True, wait_for_user=[], user_brief=None)
@@ -2672,7 +2780,7 @@ class MergeTest(Base):
         self.assertFalse([r for r in self.sup._merge_waits(task, pr) if r.startswith("blocker ")])
 
     def test_the_worker_is_told_of_an_open_relationship_blocker(self):
-        self.github.add(6, blocked_by=[{"repo": OTHER_REPO, "number": 4}])
+        self.github.add(6, "In progress", blocked_by=[{"repo": OTHER_REPO, "number": 4}])  # added after it started
         self.github.open_issues.add((OTHER_REPO, 4))
         task = next(t for t in read_tasks(self.config, self.github) if t.number == 6)
         self.sup.workers[task.key] = {}
