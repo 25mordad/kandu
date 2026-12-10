@@ -348,6 +348,21 @@ class Supervisor:
         tasks = self._read_tasks()
         return tasks + self._merged_elsewhere(tasks)
 
+    def _close_closed_cards(self):
+        """A `Backlog` or `Ready` card whose issue is closed goes to `Done` by itself, with a decision that says why.
+
+        The issue's state is read from the copy, and the user is not told. A card with an open PR stays where it is,
+        and a `Ready` one whose PR merged lands instead (`_merged_elsewhere`)."""
+        for project, item in self._board_items():
+            if item.status not in (BACKLOG, READY) or _can_start(self.github, item):
+                continue
+            pr = self.github.find_pr(item.repo, item.number)
+            if pr is not None and (pr["state"] == "OPEN" or item.status == READY and pr["state"] == "MERGED"):
+                continue
+            task = _task(project, item)
+            self._decide(task, "closed_card", "its issue is closed")
+            self._move(task, DONE)
+
     def _tell_stuck_cards(self):
         """A `Ready` card whose issue is closed is never driven: the user hears of it once, with why. One whose PR
         merged lands anyway (`_merged_elsewhere`), so it is not stuck."""
@@ -1632,6 +1647,8 @@ class Supervisor:
             key = f"{item.repo}#{item.number}"
             if self._is_paused(project) or item.status != BACKLOG or split.current_size(self.store, key) is not None:
                 continue
+            if not _can_start(self.github, item):  # a closed issue costs no splitter run
+                continue
             if self.store.tokens_counted(today, project=project.name) >= project.daily_token_limit:
                 continue
             if not self._reachable(project.machine):
@@ -2396,6 +2413,7 @@ class Supervisor:
             try:
                 self._close_groups()
                 self._close_specs()
+                self._close_closed_cards()
                 self._size_backlog()
                 self._watch_main()
                 self._tell_stuck_cards()

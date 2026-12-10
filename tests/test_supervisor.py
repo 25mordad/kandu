@@ -1520,9 +1520,10 @@ class QueenAtWorkTest(Base):
         driven = [t for t in self.new_supervisor()._read_tasks() if t.status in ("Ready", "In progress")]
         self.assertEqual(len(driven), 2)
 
-    def test_a_closed_ready_card_is_told_once_as_stuck(self):
+    def test_a_closed_ready_card_with_an_open_pr_is_told_once_as_stuck(self):
         self.config.settings.supervisor.queen = False
         self.github.add(1, "Ready")
+        self.github.open_pr(REPO, 1, SHA1, state="OPEN")
         self.github.open_issues.discard((REPO, 1))
         self.cycle()
         self.cycle()
@@ -3834,7 +3835,11 @@ class MergedInAnyColumnTest(Base):
                 self.card(column, state="CLOSED", issue_open=False)
                 self.cycle()
                 self.assertEqual(self.runner.commands, [])
-                self.assertNotEqual(self.github.status(1), "Done")
+                self.assertNotIn("merged", [e["outcome"] for e in self.events("task_finished")])
+                if column == "Ready":  # a closed card with no open or merged PR goes to Done, landing nothing
+                    self.assertEqual(self.github.status(1), "Done")
+                else:
+                    self.assertNotEqual(self.github.status(1), "Done")
 
     def test_a_ready_card_with_an_open_pr_and_a_closed_issue_is_not_landed(self):
         self.card("Ready", state="OPEN", issue_open=False)
@@ -3845,6 +3850,60 @@ class MergedInAnyColumnTest(Base):
         self.card("Ready", issue_open=False)
         self.cycle()
         self.assertEqual(self.events("card_stuck"), [])
+
+
+class ClosedCardTest(Base):
+    """A `Backlog` or `Ready` card whose issue is closed is never sized, and goes to `Done` by itself."""
+
+    def setUp(self):
+        super().setUp()
+        self.github.on_add = lambda key, size: None
+        self.config.projects[0].deploy.live_url = ""
+        self.sent = []
+        adapter = SimpleNamespace(send=self.sent.append)
+        self.store.listeners.append(Notifier(self.store, adapter, ["failure", "needs_decision", "task_done"], "en").on_event)
+
+    def closed(self, column):
+        self.github.add(1, column)
+        self.github.open_issues.discard((REPO, 1))
+
+    def test_a_closed_backlog_card_is_not_sized_and_goes_to_done(self):
+        self.closed("Backlog")
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual(self.events("task_sized"), [])
+        self.assertEqual(self.github.status(1), "Done")
+        self.assertEqual([(e["task"], e["reason"]) for e in self.decisions("closed_card")],
+                         [(KEY, "its issue is closed")])
+        self.assertEqual([m for m in self.sent if KEY in m], [])
+
+    def test_a_closed_ready_card_goes_to_done_and_is_not_told_as_stuck(self):
+        self.closed("Ready")
+        self.cycle()
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Done")
+        self.assertEqual(self.events("card_stuck"), [])
+        self.assertEqual([(e["task"], e["reason"]) for e in self.decisions("closed_card")],
+                         [(KEY, "its issue is closed")])
+        self.assertEqual([m for m in self.sent if KEY in m], [])
+
+    def test_an_open_backlog_card_is_still_sized(self):
+        self.github.add(1, "Backlog")
+        self.runner.steps = [ok(json.dumps({"size": "Small", "files": 1, "door": "two-way", "reason": "r",
+                                            "slices": [], "forbidden": []}))]
+        self.cycle()
+        self.assertEqual([e["task"] for e in self.events("task_sized")], [KEY])
+        self.assertEqual(self.github.status(1), "Backlog")
+        self.assertEqual(self.decisions("closed_card"), [])
+
+    def test_a_closed_ready_card_whose_pr_merged_lands_as_before(self):
+        self.closed("Ready")
+        self.github.open_pr(REPO, 1, SHA1, state="MERGED")
+        self.cycle()
+        self.assertEqual(self.runner.commands, [(self.config.projects[0].deploy.command, True)])
+        self.assertEqual(self.github.status(1), "Done")
+        self.assertEqual(self.events("task_finished")[-1]["outcome"], "merged")
+        self.assertEqual(self.decisions("closed_card"), [])
 
 
 class IssueClosedTest(Base):
