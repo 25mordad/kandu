@@ -694,6 +694,43 @@ def _set_project_inspect(text, name, enabled, at):
     return "\n".join(lines)
 
 
+WATCH_LISTS = ("units", "cron", "logs")   # the `inspect` lists a project's found items are added to
+
+
+def add_to_watch_list(name, items, enabled=True, at=None, local_dir=DEFAULT_LOCAL_DIR):
+    """Turns Bazras on or off for one project, sets its hour, and adds `items`, `{"units": [...], "cron": [...],
+    "logs": [...]}`, to its `inspect` lists in `projects.yaml`, in one write. Only adds: an item already listed stays
+    once, and none is ever taken out. Every other line and comment stays, and the whole config is checked on a copy
+    first, so a wrong item writes nothing. Returns the three lists as written."""
+    if at is not None and not CLOCK.fullmatch(at):
+        raise ConfigError([f"{name}.inspect.at: must be HH:MM, got {at!r}"])
+    path = Path(local_dir) / "projects.yaml"
+    text = path.read_text(encoding="utf-8")
+    project = next((p for p in load_config(local_dir).projects if p.name == name), None)
+    if project is None:
+        raise ConfigError([f"projects: no entry named {name!r} in projects.yaml"])
+    now = project.inspect or Inspect()
+    lists = {}
+    for kind in WATCH_LISTS:
+        given = items.get(kind) or []
+        if not isinstance(given, list):
+            raise ConfigError([f"{name}.inspect.{kind}: must be a list"])
+        have = list(getattr(now, kind))
+        added = [item for item in dict.fromkeys(i.strip() if isinstance(i, str) else i for i in given) if item not in have]
+        if added:
+            lists[f"inspect.{kind}"] = have + added
+    values = project_field_values(name, lists) if lists else {}
+    text = _set_project_inspect(text, name, enabled, at)
+    for field_name, value in values.items():
+        text = _set_project_field(text, name, field_name, value)
+    written = next(p for p in _check_on_copy(local_dir, "projects.yaml", text).projects if p.name == name).inspect
+    if written is None or written.enabled is not enabled or (at is not None and written.at != at) \
+            or any(getattr(written, key.split(".")[1]) != value for key, value in values.items()):
+        raise ConfigError([f"{name}.inspect: could not be written; change it in projects.yaml by hand"])
+    _replace_file(path, text)
+    return {kind: list(getattr(written, kind)) for kind in WATCH_LISTS}
+
+
 def set_backup(enabled, at=None, destination=None, keep=None, local_dir=DEFAULT_LOCAL_DIR):
     """Turns the backup on or off, and sets what else is given, in `kandu.yaml`, line by line.
 
