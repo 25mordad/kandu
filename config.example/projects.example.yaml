@@ -35,6 +35,8 @@ projects:
     forbidden: ["migrations/", "src/payments/"]
     repo_rules: "CI must be green before merge"
     auto_merge: false                  # overrides supervisor.auto_merge for this project
+    one_task_until_merged: false       # true: a task in review, or whose merge waits, keeps its worker's place until its
+                                       # PR is merged or closed, so the next task starts on the merged work
     frozen: false                      # true: nothing merges by itself, for example before a release
     split_approval: user               # user | queen: who accepts a split proposal; the dashboard's switch wins.
                                        # Today every proposal waits for the user's yes either way

@@ -24,6 +24,8 @@
   "main_red_fix": "The task that fixes it",
   "set_watch_main": "Hold the project when main's tests fail",
   "set_watch_main_hint": "Off: nothing changes. On: when a PR's tests fail, Kandu tests main. If main fails twice, the project's merges wait, only the task that fixes main starts, and you are told once.",
+  "set_one_task_until_merged": "One task at a time until merged",
+  "set_one_task_until_merged_hint": "Off: a task in review frees its worker's place. On: a task in review, or whose merge waits, keeps its place until its PR is merged or closed, so the next task starts on the merged work.",
   "upgrade_title": "Kandu was upgraded to {v}",
   "upgrade_read": "Mark as read",
   "hive": "The {{hive}}",

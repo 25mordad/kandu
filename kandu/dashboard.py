@@ -1775,8 +1775,8 @@ class Api:
 
         `split_approval` and `queen_answers_one_way` are kept in Kandu's state, where they win over the registry;
         proposals already accepted and splits already made stay as they are. `priority`, `daily_token_limit`,
-        `auto_merge` and `frozen` are written in its entry in `projects.yaml`, and the next cycle uses them. Nothing
-        is changed if any value is wrong.
+        `auto_merge`, `frozen`, `multi_user` and `one_task_until_merged` are written in its entry in `projects.yaml`,
+        and the next cycle uses them. Nothing is changed if any value is wrong.
 
         `model_ROLE` names the model ROLE runs on for this project, in its entry's `models`; `model_ROLE=global`
         takes it out, so the role runs on `claude.models` again. The next run uses it; a run at work keeps its model.

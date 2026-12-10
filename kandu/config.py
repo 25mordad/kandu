@@ -258,6 +258,8 @@ class Project:
     split_approval: str = "user"     # who accepts this project's split proposals (SPLIT_APPROVALS)
     queen_answers_one_way: bool = False   # the queen's yes to a head answers its one-way door and its questions
     watch_main: bool = False         # test `main` when a PR's tests fail; two failures on one commit hold the project
+    one_task_until_merged: bool = False   # a task in review, or whose merge waits, keeps its worker's place until
+                                          # its PR is merged or closed, so no next task starts beside it
     multi_user: bool = False         # several people share the board, each with a Kandu of their own: this install
                                      # sees only the cards assigned to its `github.account`; off, assignees do not matter
     allowed_tools: list[str] = field(default_factory=list)   # added to the worker's and live check's rules, if they have any
@@ -924,7 +926,8 @@ def set_show_requests(enabled, local_dir=DEFAULT_LOCAL_DIR):
 
 
 # What the dashboard's settings tab changes in a project's entry, and the kind of each value. The next cycle uses them.
-REGISTRY_SETTINGS = {"priority": int, "daily_token_limit": int, "auto_merge": bool, "frozen": bool, "multi_user": bool}
+REGISTRY_SETTINGS = {"priority": int, "daily_token_limit": int, "auto_merge": bool, "frozen": bool, "multi_user": bool,
+                     "one_task_until_merged": bool}
 # The supervisor's pace in `kandu.yaml`. A new wake interval reaches the timer on "Restart Kandu".
 PACE_SETTINGS = ("wake_every_minutes", "max_cycle_minutes")
 
@@ -984,7 +987,7 @@ def _set_project_values(text, name, values):
 
 
 def set_project_values(name, values, local_dir=DEFAULT_LOCAL_DIR):
-    """Changes a project's priority, daily tokens, auto-merge, freeze or multi_user in `projects.yaml`, line by line.
+    """Changes a project's priority, daily tokens, auto-merge, freeze, multi_user or one_task_until_merged in `projects.yaml`, line by line.
 
     The whole config is checked on a copy first, so nothing is written if any value is wrong.
     """

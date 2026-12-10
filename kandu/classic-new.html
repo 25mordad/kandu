@@ -1839,7 +1839,7 @@ const PLACE_KEYS = ["machine", "path", "run", "repos", "board", "family", "descr
 const LINE_KEYS = ["machine", "path", "board", "family", "description"];
 const FIELD_KEYS = [...PLACE_KEYS, ...RULE_KEYS, ...BAZRAS_KEYS, ...RUN_KEYS];
 const LIST_KEYS = ["repos", "forbidden", "reports", "inspect_units", "inspect_cron", "inspect_logs", "inspect_checks", "inspect_ignore", "setup_inputs", "allowed_tools"];
-const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_place", PLACE_KEYS], ["set_group_merge", ["auto_merge", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS], ["set_group_run", RUN_KEYS]];
+const SETTING_GROUPS = [["set_group_work", ["paused", "max_parallel_workers", "priority", "daily_token_limit", "multi_user"]], ["set_group_place", PLACE_KEYS], ["set_group_merge", ["auto_merge", "one_task_until_merged", "frozen", "watch_main"]], ["set_group_queen", ["split_approval", "queen_answers_one_way"]], ["set_group_models", MODEL_KEYS], ["set_group_rules", RULE_KEYS], ["set_group_bazras", BAZRAS_KEYS], ["set_group_run", RUN_KEYS]];
 
 function fieldDraft(key, value) {
   if (LIST_KEYS.includes(key)) return (value || []).join("\n");
@@ -1911,8 +1911,8 @@ async function applySettings(name, edit, send) {
   return edit.refused;
 }
 
-const SETTING_LABELS = {name: "set_name", paused: "set_run_label", max_parallel_workers: "setting_workers", priority: "setting_priority", daily_token_limit: "setting_tokens", auto_merge: "setting_auto_merge", frozen: "setting_frozen", split_approval: "set_split_by", queen_answers_one_way: "set_one_way_by", watch_main: "set_watch_main", multi_user: "set_multi_user", model_worker: "set_model_worker", model_reviewer: "set_model_reviewer", model_splitter: "set_model_splitter", model_live_check: "set_model_live_check", model_bazras: "set_model_bazras", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}`]))};
-const SETTING_HINTS = {name: "set_name_hint", max_parallel_workers: "setting_workers_hint", priority: "setting_priority_hint", daily_token_limit: "setting_tokens_hint", auto_merge: "mode_auto_hint", frozen: "mode_frozen_hint", watch_main: "set_watch_main_hint", multi_user: "set_multi_user_hint", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}_hint`]))};
+const SETTING_LABELS = {name: "set_name", paused: "set_run_label", max_parallel_workers: "setting_workers", priority: "setting_priority", daily_token_limit: "setting_tokens", auto_merge: "setting_auto_merge", frozen: "setting_frozen", split_approval: "set_split_by", queen_answers_one_way: "set_one_way_by", watch_main: "set_watch_main", multi_user: "set_multi_user", one_task_until_merged: "set_one_task_until_merged", model_worker: "set_model_worker", model_reviewer: "set_model_reviewer", model_splitter: "set_model_splitter", model_live_check: "set_model_live_check", model_bazras: "set_model_bazras", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}`]))};
+const SETTING_HINTS = {name: "set_name_hint", max_parallel_workers: "setting_workers_hint", priority: "setting_priority_hint", daily_token_limit: "setting_tokens_hint", auto_merge: "mode_auto_hint", frozen: "mode_frozen_hint", watch_main: "set_watch_main_hint", multi_user: "set_multi_user_hint", one_task_until_merged: "set_one_task_until_merged_hint", ...Object.fromEntries(FIELD_KEYS.map(key => [key, `set_${key}_hint`]))};
 
 // One setting's control, drawn from the draft. Resuming a project paused in its config takes that pause out of it.
 function settingControl(key, row, now) {

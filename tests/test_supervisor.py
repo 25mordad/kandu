@@ -1452,6 +1452,22 @@ class QueenAtWorkTest(Base):
         self.hold(1, 2)
         self.assertEqual(self.view()["at_work"], 0)
 
+    def test_with_one_task_until_merged_a_task_in_review_or_held_is_at_work(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.github.add(1, "In review")
+        self.assertEqual(self.view()["at_work"], 1)
+        self.github.items.clear()
+        self.github.add(2, "Backlog")
+        self.github.add(1, "In progress", body="## Blocked by\n#2\n")
+        self.hold(1, 2)
+        self.assertEqual(self.view()["at_work"], 1)
+
+    def test_with_one_task_until_merged_blocked_and_needs_info_are_not_at_work(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.github.add(1, "Blocked")
+        self.github.add(2, "Needs info")
+        self.assertEqual(self.view()["at_work"], 0)
+
     def test_a_held_task_counts_again_once_its_head_moves_on(self):
         self.github.add(2, "Backlog")
         self.github.add(1, "In progress", body="## Blocked by\n#2\n")
@@ -1861,6 +1877,77 @@ class ParallelTest(Base):
         self.cycle()
         self.assertEqual(self.runner.most_running, 2)
         self.assertEqual(len(self.runner.runs), 3)
+
+
+class OneTaskUntilMergedTest(Base):
+    """`one_task_until_merged`: a task in review, or whose merge waits, keeps its worker's place until it is merged."""
+
+    PASS = '{"result": "pass", "summary": "seen"}'
+
+    def setUp(self):
+        super().setUp()
+        self.config.projects[0].max_parallel_workers = 1
+        self.config.projects[0].auto_merge = False
+        self.github.add(1)
+        self.github.add(2)
+
+    def started(self, *items):
+        """The tasks `_schedule` starts when the board holds these (number, status) cards."""
+        self.github.items.clear()
+        for number, status in items:
+            self.github.add(number, status)
+        started = []
+        self.sup._run_task = lambda task: started.append(task.key)
+        self.sup._what_she_released = lambda seen, busy=(): []
+        self.sup._schedule(read_tasks(self.config, self.github))
+        return started
+
+    def test_it_is_off_by_default(self):
+        self.assertFalse(self.config.projects[0].one_task_until_merged)
+
+    def test_off_the_next_task_starts_while_the_first_waits_for_its_merge(self):
+        self.runner.steps = [self.worker_makes_pr(), report(SHA1), GAVE_UP]
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("In review", "Blocked"))
+        self.assertEqual(len(self.runner.runs), 3)
+
+    def test_on_no_second_task_starts_while_the_first_waits_for_its_merge(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.runner.steps = [self.worker_makes_pr(), report(SHA1)]
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("In review", "Ready"))
+        self.assertEqual(len(self.runner.runs), 2)
+        self.cycle()
+        self.assertEqual(self.github.status(2), "Ready")
+        self.assertEqual(len(self.runner.runs), 2)
+
+    def test_on_the_next_task_starts_once_the_first_is_merged(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.config.projects[0].auto_merge = True
+        self.runner.steps = [self.worker_makes_pr(), report(SHA1), self.PASS, GAVE_UP]
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("Done", "Blocked"))
+
+    def test_on_a_blocked_task_frees_its_place(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.runner.steps = [GAVE_UP, GAVE_UP]
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("Blocked", "Blocked"))
+
+    def test_on_a_task_in_review_holds_the_place_and_one_in_blocked_or_needs_info_does_not(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.assertEqual(self.started((1, "In review"), (2, "Ready")), [f"{REPO}#1"])
+        for status in ("Blocked", "Needs info"):
+            with self.subTest(status=status):
+                self.assertEqual(self.started((1, status), (2, "Ready")), [f"{REPO}#2"])
+
+    def test_on_a_task_whose_merge_waits_for_its_blocker_holds_the_place(self):
+        self.config.projects[0].one_task_until_merged = True
+        self.store.record("merge_held", task=f"{REPO}#1", project="website", head_sha=SHA1, blockers=[f"{REPO}#9"])
+        self.assertEqual(self.started((1, "In progress"), (2, "Ready")), [f"{REPO}#1"])
+
+    def test_off_a_task_in_review_or_whose_merge_waits_takes_no_place(self):
+        self.assertEqual(sorted(self.started((1, "In review"), (2, "Ready"))), [f"{REPO}#1", f"{REPO}#2"])
 
 
 class OneWayCarriedTest(Base):

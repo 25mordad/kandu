@@ -236,11 +236,16 @@ def merge_retry(events, key):
     return None
 
 
-def _at_work(item, events, github, last_of=lambda key: None):
+def _at_work(item, events, github, last_of=lambda key: None, until_merged=False):
     """A worker builds it or is about to. A review takes no worker's place, nor does a merge held only by blockers,
-    nor a `Ready` card whose issue is closed, which the loop never starts, nor one that waits for its blockers."""
+    nor a `Ready` card whose issue is closed, which the loop never starts, nor one that waits for its blockers.
+
+    On a project that works one task until it is merged (`until_merged`), a task in review or whose merge waits
+    keeps its place too, until its PR is merged or closed. `Blocked` and `Needs info` never count."""
     if item.status == READY and (not _can_start(github, item) or waits_to_start(github, item, last_of)):
         return False
+    if until_merged:
+        return item.status in (READY, *RESUMED)
     return item.status in (READY, IN_PROGRESS) and not _held_by_blockers(events, f"{item.repo}#{item.number}")
 
 
@@ -269,6 +274,7 @@ class Supervisor:
         self.merged = Counter()
         self.held = {}  # task key -> the head whose merge waited this cycle
         self.retrying = {}  # task key -> the merge GitHub refused for a moment, tried again in this cycle
+        self.finished_now = set()  # tasks that left the work this cycle: merged, closed, `Blocked` or `Needs info`
         self.sleep = sleep
         self.next_wake = None
         self._lock = threading.Lock()
@@ -427,6 +433,8 @@ class Supervisor:
     def _finish(self, task, status, outcome):
         self._move(task, status)
         self.store.record("task_finished", task=task.key, project=task.project.name, outcome=outcome)
+        with self._lock:
+            self.finished_now.add(task.key)  # it holds no place until merged any more (`_open_until_merged`)
 
     def _reread(self, read):
         """Reads GitHub into the copy after an agent changed it. A refusal that passes by itself ends only this
@@ -1874,7 +1882,8 @@ class Supervisor:
                 "tokens_today": self.store.tokens_counted(today, project=project.name),
                 "daily_token_limit": project.daily_token_limit,
                 "max_parallel_workers": project.max_parallel_workers,
-                "at_work": sum(1 for item in ours if _at_work(item, events, self.github, self._last_of)),
+                "at_work": sum(1 for item in ours if _at_work(item, events, self.github, self._last_of,
+                                                              project.one_task_until_merged)),
                 "first_in_line": self._first_in_line(project, board, backlog),
                 "waiting": self._waiting(ours, events),
                 "backlog": [{"task": f"{item.repo}#{item.number}", "title": item.title, "priority": item.priority,
@@ -2294,12 +2303,32 @@ class Supervisor:
         seen.update(task.key for task in tasks)
         return tasks
 
+    def _open_until_merged(self, tasks):
+        """For each project that works one task until it is merged, the tasks that hold a worker's place until their
+        PR is merged or closed: those in progress, in review or whose merge waits. Tasks it starts join them, and
+        `_finish` lets each go once it leaves the work (`Done`, `Blocked` or `Needs info`)."""
+        with self._lock:
+            self.finished_now = set()
+        events = queen.all_events(self.store)
+        return {p.name: {t.key for t in tasks if t.project is p and (t.status in RESUMED or _held_by_blockers(events, t.key))}
+                for p in self.config.projects if p.one_task_until_merged}
+
+    def _no_place_until_merged(self, task, open_now):
+        """True when a `Ready` task of a project that works one task until it is merged must wait: the project's
+        open tasks already fill its `max_parallel_workers`."""
+        if task.project.name not in open_now:
+            return False
+        with self._lock:
+            still_open = open_now[task.project.name] - self.finished_now - {task.key}
+        return len(still_open) >= task.project.max_parallel_workers
+
     def _schedule(self, tasks):
         limit = self.config.settings.supervisor.max_parallel_workers
         pending = list(tasks)
         seen = {task.key for task in tasks}
         running = {}
         building = lambda t: t.status != IN_REVIEW  # A review only reads, so it takes no worker's place.
+        open_now = self._open_until_merged(tasks)
         with ThreadPoolExecutor(max_workers=limit + sum(1 for t in tasks if not building(t))) as pool:
             while pending or running or self._waits_for_retry():
                 self.halt_reason = self.halt_reason or (self._queen_limit() if pending else None)
@@ -2312,10 +2341,16 @@ class Supervisor:
                         in_project = sum(1 for t in running.values() if t.project is task.project and building(t))
                         if in_project >= task.project.max_parallel_workers:
                             continue
+                        if task.status == READY and self._no_place_until_merged(task, open_now):
+                            continue
                     pending.remove(task)
                     if self._over_budget(task):
                         continue
                     running[pool.submit(self._run_task, task)] = task
+                    if task.project.name in open_now and task.status in (READY, *RESUMED):
+                        open_now[task.project.name].add(task.key)
+                        with self._lock:
+                            self.finished_now.discard(task.key)  # sent back to work in this cycle
                 if not running:
                     if not self._waits_for_retry():
                         break
