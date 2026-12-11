@@ -9,7 +9,8 @@ import unittest
 from kandu import text, theme
 from kandu.github import BoardItem
 from tests.test_looks import NODE, ROOT, Served, browser, chrome_profile
-from tests.test_plain_theme import HEXAGON, HIVE_DRAWING, METAPHOR, contrast
+from tests.test_plain_theme import (HEXAGON, HIVE_DRAWING, METAPHOR, a_task_naming_hive, contrast, metaphor_words,
+                                    release_notes_naming_hive)
 from tests.test_dashboard import REPO
 from tests.test_theme import choose, missing_words, read_json
 
@@ -150,9 +151,8 @@ class ConstructionPageTest(Served):
         for asked, page in seen.items():
             code = asked.split("/")[0]
             self.assertGreaterEqual(len(page["words"]), 6, asked)  # every tab was opened
-            for words in page["words"]:
-                found = METAPHOR[code].findall(words)
-                self.assertEqual(found, [], (asked, found))
+            found = metaphor_words(page, code)
+            self.assertEqual(found, [], (asked, found))
             for drawing in HIVE_DRAWING:
                 self.assertNotIn(drawing, page["scene"] + page["legend"] + page["wake"], (asked, drawing))
             self.assertNotIn(HEXAGON, page["cell"] + page["brand"], asked)
@@ -170,6 +170,21 @@ class ConstructionPageTest(Served):
         light, dark = read_json(CONSTRUCTION / "theme.json")["colors"]["light"], read_json(CONSTRUCTION / "theme.json")["colors"]["dark"]
         self.assertEqual((seen["en"]["bg"], seen["en"]["ink"]), (light["bg"], light["ink"]))
         self.assertEqual((seen["fa/dark"]["bg"], seen["fa/dark"]["ink"]), (dark["bg"], dark["ink"]))
+
+    def test_release_notes_naming_hive_in_the_upgrade_notice_leave_the_check_passing(self):
+        release_notes_naming_hive(self)
+        choose(self.root / "local", "construction")
+        page = self.drive(["en"])["en"]
+        self.assertIn("bees in the Hive theme", page["notice"])  # the notice shows it
+        self.assertEqual(metaphor_words(page, "en"), [])
+
+    def test_the_same_words_in_the_pages_own_text_still_fail_the_check(self):
+        release_notes_naming_hive(self)
+        a_task_naming_hive(self)
+        choose(self.root / "local", "construction")
+        page = self.drive(["en"])["en"]
+        self.assertIn("bees in the Hive theme", page["notice"])
+        self.assertEqual(sorted(set(metaphor_words(page, "en"))), ["Hive", "bees"])
 
     def test_the_site_reads_on_a_phone_and_a_wide_screen_with_no_sideways_scroll(self):
         choose(self.root / "local", "construction")

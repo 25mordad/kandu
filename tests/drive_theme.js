@@ -49,16 +49,22 @@ const READ = `(() => { const html = document.documentElement, scene = document.g
                   + document.getAnimations().filter(a => a.playState === "running").length}; })()`;
 // Every word a user can see on the open tab: its text, and the hints, labels and SVG titles shown on hover.
 // The theme picker names every other theme the install has, by its own name: those are choices, not this theme's words.
+// The upgrade notice's entries are the changelog as written, which may name any theme: release notes, not this theme's
+// words. They are left out here and read on their own, as "notice"; the notice's title and button are still read.
 const WORDS = `(() => { const picker = document.querySelector('select[data-install="dashboard.theme"]');
   const all = picker ? [...picker.options] : [];
   all.filter(o => !o.selected).forEach(o => o.remove());
+  const entries = document.getElementById("upgradeentries"), notes = entries ? [...entries.childNodes] : [];
+  if (entries) entries.replaceChildren();
   const read = [document.body.innerText,
   ...[...document.querySelectorAll("[title], [aria-label], [placeholder], [alt]")].filter(el => el.getClientRects().length)
      .flatMap(el => ["title", "aria-label", "placeholder", "alt"].map(name => el.getAttribute(name) || "")),
   ...[...document.querySelectorAll("svg title")].filter(el => el.parentElement.getClientRects().length).map(el => el.textContent),
   document.title].join("\\n");
   if (picker) picker.replaceChildren(...all);
+  if (entries) entries.replaceChildren(...notes);
   return read; })()`;
+const NOTICE = `(() => { const box = document.getElementById("upgrade"); return box && !box.hidden ? document.getElementById("upgradeentries").innerText : ""; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
@@ -100,6 +106,7 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
     }
     if (seen) {
       seen.words = [];
+      seen.notice = await evaluate(NOTICE);
       for (const tab of await evaluate(TABS)) {
         await evaluate(`document.querySelector('button.tab[data-tab="${tab}"]').click()`); await sleep(700);
         seen.words.push(await evaluate(WORDS));
