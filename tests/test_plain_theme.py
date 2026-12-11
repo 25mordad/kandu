@@ -2,11 +2,10 @@
 import json
 import re
 import subprocess
-import tempfile
 import unittest
 
 from kandu import text, theme
-from tests.test_looks import NODE, ROOT, Served, browser
+from tests.test_looks import NODE, ROOT, Served, browser, chrome_profile
 from tests.test_theme import choose, missing_words, read_json
 
 PLAIN = ROOT / "kandu" / "themes" / "plain"
@@ -101,7 +100,7 @@ class PlainColorsTest(unittest.TestCase):
 @unittest.skipUnless(NODE and browser(), "needs node and a Chromium to open the page")
 class PlainPageTest(Served):
     def drive(self, asked):
-        with tempfile.TemporaryDirectory() as profile:
+        with chrome_profile() as profile:
             done = subprocess.run([NODE, str(ROOT / "tests" / "drive_theme.js"), browser(), self.base, profile, json.dumps(asked)],
                                   capture_output=True, text=True, timeout=280)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])

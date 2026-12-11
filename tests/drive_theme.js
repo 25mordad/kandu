@@ -11,7 +11,7 @@ const [browserPath, base, profile, languagesJson] = process.argv.slice(2);
 const languages = JSON.parse(languagesJson);
 const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
                                     `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
-const fail = message => { console.error(message); browser.kill(); process.exit(1); };
+const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 120000);
 const endpoint = new Promise((resolve, reject) => {
   let said = "";
@@ -57,6 +57,8 @@ const WORDS = `(() => { const picker = document.querySelector('select[data-insta
   document.title].join("\\n");
   if (picker) picker.replaceChildren(...all);
   return read; })()`;
+// Whether the page has had its answer from /queue: the browser lists every request it finished.
+const QUEUE_READ = `performance.getEntriesByType("resource").some(entry => new URL(entry.name).pathname.endsWith("/queue"))`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
@@ -80,11 +82,14 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
     await evaluate(`localStorage.setItem("kandu-language", "${lang}")`);
     if (field) await evaluate(`localStorage.setItem("kandu-field", "${field}")`);
     await send("Page.navigate", {url: base + "/"});
-    let seen = null;
-    for (let i = 0; i < 40; i++) {  // until the overview is drawn
+    // The page draws the overview from /state first, before /queue has answered, with only the tasks the workers hold;
+    // it draws it again with every task once the queue lands. Read it only after a poll that already found the queue read.
+    let seen = null, queueRead = false;
+    for (let i = 0; i < 80; i++) {  // until the overview is drawn with the queue
       await sleep(250);
       seen = await evaluate(READ).catch(() => null);
-      if (seen && seen.scene.includes("<svg") && seen.legend) break;
+      if (queueRead && seen && seen.scene.includes("<svg") && seen.legend) break;
+      queueRead = await evaluate(QUEUE_READ).catch(() => false);
     }
     if (seen) {
       seen.words = [];
@@ -98,5 +103,5 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
     results.push({asked, seen});
   }
   // Exit only once the whole report is written: a pipe takes 64 KB at a time.
-  process.stdout.write(JSON.stringify({errors, results}) + "\n", () => { browser.kill(); process.exit(0); });
+  process.stdout.write(JSON.stringify({errors, results}) + "\n", () => { stop(0); });
 })().catch(error => fail(error.stack || String(error)));

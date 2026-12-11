@@ -3,12 +3,11 @@ import json
 import os
 import re
 import subprocess
-import tempfile
 import unittest
 
 from kandu import text, theme
 from kandu.github import BoardItem
-from tests.test_looks import NODE, ROOT, Served, browser
+from tests.test_looks import NODE, ROOT, Served, browser, chrome_profile
 from tests.test_plain_theme import HEXAGON, HIVE_DRAWING, METAPHOR, contrast
 from tests.test_dashboard import REPO
 from tests.test_theme import choose, missing_words, read_json
@@ -107,7 +106,7 @@ class ConstructionColorsTest(unittest.TestCase):
 @unittest.skipUnless(NODE and browser(), "needs node and a Chromium to open the page")
 class ConstructionPageTest(Served):
     def drive(self, asked):
-        with tempfile.TemporaryDirectory() as profile:
+        with chrome_profile() as profile:
             done = subprocess.run([NODE, str(ROOT / "tests" / "drive_theme.js"), browser(), self.base, profile, json.dumps(asked)],
                                   capture_output=True, text=True, timeout=400)
         self.assertEqual(done.returncode, 0, done.stderr[-3000:])
