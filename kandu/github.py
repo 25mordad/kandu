@@ -675,6 +675,21 @@ class GitHub:
         data = self._json(["issue", "view", str(number), "--repo", repo, "--json", "state"])
         return data["state"] == "OPEN"
 
+    def merge_commit(self, repo, number):
+        """The SHA of the commit a merged PR made on its base branch, or None when it made none."""
+        data = self._json(["pr", "view", str(number), "--repo", repo, "--json", "mergeCommit"])
+        return (data.get("mergeCommit") or {}).get("oid")
+
+    def on_branch(self, repo, branch, sha):
+        """Whether the commit `sha` is in `branch` of `repo`. A commit GitHub does not know there is not."""
+        try:
+            data = self._json(["api", f"repos/{repo}/compare/{branch}...{sha}"])
+        except GitHubError as e:
+            if "Not Found" in str(e) or "404" in str(e):
+                return False
+            raise
+        return data.get("status") in ("identical", "behind")
+
     def close_issue(self, repo, number):
         self._run(["api", f"repos/{repo}/issues/{number}", "-X", "PATCH", "-f", "state=closed"])
 

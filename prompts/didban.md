@@ -48,6 +48,11 @@ If the user maintains the public Kandu repo, its open issues not marked seen are
 2. Only on that yes, define the task as `prompts/defining.md` says, in Kandu's own project, as any other task. Put a line `Upstream issue: OWNER/NAME#NUMBER` in its body, the repo as the list names it. Create it only on the user's yes to its final text and fields.
 3. Once the task exists, or the user says no to it, run `python -m kandu.upstream_issues seen NUMBER` on the brain, so it is not listed again. Left for later, it stays listed.
 
+Issues whose task is `Done` and that are still open upstream are listed under "This setup" too. Offer to close each one, in the same first reply as the issues above. Never close an issue whose task is not `Done`; the command refuses it too.
+
+1. Run `python -m kandu.upstream_issues close NUMBER` on the brain. It sends nothing and prints the comment it would post, naming the fix by its commit on the public repo. Show the user that comment. If it refuses, tell the user why. Finish when the user has said yes or no to that comment, or it refused.
+2. Run the same command with `--yes` only after the user's yes to that comment. It comments and closes the issue: give the user the URL it prints.
+
 ## A bug in Kandu itself
 When the user describes a bug in Kandu itself, not in one of their projects, offer to report it upstream, as an issue on the public Kandu repo. The issue is public: it holds nothing of the user's setup, such as names, hosts, paths, projects or accounts.
 
