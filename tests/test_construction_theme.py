@@ -3,6 +3,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import unittest
 
 from kandu import text, theme
@@ -113,6 +114,31 @@ class ConstructionPageTest(Served):
         report = json.loads(done.stdout)
         self.assertEqual(report["errors"], [])
         return {case["asked"]: case["seen"] for case in report["results"]}
+
+    def test_the_reading_waits_for_the_board_however_slow_it_is_to_read(self):
+        # The overview is first drawn from the state alone, with only the task at work: a slow board must not be
+        # read as an overview with one task (#239). The served board puts five tasks on the overview.
+        items = self.github.board_items.return_value
+
+        def slow(*_, **__):
+            time.sleep(1.5)
+            return items
+        self.github.board_items.side_effect = slow
+        self.assertEqual(self.drive(["en"])["en"]["tasks"], 5)
+
+    def test_a_board_that_never_answers_fails_the_reading_with_a_clear_message(self):
+        # Past its wait the driver says why it stopped, rather than counting the tasks of a half-drawn overview.
+        items = self.github.board_items.return_value
+
+        def stuck(*_, **__):
+            time.sleep(40)
+            return items
+        self.github.board_items.side_effect = stuck
+        with chrome_profile() as profile:
+            done = subprocess.run([NODE, str(ROOT / "tests" / "drive_theme.js"), browser(), self.base, profile, json.dumps(["en"])],
+                                  capture_output=True, text=True, timeout=400)
+        self.assertNotEqual(done.returncode, 0, done.stdout[-3000:])
+        self.assertIn("en: the overview was not drawn with the board within 20 s", done.stderr)
 
     def test_with_construction_the_page_shows_a_2_5d_site_and_no_bee_flower_hive_meadow_or_honey(self):
         hive = self.drive(["en"])["en"]

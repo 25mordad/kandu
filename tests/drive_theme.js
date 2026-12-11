@@ -19,11 +19,13 @@ const endpoint = new Promise((resolve, reject) => {
   browser.on("exit", () => reject(new Error(`the browser stopped: ${said}`)));
 });
 let socket, next = 0, session = null;
-const waiting = new Map(), errors = [];
+const waiting = new Map(), errors = [], boardRead = new Set();
+let boardDrawn = false;
 const send = (method, params = {}) => new Promise((resolve, reject) => {
   const id = ++next; waiting.set(id, {resolve, reject});
   socket.send(JSON.stringify({id, method, params, ...(session ? {sessionId: session} : {})}));
 });
+const DRAWN_WITHIN = 20000;  // how long the overview may take to draw with the board
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function evaluate(expression) {
   const answer = await send("Runtime.evaluate", {expression, awaitPromise: true, returnByValue: true});
@@ -57,8 +59,6 @@ const WORDS = `(() => { const picker = document.querySelector('select[data-insta
   document.title].join("\\n");
   if (picker) picker.replaceChildren(...all);
   return read; })()`;
-// Whether the page has had its answer from /queue: the browser lists every request it finished.
-const QUEUE_READ = `performance.getEntriesByType("resource").some(entry => new URL(entry.name).pathname.endsWith("/queue"))`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
@@ -66,12 +66,16 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
     const message = JSON.parse(data);
     if (message.id && waiting.has(message.id)) { const {resolve, reject} = waiting.get(message.id); waiting.delete(message.id);
       message.error ? reject(new Error(message.error.message)) : resolve(message.result); }
+    // The overview is first drawn from the state alone, then again with the board: count its tasks only once the
+    // board's answer has come since the last navigation.
+    if (message.method === "Network.responseReceived" && new URL(message.params.response.url).pathname === "/api/v1/queue") boardRead.add(message.params.requestId);
+    if (message.method === "Network.loadingFinished" && boardRead.has(message.params.requestId)) boardDrawn = true;
     if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description || message.params.exceptionDetails.text);
   };
   await new Promise(resolve => { socket.onopen = resolve; });
   const {targetId} = await send("Target.createTarget", {url: "about:blank"});
   session = (await send("Target.attachToTarget", {targetId, flatten: true})).sessionId;
-  await send("Runtime.enable"); await send("Page.enable");
+  await send("Runtime.enable"); await send("Page.enable"); await send("Network.enable");
   const results = [];
   for (const asked of languages) {
     const [lang, scheme = "light", wide, field] = asked.split("/");
@@ -81,15 +85,18 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
     await send("Page.navigate", {url: base + "/"}); await sleep(600);
     await evaluate(`localStorage.setItem("kandu-language", "${lang}")`);
     if (field) await evaluate(`localStorage.setItem("kandu-field", "${field}")`);
+    boardDrawn = false;
     await send("Page.navigate", {url: base + "/"});
-    // The page draws the overview from /state first, before /queue has answered, with only the tasks the workers hold;
-    // it draws it again with every task once the queue lands. Read it only after a poll that already found the queue read.
-    let seen = null, queueRead = false;
-    for (let i = 0; i < 80; i++) {  // until the overview is drawn with the queue
+    // Until the overview is drawn with the board, and two readings in a row show the same drawing.
+    let seen = null, before = null;
+    for (let waited = 0; ; waited += 250) {
+      if (waited >= DRAWN_WITHIN) fail(`${asked}: the overview was not drawn with the board within ${DRAWN_WITHIN / 1000} s`
+                                       + ` (board read: ${boardDrawn}, last reading: ${seen ? `${seen.tasks} tasks, ${seen.scene.length} characters of drawing` : "none"})`);
       await sleep(250);
       seen = await evaluate(READ).catch(() => null);
-      if (queueRead && seen && seen.scene.includes("<svg") && seen.legend) break;
-      queueRead = await evaluate(QUEUE_READ).catch(() => false);
+      const drawn = boardDrawn && seen && seen.scene.includes("<svg") && seen.legend;
+      if (drawn && before && before.scene === seen.scene && before.legend === seen.legend) break;
+      before = drawn ? seen : null;
     }
     if (seen) {
       seen.words = [];
