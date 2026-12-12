@@ -267,6 +267,8 @@ class Project:
     reports: list[str] = field(default_factory=list)   # files on its machine that `kandu.brief show` reads, read-only
     models: dict[str, str] = field(default_factory=dict)   # role -> model for this project; a role not named here
                                                            # runs on `claude.models`, and without it on Claude's default
+    watched_elsewhere: bool = False  # another system reads the event log for this project: no chat message about its
+                                     # tasks; every event is still logged, and messages about Kandu itself still go
     archived: bool = False           # kept in the registry, out of every run, sync and look; `kandu.archive` sets it
 
 
