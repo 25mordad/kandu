@@ -44,6 +44,11 @@ THREADS_QUERY = costed("""query($owner: String!, $name: String!, $number: Int!) 
 BLOCKED_BY_NODE = "blockedBy(first: 50) { nodes { number repository { nameWithOwner } } }"
 SELECT_VALUE = "... on ProjectV2ItemFieldSingleSelectValue { name }"
 # `fieldValueByName` is what keeps this at one point a page: `gh project item-list` costs 100.
+BOARD_FIELDS_QUERY = costed("""query($owner: String!, $number: Int!) {
+  repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $number) {
+    fields(first: 50) { nodes { ... on ProjectV2FieldCommon { name } ... on ProjectV2SingleSelectField { options { name } } } }
+  } } }
+}""")
 BOARD_QUERY = costed(f"""query($owner: String!, $number: Int!, $after: String) {{
   repositoryOwner(login: $owner) {{ ... on ProjectV2Owner {{ projectV2(number: $number) {{
     id
@@ -459,6 +464,15 @@ class GitHub:
         """Returns the names of the board's fields."""
         data = self._json(["project", "field-list", str(board.number), "--owner", board.owner, "--format", "json"])
         return [field["name"] for field in data["fields"]]
+
+    def read_board_fields(self, board):
+        """One GraphQL read that asks its cost: the board's field names and its `Status` options (its columns),
+        each as GitHub names them."""
+        data = self._graphql(BOARD_FIELDS_QUERY, owner=board.owner, number=board.number)
+        project = ((data["data"].get("repositoryOwner") or {}).get("projectV2")) or {}
+        nodes = [f for f in (project.get("fields") or {}).get("nodes", []) if f.get("name")]
+        status = next((f for f in nodes if f["name"] == "Status"), {})
+        return {"columns": [o["name"] for o in status.get("options") or []], "fields": [f["name"] for f in nodes]}
 
     def create_board(self, owner, title, columns):
         """Creates a board and gives its `Status` field exactly these columns."""

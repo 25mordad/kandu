@@ -91,7 +91,7 @@ After the questions, `/kandu-add` names a backup of what the project cannot rebu
 ### C. Other conversational commands
 - `/kandu-task` — define a task; writes the issue with the standard template onto the right board (§2).
 - `/kandu-config` — change config: "pause project X for a week", "set the weekly limit to 50%", "remove this project".
-- `/kandu-doctor` — health check in code (`python -m kandu.doctor`, no tokens): access, machines, `gh`, `claude`, the private guard, the venv, linger, the dashboard's service, each project's copy, test tool and board columns.
+- `/kandu-doctor` — health check in code (`python -m kandu.doctor`, no tokens): access, machines, `gh`, `claude`, the private guard, the venv, linger, the dashboard's service, each project's copy, test tool and board columns. The board check reads Kandu's copy of each board (`state/mirror/boards/`) and asks GitHub nothing; a board with no copy yet is read once, the way the copy is filled. Its line says how old the copy is, and a copy older than an hour is a warning. With `--live` it reads each board from GitHub instead, once, in one GraphQL query that asks its own cost, so the meter counts what it cost.
 
 The rules shared by these commands are in [docs/COMMANDS.md](docs/COMMANDS.md). What must hold for a task is enforced in `kandu/tasks.py`: the template's sections, and no private word in a public repo.
 
