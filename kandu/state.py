@@ -56,6 +56,7 @@ EVENT_FIELDS = {
     "group_closed": TASK_FIELDS,
     "spec_created": TASK_FIELDS,
     "spec_named": TASK_FIELDS + ("spec",),
+    "task_ordered": TASK_FIELDS + ("order",),  # the task was created for this order: a request, by its id
     "spec_closed": TASK_FIELDS,
     "deployed": TASK_FIELDS + ("run_id",),
     "task_finished": TASK_FIELDS + ("outcome",),
@@ -538,10 +539,20 @@ class StateStore:
         if made is not None:
             os.utime(path, ns=(made, made))
 
-    def drop_request(self, request_id):
-        (self.requests_dir / f"{request_id}.json").unlink(missing_ok=True)
+    def close_request(self, request_id, at):
+        """The request leaves the open ones and stays an order, by its id, so its tasks can still be followed.
+        Its map goes: what it decided is in the tasks now."""
+        path = self.requests_dir / f"{request_id}.json"
+        if path.exists():
+            request = json.loads(path.read_text(encoding="utf-8"))
+            self.write_request({k: v for k, v in request.items() if k != "map"} | {"closed": at})
 
     def requests(self):
+        """The open requests, oldest first."""
+        return [order for order in self.orders() if not order.get("closed")]
+
+    def orders(self):
+        """Every request, open or closed, oldest first: an order is a request, and keeps its id once it is closed."""
         if not self.requests_dir.exists():
             return []
         paths = sorted(self.requests_dir.glob("*.json"), key=lambda p: p.stat().st_mtime)

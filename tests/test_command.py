@@ -9,7 +9,7 @@ from copy import deepcopy
 from unittest import mock
 from pathlib import Path
 
-from kandu import command
+from kandu import command, intake
 from kandu.github import BoardItem
 from kandu.mirror import Mirror
 from kandu.state import StateStore
@@ -101,7 +101,7 @@ class HelpTest(Base):
         with self.assertRaises(SystemExit), mock.patch("sys.stdout", out):
             command.run(["--help"])
         for tool in ("projects", "tasks", "task", "changes", "health", "brief", "requests", "splits", "held",
-                     "debt", "questions"):
+                     "debt", "questions", "order", "orders", "decisions"):
             self.assertIn(tool, out.getvalue())
 
     def test_the_command_runs_from_any_folder_with_the_installs_python(self):
@@ -227,6 +227,182 @@ class ReadTest(Base):
         self.assertEqual(self.remote.calls, self.read_before)
 
 
+class OrderTest(Base):
+    """Following an order: its tasks, how far each got, and every point that waits for the user."""
+
+    def setUp(self):
+        super().setUp()
+        blocked_by = "## Goal\nA page.\n\n## Blocked by\n- #2\n"
+        self.remote.items += [
+            BoardItem(REPO, 4, "Add a logo", ISSUE.format(4), "Done", ["agent"], "body", closed_at="2026-12-01T10:00:00Z"),
+            BoardItem(REPO, 5, "Add a menu", ISSUE.format(5), "Blocked", ["agent"], "body"),
+            BoardItem(REPO, 6, "Add a footer", ISSUE.format(6), "Needs info", ["agent"], "body"),
+            BoardItem(REPO, 8, "Add a search", ISSUE.format(8), "Ready", ["agent"], blocked_by),
+            BoardItem(REPO, 7, "Rework the shop", ISSUE.format(7), "Needs split", ["agent"], "body"),
+        ]
+        from kandu.config import load_config
+        board = next(p for p in load_config(self.local).projects if p.name == PROJECT).board
+        seeded = Mirror(self.remote, self.mirror_dir, account="kandu-bot")
+        seeded.refresh_board(board)
+        seeded.refresh_repo(REPO)
+        self.read_before = self.remote.calls
+        self.order = intake.add(self.store, "A better home page")
+        intake.save_map(self.store, self.order, "✅ A logo", project=PROJECT)
+
+    def ordered(self, *numbers):
+        for number in numbers:
+            self.event("task_ordered", task=number, order=self.order)
+
+    def waits_for_yes(self, task=1):
+        self.event("review_finished", task=task, run_id="r-1", round=1, head_sha="abc", findings=0, blockers=0,
+                   door="two-way", criteria_met=True, wait_for_user=[], user_brief=None)
+        self.event("decision", task=task, decision="approved", reason="the user decides next")
+
+    def test_order_lists_its_tasks_and_counts_them(self):
+        self.ordered(4, 5)
+        intake.close(self.store, self.order)
+        self.event("task_finished", task=5, outcome="blocked")
+        answer = self.json("order", self.order)
+        self.assertEqual((answer["id"], answer["project"], answer["line"], answer["closed"]),
+                         (self.order, PROJECT, "A better home page", True))
+        self.assertEqual([(t["id"], t["column"], t["state"]) for t in answer["tasks"]],
+                         [(f"{REPO}#4", "Done", "done"), (f"{REPO}#5", "Blocked", "blocked")])
+        self.assertTrue(all(t["status"] and "\n" not in t["status"] for t in answer["tasks"]))
+        self.assertEqual(answer["counts"], {"done": 1, "in_progress": 0, "blocked": 1, "waiting": 1})
+        blocked = answer["tasks"][1]
+        self.assertIn("in Blocked", blocked["why"])
+        self.assertEqual(blocked["decisions"], [f"stopped:{REPO}#5"])
+        self.assertEqual(answer["tasks"][0]["why"], [])
+
+    def test_each_blocked_task_says_why_as_the_dashboard_does(self):
+        self.ordered(1, 6, 8, 2)
+        for _ in range(2):
+            self.event("decision", task=1, decision="merge_waits", reason="CI is failing")
+        self.event("loop_stopped", task=2, action="rework", reason="three reworks in a row")
+        tasks = {t["id"]: t for t in self.json("order", self.order)["tasks"]}
+        self.assertEqual({key: t["state"] for key, t in tasks.items()},
+                         {f"{REPO}#1": "blocked", f"{REPO}#6": "blocked", f"{REPO}#8": "blocked",
+                          f"{REPO}#2": "blocked"})
+        self.assertTrue(any("CI is failing" in line for line in tasks[f"{REPO}#1"]["why"]))
+        self.assertIn("in Needs info", tasks[f"{REPO}#6"]["why"])
+        self.assertIn(f"blocker {REPO}#2 is not merged yet", tasks[f"{REPO}#8"]["why"])
+        self.assertTrue(any("three reworks in a row" in line for line in tasks[f"{REPO}#2"]["why"]))
+
+    def test_a_task_waiting_for_a_yes_is_in_progress_and_waiting(self):
+        self.ordered(1)
+        self.waits_for_yes()
+        task = self.json("order", self.order)["tasks"][0]
+        self.assertEqual((task["state"], task["decisions"]), ("in_progress", [f"merge:{REPO}#1"]))
+
+    def test_a_review_question_is_given_as_the_reason(self):
+        self.ordered(1)
+        self.event("review_finished", task=1, run_id="r-1", round=1, head_sha="abc", findings=0, blockers=0,
+                   door="two-way", criteria_met=True, wait_for_user=["Which font?"], user_brief=None)
+        self.event("decision", task=1, decision="approved", reason="the user decides next; Which font?")
+        task = self.json("order", self.order)["tasks"][0]
+        self.assertIn("review question: Which font?", task["why"])
+        self.assertEqual(task["state"], "blocked")
+        self.event("question_answered", task=1, head_sha="abc", question="Which font?", answer="Serif")
+        self.assertNotIn("review question: Which font?", self.json("order", self.order)["tasks"][0]["why"])
+
+    def test_a_held_task_says_what_it_needs(self):
+        self.ordered(3)
+        self.event("task_sized", task=3, run_id="r-3", size="Small", files=1, door="two-way", criteria=2, slices=[])
+        self.event("task_held", task=3, areas=["migrations/"], reason="it adds a table")
+        task = self.json("order", self.order)["tasks"][0]
+        self.assertEqual((task["state"], task["decisions"]), ("blocked", [f"held:{REPO}#3"]))
+        self.assertIn("held: needs migrations/ (it adds a table)", task["why"])
+        self.event("hold_released", task=3)
+        self.assertNotIn("held: needs migrations/ (it adds a table)", self.json("order", self.order)["tasks"][0]["why"])
+
+    def test_a_task_in_needs_split_is_blocked_until_it_is_split(self):
+        self.ordered(7)
+        task = self.json("order", self.order)["tasks"][0]
+        self.assertEqual((task["column"], task["state"]), ("Needs split", "blocked"))
+        self.assertIn("in Needs split", task["why"])
+        self.event("task_split", task=7, children=[f"{REPO}#10", f"{REPO}#11"])
+        task = self.json("order", self.order)["tasks"][0]
+        self.assertEqual((task["state"], task["why"]), ("in_progress", []))
+
+    def test_an_unknown_order_is_refused(self):
+        code, out, err = self.run_tool("order", "abc123")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("no order abc123", err)
+
+    def test_orders_lists_the_open_ones_with_their_counts(self):
+        finished = intake.add(self.store, "A new logo")
+        self.event("task_ordered", task=4, order=finished)
+        intake.close(self.store, finished)
+        dropped = intake.add(self.store, "Never mind")
+        intake.close(self.store, dropped)
+        self.ordered(4, 5)
+        intake.close(self.store, self.order)
+        waiting = intake.add(self.store, "A dark mode")
+        answer = self.json("orders")
+        self.assertEqual([o["id"] for o in answer["orders"]], [self.order, waiting])
+        self.assertEqual(answer["orders"][0]["counts"], {"done": 1, "in_progress": 0, "blocked": 1, "waiting": 1})
+        self.assertEqual(answer["orders"][1]["counts"], {"done": 0, "in_progress": 0, "blocked": 0, "waiting": 0})
+        self.assertFalse(answer["orders"][1]["closed"])
+
+    def test_decisions_lists_every_point_that_waits_for_the_user(self):
+        self.waits_for_yes(1)
+        self.event("review_finished", task=2, run_id="r-2", round=1, head_sha="def", findings=0, blockers=0,
+                   door="two-way", criteria_met=True, wait_for_user=["Which font?"], user_brief=None)
+        self.store.write_split(f"{REPO}#2", {"title": "Fix the footer", "slices": [{"title": "a"}, {"title": "b"}]})
+        self.event("task_sized", task=3, run_id="r-3", size="Small", files=1, door="two-way", criteria=2, slices=[])
+        self.event("task_held", task=3, areas=["migrations/"], reason="it adds a table")
+        self.event("blocker_drop_asked", task=8, blocker=f"{REPO}#2", reason="it is not needed")
+        items = self.json("decisions")["decisions"]
+        question = next(i for i in items if i["kind"] == "question")
+        self.assertEqual({k: question[k] for k in ("task", "project", "line")},
+                         {"task": f"{REPO}#2", "project": PROJECT, "line": "Which font?"})
+        self.assertEqual(question["options"], [{"option": "answer the question in words", "tool": "answer"}])
+        tools = {i["id"]: [o["tool"] for o in i["options"]] for i in items}
+        self.assertEqual(tools, {
+            question["id"]: ["answer"],
+            f"merge:{REPO}#1": ["approve_merge"],
+            f"split:{REPO}#2": ["split_approve", "split_change", "split_decline"],
+            f"held:{REPO}#3": ["release_held"],
+            f"stopped:{REPO}#5": ["send_back"],
+            f"stopped:{REPO}#6": ["send_back"],
+            f"drop_blocker:{REPO}#8:{REPO}#2": ["drop_blocker"],
+        })
+        self.assertTrue(all(i["line"] and "\n" not in i["line"] for i in items))
+        self.assertEqual(len(self.json("decisions", "--project", PROJECT)["decisions"]), len(items))
+        self.assertEqual(self.json("decisions", "--project", "internal-tool")["decisions"], [])
+
+    def test_a_decision_leaves_the_list_once_answered_or_its_task_ends(self):
+        self.waits_for_yes(1)
+        self.event("review_finished", task=2, run_id="r-2", round=1, head_sha="def", findings=0, blockers=0,
+                   door="two-way", criteria_met=True, wait_for_user=["Which font?"], user_brief=None)
+        self.event("task_sized", task=3, run_id="r-3", size="Small", files=1, door="two-way", criteria=2, slices=[])
+        self.event("task_held", task=3, areas=["migrations/"], reason="it adds a table")
+        self.event("blocker_drop_asked", task=8, blocker=f"{REPO}#2", reason="it is not needed")
+        kinds = lambda: sorted(i["id"].split(":")[0] for i in self.json("decisions")["decisions"])
+        self.assertEqual(kinds(), ["drop_blocker", "held", "merge", "question", "stopped", "stopped"])
+        self.event("user_approved", task=1, head_sha="abc")
+        self.event("question_answered", task=2, head_sha="def", question="Which font?", answer="Serif")
+        self.event("hold_released", task=3)
+        self.event("blocker_dropped", task=8, blocker=f"{REPO}#2")
+        self.assertEqual(kinds(), ["stopped", "stopped"])
+        self.event("review_finished", task=8, run_id="r-8", round=1, head_sha="fed", findings=0, blockers=0,
+                   door="two-way", criteria_met=True, wait_for_user=["Which colour?"], user_brief=None)
+        self.event("task_finished", task=8, outcome="issue_closed")
+        self.assertEqual(kinds(), ["stopped", "stopped"])
+
+    def test_the_tools_read_no_github_and_print_text(self):
+        self.ordered(4, 5, 9)  # 9 is not in the copy
+        self.waits_for_yes(1)
+        for argv in (["order", self.order], ["orders"], ["decisions"], ["decisions", "--project", PROJECT]):
+            code, out, err = self.run_tool(*argv)
+            self.assertEqual(code, 0, (argv, err))
+            self.assertTrue(out.strip(), argv)
+            self.assertEqual(self.run_tool(*argv, "--json")[0], 0, argv)
+        self.assertEqual(self.remote.calls, self.read_before)
+        missing = next(t for t in self.json("order", self.order)["tasks"] if t["id"] == f"{REPO}#9")
+        self.assertEqual((missing["column"], missing["state"]), (None, "in_progress"))
+
+
 class PrivateTest(Base):
     """No output holds a token, a secret, a host, a path or another value of the private config."""
 
@@ -247,7 +423,8 @@ class PrivateTest(Base):
             "## Rules and decisions\n\n## Incidents\n\n## Reports\n", encoding="utf-8")
         said = []
         for argv in (["projects"], ["tasks", "--project", PROJECT], ["task", f"{REPO}#1"], ["changes"], ["health"],
-                     ["brief", PROJECT], ["requests"], ["splits"], ["held"], ["debt"], ["questions"]):
+                     ["brief", PROJECT], ["requests"], ["splits"], ["held"], ["debt"], ["questions"], ["orders"],
+                     ["decisions"]):
             for form in ([], ["--json"]):
                 code, out, err = self.run_tool(*argv, *form)
                 self.assertEqual(code, 0, (argv, err))

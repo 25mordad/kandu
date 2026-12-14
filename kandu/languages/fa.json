@@ -1023,6 +1023,7 @@
   "group_not_closed": "گروه بسته نشد",
   "spec_created": "سند درخواست ساخته شد",
   "spec_named": "تسک به سند درخواستش وصل شد",
+  "task_ordered": "تسک برای سفارشش ساخته شد",
   "spec_closed": "سند درخواست بسته شد",
   "spec_not_closed": "سند درخواست بسته نشد",
   "queen": "{{queen}}",

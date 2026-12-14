@@ -16,7 +16,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import brief, bazras, dashboard, debt, privateterms, queen, questions, split, text, timer, waits
+from . import brief, bazras, dashboard, debt, intake, privateterms, queen, questions, split, text, timer, waits
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .github import GitHubError
 from .mirror import MIRROR_DIR, Mirror
@@ -324,6 +324,152 @@ def questions_(install, args):
                       for q in questions.open_questions(install.store)]}
 
 
+# Following an order, and what waits for the user.
+
+# Each kind of decision, and its options: what the user may say, and the tool that says it.
+OPTIONS = {
+    "question": [("answer the question in words", "answer")],
+    "merge": [("yes: merge the reviewed head", "approve_merge")],
+    "split": [("approve the slices", "split_approve"), ("change the slices", "split_change"),
+              ("decline the split", "split_decline")],
+    "held": [("release it to be sized again", "release_held")],
+    "stopped": [("send it back to work", "send_back")],
+    "drop_blocker": [("yes: drop the blocker", "drop_blocker")],
+}
+STOPPED_COLUMNS = dashboard.SENT_BACK_FROM  # a task here waits for the user to send it back to work
+BLOCKED_COLUMNS = (*STOPPED_COLUMNS, split.NEEDS_SPLIT)
+NOT_FINE = ("problem", "error", "stuck")
+
+
+def _cards(install):
+    """Each task on a registered board, by its id: its project and its card. A board the copy lacks is skipped."""
+    cards = {}
+    for project in install.config.projects:
+        if project.board is None:
+            continue
+        try:
+            items = install.github.board_items(project.board)
+        except GitHubError:
+            continue
+        cards.update({f"{i.repo}#{i.number}": (project.name, i) for i in items if i.repo in project.repos})
+    return cards
+
+
+def _ended(card):
+    return card is not None and (card.status == dashboard.DONE or bool(card.closed_at))
+
+
+def _project_of(install, key):
+    repo = key.partition("#")[0]
+    return next((p.name for p in install.config.projects if repo in p.repos), None)
+
+
+def _decision(kind, ident, task, project, line):
+    return {"id": f"{kind}:{ident}", "kind": kind, "task": task, "project": project, "line": one_line(line),
+            "options": [{"option": said, "tool": tool} for said, tool in OPTIONS[kind]]}
+
+
+def _decisions(install, cards, marks, events):
+    """Every point that waits for the user, from the log, the state and the copy. One whose task ended is gone."""
+    store, found = install.store, []
+    for q in questions.open_questions(store, events):
+        found.append(_decision("question", f"{q['task']}:{q['id']}", q["task"], q["project"], q["question"]))
+    for key, mark in marks.items():
+        status = mark.get("status") or {}
+        if (status.get("wait") or {}).get("on") == waits.YES:
+            found.append(_decision("merge", key, key, _project_of(install, key), status_line(status)))
+    for proposal in split.pending(store):
+        key = proposal["task"]
+        found.append(_decision("split", key, key, _project_of(install, key),
+                               f"{proposal['title']} ({len(proposal['slices'])} slices)"))
+    for hold in split.holds(store):
+        found.append(_decision("held", hold["task"], hold["task"], hold["project"],
+                               f"needs {', '.join(hold['areas'])} ({hold['reason']})"))
+    for key, (project, card) in cards.items():
+        if card.status in STOPPED_COLUMNS and not card.closed_at:
+            status = (marks.get(key) or {}).get("status")
+            found.append(_decision("stopped", key, key, project, f"in {card.status}: {status_line(status)}"))
+    for ask in install.api._drop_asks():
+        found.append(_decision("drop_blocker", f"{ask['task']}:{ask['blocker']}", ask["task"], ask["project"],
+                               f"the queen asks to drop blocker {ask['blocker']}: {ask['reason']}"))
+    ended = {e["task"] for e in events if e["type"] == "task_finished" and e["outcome"] in queen.ENDED}
+    return [d for d in found if not _ended((cards.get(d["task"]) or (None, None))[1])
+            and not (d["task"] in ended and d["task"] not in cards)]
+
+
+def _follow(install, key, card, marks, waiting_on, columns):
+    """One task of an order: its column, one-line status, whether it is done, in progress or blocked, and why."""
+    mark = marks.get(key) or {}
+    status = mark.get("status")
+    why = []
+    if card is not None and _ended(card):
+        state = "done"
+    else:
+        if card is not None and card.status in BLOCKED_COLUMNS \
+                and not (card.status == split.NEEDS_SPLIT and install.store.last_event("task_split", task=key)):
+            why.append(f"in {card.status}")
+        if status is not None and status["state"] in NOT_FINE:
+            why += [status_line(status), *wait_lines(status)]
+        hold = split.held(install.store, key)
+        if hold is not None:
+            why.append(f"held: needs {', '.join(hold['areas'])} ({hold['reason']})")
+        why += [f"review question: {d['line']}" for d in waiting_on if d["task"] == key and d["kind"] == "question"]
+        if card is not None and card.status not in BLOCKED_COLUMNS:
+            why += [f"blocker {b['task']} is not merged yet" for b in install.api._blockers(card, columns)]
+        why = list(dict.fromkeys(one_line(line) for line in why))
+        state = "blocked" if why else "in_progress"
+    return {"id": key, "title": card.title if card else None, "column": card.status if card else None,
+            "status": status_line(status), "state": state, "why": why,
+            "decisions": [d["id"] for d in waiting_on if d["task"] == key], "url": card.url if card else None}
+
+
+class _Follow:
+    """What every order shares: the board copy, the marks and the decisions, read once."""
+
+    def __init__(self, install):
+        self.install = install
+        self.events = queen.all_events(install.store)
+        self.cards = _cards(install)
+        self.marks = install.api._open_marks(dashboard.flower_marks(install.store))
+        self.decisions = _decisions(install, self.cards, self.marks, self.events)
+        self.columns = {key: card.status for key, (_, card) in self.cards.items()}
+
+    def order(self, found):
+        keys = intake.ordered_tasks(self.install.store, found["id"], self.events)
+        tasks_ = [_follow(self.install, key, (self.cards.get(key) or (None, None))[1], self.marks, self.decisions,
+                          self.columns) for key in keys]
+        counts = {state: sum(t["state"] == state for t in tasks_) for state in ("done", "in_progress", "blocked")}
+        counts["waiting"] = sum(bool(t["decisions"]) for t in tasks_)
+        project = found.get("project") or next((self.cards[k][0] for k in keys if k in self.cards), None)
+        return {"id": found["id"], "project": project, "line": one_line(found["text"]),
+                "closed": bool(found.get("closed")), "counts": counts, "tasks": tasks_}
+
+
+def order(install, args):
+    found = intake.find_order(install.store, args.id)
+    if found is None:
+        raise ToolError(f"no order {args.id}")
+    return _Follow(install).order(found)
+
+
+def orders(install, args):
+    """The open orders: a request not closed yet, or one with a task not done."""
+    follow = _Follow(install)
+    shown = []
+    for found in install.store.orders():
+        each = follow.order(found)
+        if not each["closed"] or any(t["state"] != "done" for t in each["tasks"]):
+            shown.append({k: v for k, v in each.items() if k != "tasks"})
+    return {"orders": shown}
+
+
+def decisions(install, args):
+    if args.project:
+        install.project(args.project)
+    found = _Follow(install).decisions
+    return {"decisions": [d for d in found if not args.project or d["project"] == args.project]}
+
+
 TOOLS = {
     "projects": (projects, "each project with its repos, its board and whether it is paused"),
     "tasks": (tasks, "a project's tasks: id, title, column, a one-line status and link"),
@@ -336,6 +482,9 @@ TOOLS = {
     "held": (held, "tasks held for a forbidden area"),
     "debt": (debt_, "tasks parked in Technical debt"),
     "questions": (questions_, "open questions reviews left for the user"),
+    "order": (order, "one order: its tasks with their column, status and why each is blocked, and its counts"),
+    "orders": (orders, "the open orders, each with how many of its tasks are done, in progress, blocked or waiting"),
+    "decisions": (decisions, "every point that waits for the user, each with its task, options and the tool that answers"),
 }
 
 
@@ -368,10 +517,28 @@ def _text(name, answer):
         lines.append(f"review: round {review['round']}, {review['verdict'] or 'no verdict'}" if review else "review: none")
         lines += [f"question {q['id']}: {q['line']}" for q in answer["question"]]
         return lines + answer["waits"]
+    if name == "order":
+        return [_order_line(answer)] + [f"{t['id']} [{t['column'] or 'not on a board'}] {t['title'] or ''}: {t['state']}; "
+                                        f"{'; '.join(t['why']) or t['status']}"
+                                        + (f"; waits: {', '.join(t['decisions'])}" if t["decisions"] else "")
+                                        for t in answer["tasks"]]
+    if name == "orders":
+        return [_order_line(o) for o in answer["orders"]] or ["none"]
+    if name == "decisions":
+        return [f"{d['id']} ({d['project'] or '-'}): {d['line']} -> "
+                + ", ".join(f"{o['option']} [{o['tool']}]" for o in d["options"]) for d in answer["decisions"]] \
+            or ["none"]
     items = answer["items"]
     if name == "brief" and not answer["brief"]:
         items = [{"id": "-", "line": f"No brief for {answer['project']} yet."}, *items]
     return [f"{i['id']}: {i['line']}" for i in items] or ["none"]
+
+
+def _order_line(each):
+    counts = each["counts"]
+    return (f"{each['id']} ({each['project'] or '-'}{', closed' if each['closed'] else ''}): {each['line']}; "
+            f"{counts['done']} done, {counts['in_progress']} in progress, {counts['blocked']} blocked, "
+            f"{counts['waiting']} waiting for a decision")
 
 
 def parser():
@@ -391,6 +558,10 @@ def parser():
             sub.add_argument("--cursor", help="the cursor the last call gave")
         elif name == "brief":
             sub.add_argument("project")
+        elif name == "order":
+            sub.add_argument("id", help="the order's id: its request's, as `requests` or `orders` gives it")
+        elif name == "decisions":
+            sub.add_argument("--project", help="only this project's decisions")
     return made
 
 
