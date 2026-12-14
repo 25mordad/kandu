@@ -63,6 +63,16 @@ UNREAD_PR_BODY = ("The worker pushed this branch, but Kandu could not read its l
                   "is Kandu's. The review reads the code.")
 
 
+def resolve_order(base, branch, conflicts):
+    """What a worker does with a merge of the base that Kandu left open: the update round and the queen's rework
+    both send this."""
+    files = ", ".join(f"`{path}`" for path in conflicts)
+    return (f"Kandu began merging `{base}` into your branch and stopped at conflicts in {files}. "
+            "Resolve each conflict so that the changes of both sides stay, `git add` those files, "
+            f"and finish the merge with `git commit`, with the message `Merge {base} into {branch}` and your "
+            "`Kandu-Run:` line. Run the tests and push. Do not start another merge or a rebase.")
+
+
 @dataclass
 class Task:
     project: object
@@ -998,28 +1008,14 @@ class Supervisor:
         if pending is not None and task.key in pending["tasks"] and self.store.project_setting(task.project, "watch_main"):
             self.store.record("main_updated", project=task.project.name, repo=task.repo, commit=pending["commit"],
                               task=task.key)  # once: a conflict the round leaves is not tried again for this green
-        base = self.github.default_branch(task.repo)
-        run_id = new_run_id(self.now())
-        cwd = self._worktree(task, base)
-        message = f"Merge {base} into {task.branch}\n\nKandu-Run: {run_id}"
-        merged, conflicts = self.runner.merge_base(task.project, task.repo, cwd, task.branch, base, message,
-                                                   kept=lambda note: self._decide(task, "unpushed_kept", note))
+        cwd, base, run_id, merged, conflicts = self._merge_base(task)
         if not conflicts:
             self._pick(task)
             self._phase(task, "update")
-            self.runner.push_branch(task.project, cwd, task.branch)
-            self._decide(task, "base_merged", f"{base} merged into the PR with no conflict, run {run_id}")
-            if self._head_after_push(task, pr) == pr["headRefOid"]:
-                # Nothing new to push, yet GitHub sees a conflict: marked, so this head is not tried again.
-                self.github.comment_pr(task.repo, pr["number"], review.update_comment(pr["headRefOid"]))
+            self._push_clean_merge(task, pr, cwd, base, run_id)
             return True
-        files = ", ".join(f"`{path}`" for path in conflicts)
         conflict = {"n": 0, "blocker": True, "path": "", "line": None,
-                    "body": f"Kandu began merging `{base}` into your branch and stopped at conflicts in {files}. "
-                            "Resolve each conflict so that the changes of both sides stay, `git add` those files, "
-                            f"and finish the merge with `git commit`, with the message `Merge {base} into "
-                            f"{task.branch}` and your `Kandu-Run:` line. Run the tests and push. Do not start "
-                            "another merge or a rebase. Change nothing else."}
+                    "body": f"{resolve_order(base, task.branch, conflicts)} Change nothing else."}
         try:
             reply = self._round(task, pr, "update", [conflict], cwd=cwd, mark=review.update_comment)
         except BaseException:
@@ -1037,6 +1033,25 @@ class Supervisor:
             self._finish(task, BLOCKED, "blocked")
             return False
         return True
+
+    def _merge_base(self, task):
+        """Kandu merges the default branch into the task's pushed branch, in its worktree.
+        Returns the worktree, the base's name, the merge's run, the base commit merged and the files in conflict."""
+        base = self.github.default_branch(task.repo)
+        cwd = self._worktree(task, base)
+        run_id = new_run_id(self.now())
+        message = f"Merge {base} into {task.branch}\n\nKandu-Run: {run_id}"
+        merged, conflicts = self.runner.merge_base(task.project, task.repo, cwd, task.branch, base, message,
+                                                   kept=lambda note: self._decide(task, "unpushed_kept", note))
+        return cwd, base, run_id, merged, conflicts
+
+    def _push_clean_merge(self, task, pr, cwd, base, run_id):
+        """Pushes a merge of the base that stopped at no conflict, with no agent."""
+        self.runner.push_branch(task.project, cwd, task.branch)
+        self._decide(task, "base_merged", f"{base} merged into the PR with no conflict, run {run_id}")
+        if self._head_after_push(task, pr) == pr["headRefOid"]:
+            # Nothing new to push, yet GitHub sees a conflict: marked, so this head is not tried again.
+            self.github.comment_pr(task.repo, pr["number"], review.update_comment(pr["headRefOid"]))
 
     def _update_waits(self, task, pr):
         """A conflicting PR gets no update round while a blocking task is open: it cannot merge before that task,
@@ -1063,14 +1078,14 @@ class Supervisor:
         with self._lock:
             self.held[task.key] = pr["headRefOid"]
 
-    def _merge_left_markers(self, task, pr, cwd, conflicts):
+    def _merge_left_markers(self, task, pr, cwd, conflicts, by="the update round"):
         """Blocks the task if the pushed branch still holds a conflict marker in a file the merge stopped at."""
         left = self.runner.conflict_markers(task.project, task.repo, cwd, task.branch, conflicts)
         if not left:
             return False
         names = ", ".join(f"`{path}`" for path in left)
-        self.github.comment_pr(task.repo, pr["number"], f"Kandu stopped here: the update round left conflict "
-                                                        f"markers in {names}.")
+        self.github.comment_pr(task.repo, pr["number"], f"Kandu stopped here: {by} left conflict markers in "
+                                                        f"{names}.")
         self._finish(task, BLOCKED, "blocked")
         return True
 
@@ -1081,22 +1096,46 @@ class Supervisor:
                           decided=step["ts"], result=result, summary=summary, head_sha=head_sha, run_id=run_id)
 
     def _rework(self, task, pr, step):
-        """A fresh worker on the PR's branch does what she asks. The new head is then reviewed as usual."""
+        """A fresh worker on the PR's branch does what she asks. The new head is then reviewed as usual.
+        A PR that conflicts with its base gets the base merged first, as an update round does. Returns False if the
+        task stopped here."""
         if pr is None or pr["state"] != "OPEN":
             self._step_done(task, step, result="no_open_pr")
-            return
+            return True
         head = pr["headRefOid"]
         task.branch = pr["headRefName"]
         self._pick(task)
         self._move(task, IN_PROGRESS)
         self._phase(task, "queen's rework")
+        order, cwd, conflicts = step["note"], None, []
+        if pr.get("mergeable") == "CONFLICTING":
+            cwd, base, run_id, _, conflicts = self._merge_base(task)
+            if not conflicts:
+                self._push_clean_merge(task, pr, cwd, base, run_id)
+            else:
+                order = (f"{resolve_order(base, task.branch, conflicts)}\n\n"
+                         f"Once the merge is pushed, do what the queen asks:\n{order}")
         try:
-            self._edit_pr_body(task, pr, self._work(task, pr=pr["number"], order=step["note"]))
+            self._edit_pr_body(task, pr, self._work(task, pr=pr["number"], order=order, cwd=cwd))
         except agents.ReplyError:
             pass  # judged by its commits, as a fix round is
+        except BaseException:
+            # Even a round cut short may have pushed: markers must not reach a review.
+            if conflicts and self._rework_left_markers(task, pr, step, cwd, conflicts):
+                return False
+            raise
+        if conflicts and self._rework_left_markers(task, pr, step, cwd, conflicts):
+            return False
         self._reread(lambda: self.github.refresh_pr(task.repo, pr["number"]))
         after = self.github.pr(task.repo, pr["number"])["headRefOid"]
         self._step_done(task, step, result="pushed" if after != head else "no_commit", head_sha=after)
+        return True
+
+    def _rework_left_markers(self, task, pr, step, cwd, conflicts):
+        if not self._merge_left_markers(task, pr, cwd, conflicts, by="the queen's rework"):
+            return False
+        self._step_done(task, step, result="conflict_markers")
+        return True
 
     def _verify(self, task, pr, step):
         """A checker finds out what she asked, on the PR's head or the default branch. She reads it next look."""
@@ -1756,7 +1795,8 @@ class Supervisor:
             if task.status not in (READY, *RESUMED):
                 return
         elif step is not None:
-            self._rework(task, pr, step)
+            if not self._rework(task, pr, step):
+                return
             pr = self.github.find_pr(task.repo, task.number)
         if pr is None:
             pr = self._implement(task)
