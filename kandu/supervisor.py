@@ -42,6 +42,8 @@ RESUMED = (IN_PROGRESS, IN_REVIEW)
 MERGEABLE = ("approved", "approved_with_notes")
 END_CHECK_MERGES = 2  # This many merges in a project in one cycle earn a check of the whole project.
 LANDING_FAILED = ("deploy_failed", "live_check_failed")
+CLOSED_WHILE_WAITING = "closed_while_waiting"
+WAITING_OUTCOMES = ("blocked", "needs_info", "failed")  # a task stopped on these waits for the user
 READ_ROLES = {"splitter": READ_TOOLS}  # roles that only read and answer; every other task role does the work
 BROKEN_REPLY = (agents.ReplyError, review.ReportError, split.ReportError)
 BASE_MOVED = "Base branch was modified"  # another merge landed first; GitHub asks to try once more
@@ -362,6 +364,44 @@ class Supervisor:
             task = _task(project, item)
             self._decide(task, "closed_card", "its issue is closed")
             self._move(task, DONE)
+
+    def _end_closed_waiting(self):
+        """A task that stopped and waits for the user ends by itself once its issue is closed in Kandu's copy.
+
+        Its last outcome is `blocked`, `needs_info` or `failed`, and nothing picked it up since. It ends as
+        `closed_while_waiting`, with a decision that says why, so its questions go; its card, if on a board and not
+        in `Done`, moves there. The user is not told and the issue gets no comment. A task whose own PR is open or
+        merged stays as it is: the user is still at work on it, or it lands (`_merged_elsewhere`)."""
+        waiting = {}
+        for event in queen.all_events(self.store):
+            if event["type"] == "task_finished":
+                waiting[event["task"]] = event
+            elif event["type"] in ("task_picked", "user_resumed"):
+                waiting.pop(event.get("task"), None)
+        projects = {project.name: project for project in self.config.projects}
+        paused = self.store.paused_projects()
+        cards = {f"{item.repo}#{item.number}": (project, item) for project, item in self._board_items()}
+        for key, finished in waiting.items():
+            project = projects.get(finished["project"])
+            if finished["outcome"] not in WAITING_OUTCOMES or project is None or project.name in paused:
+                continue
+            repo, number = key.rsplit("#", 1)
+            try:
+                if self.github.issue_closure(repo, int(number)) is None:
+                    continue
+                pr = self.github.find_pr(repo, int(number))
+            except GitHubError:
+                continue  # read again on the next cycle
+            if pr is not None and pr["state"] in ("OPEN", "MERGED"):
+                continue
+            if key in cards and cards[key][1].status != DONE:
+                task = _task(*cards[key])
+                self._decide(task, CLOSED_WHILE_WAITING, "its issue was closed while it waited")
+                self._finish(task, DONE, CLOSED_WHILE_WAITING)
+                continue
+            self.store.record("decision", task=key, project=project.name, decision=CLOSED_WHILE_WAITING,
+                              reason="its issue was closed while it waited")
+            self.store.record("task_finished", task=key, project=project.name, outcome=CLOSED_WHILE_WAITING)
 
     def _tell_stuck_cards(self):
         """A `Ready` card whose issue is closed is never driven: the user hears of it once, with why. One whose PR
@@ -2414,6 +2454,7 @@ class Supervisor:
                 self._close_groups()
                 self._close_specs()
                 self._close_closed_cards()
+                self._end_closed_waiting()
                 self._size_backlog()
                 self._watch_main()
                 self._tell_stuck_cards()

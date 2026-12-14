@@ -3906,6 +3906,145 @@ class ClosedCardTest(Base):
         self.assertEqual(self.decisions("closed_card"), [])
 
 
+class ClosedWhileWaitingTest(Base):
+    """A task stopped for the user ends by itself once its issue is closed in the copy, and its questions go."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        adapter = SimpleNamespace(send=self.sent.append)
+        self.store.listeners.append(Notifier(self.store, adapter, ["failure", "needs_decision", "task_done"], "en").on_event)
+
+    def waiting(self, outcome, column="Blocked"):
+        self.github.add(1, column)
+        self.store.record("task_finished", task=KEY, project="website", outcome=outcome)
+        self.store.record("review_finished", task=KEY, project="website", run_id="r", round=1, head_sha=SHA1,
+                          findings=0, blockers=0, door="one-way", criteria_met=True,
+                          wait_for_user=["Deferred work?"], user_brief=None)
+        self.store.record("queen_decided", task=KEY, project="website", action="ask_user", note="Close it?")
+        self.store.record("queen_finished", run_id="q", brief="One asks you.", backlog=[], by_hand=[], splits=[])
+        self.assertEqual([q["task"] for q in queen.last_report(self.store)["questions"]], [KEY])
+        self.assertEqual([q["task"] for q in questions.open_questions(self.store)], [KEY])
+        self.sent.clear()
+
+    def close_issue(self):
+        self.github.open_issues.discard((REPO, 1))
+
+    def ended(self):
+        return [e for e in self.events("task_finished") if e["outcome"] == "closed_while_waiting"]
+
+    def assert_ended_quietly(self):
+        self.assertEqual(queen.last_report(self.store)["questions"], [])
+        self.assertEqual(questions.open_questions(self.store), [])
+        self.assertEqual(self.github.status(1), "Done")
+        self.assertEqual([e["task"] for e in self.ended()], [KEY])
+        self.assertIn("closed_while_waiting", queen.ENDED)
+        self.assertEqual([(e["task"], e["reason"]) for e in self.decisions("closed_while_waiting")],
+                         [(KEY, "its issue was closed while it waited")])
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.github.issue_comments, [])
+        self.assertEqual(self.runner.runs, [])
+
+    def test_a_blocked_task_whose_issue_is_closed_ends_with_its_questions(self):
+        self.waiting("blocked")
+        self.close_issue()
+        self.cycle()
+        self.assert_ended_quietly()
+
+    def test_a_needs_info_task_whose_issue_is_closed_ends_with_its_questions(self):
+        self.waiting("needs_info", "Needs info")
+        self.close_issue()
+        self.cycle()
+        self.assert_ended_quietly()
+
+    def test_a_failed_task_whose_issue_is_closed_ends_with_its_questions(self):
+        self.waiting("failed")
+        self.close_issue()
+        self.cycle()
+        self.assert_ended_quietly()
+
+    def test_a_task_whose_closed_pr_is_left_ends_too(self):
+        self.waiting("blocked")
+        self.github.open_pr(REPO, 1, SHA1, state="CLOSED")
+        self.close_issue()
+        self.cycle()
+        self.assert_ended_quietly()
+
+    def test_a_second_cycle_records_nothing_new(self):
+        self.waiting("blocked")
+        self.close_issue()
+        self.cycle()
+        self.cycle()
+        self.assertEqual(len(self.ended()), 1)
+        self.assertEqual(len(self.decisions("closed_while_waiting")), 1)
+        self.assertEqual(self.sent, [])
+
+    def test_a_task_whose_card_is_already_in_done_ends_and_stays_there(self):
+        self.waiting("blocked", "Done")
+        self.close_issue()
+        self.cycle()
+        self.assert_ended_quietly()
+
+    def test_a_task_whose_own_pr_is_open_is_left_as_it_is(self):
+        self.waiting("blocked")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.close_issue()
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual([q["task"] for q in questions.open_questions(self.store)], [KEY])
+
+    def test_a_task_whose_issue_is_open_is_left_as_it_is(self):
+        self.waiting("blocked")
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual([q["task"] for q in questions.open_questions(self.store)], [KEY])
+
+    def test_a_task_picked_again_after_it_stopped_is_left_as_it_is(self):
+        self.waiting("blocked")
+        self.store.record("task_picked", task=KEY, project="website")
+        self.close_issue()
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.decisions("closed_while_waiting"), [])
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def test_a_task_the_user_resumed_after_it_stopped_is_left_as_it_is(self):
+        self.waiting("blocked")
+        self.store.record("user_resumed", task=KEY, project="website", to="Ready")
+        self.close_issue()
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.decisions("closed_while_waiting"), [])
+
+    def test_a_task_whose_own_pr_merged_is_not_ended_as_closed_while_waiting(self):
+        self.waiting("blocked")
+        self.github.open_pr(REPO, 1, SHA1, state="MERGED")
+        self.close_issue()
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.decisions("closed_while_waiting"), [])
+
+    def test_a_paused_projects_task_is_left_as_it_is(self):
+        self.waiting("blocked")
+        self.store.pause_project("website")
+        self.close_issue()
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual([q["task"] for q in questions.open_questions(self.store)], [KEY])
+
+    def test_a_task_already_ended_is_not_ended_again(self):
+        self.github.add(1, "Blocked")
+        self.store.record("task_finished", task=KEY, project="website", outcome="issue_closed")
+        self.close_issue()
+        self.cycle()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.decisions("closed_while_waiting"), [])
+        self.assertEqual(self.github.status(1), "Blocked")
+
+
 class IssueClosedTest(Base):
     """An issue closed while its task is open: replaced by another merged PR or a commit, or stopped by hand."""
 
