@@ -106,6 +106,7 @@ EVENT_FIELDS = {
     "setting_changed": ("setting", "old", "new"),   # an install-wide option changed from the settings tab
     "first_run_setup_done": ("settings",),  # the dashboard's first-run setup wrote its answers in kandu.yaml
     "weekly_pace_changed": ("enabled",),
+    "pace_today_changed": ("percent", "until"),
     "reference_copy_changed": ("enabled",),
     "reference_copied": TASK_FIELDS + ("repos", "paths"),   # a run was given a read-only copy of a reference
     "reference_note": TASK_FIELDS + ("note",),               # why a reference was not copied, said once on the task
