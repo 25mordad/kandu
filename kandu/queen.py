@@ -171,6 +171,15 @@ def pending_step(events, task):
     return None
 
 
+def fail_pending_step(store, events, task, project, error):
+    """Closes her pending step on a task whose tries ran out as `failed`, with the error, so no cycle takes it again
+    and her next look reads why. Does nothing when no step is pending."""
+    step = pending_step(events, task)
+    if step is not None:
+        store.record("queen_step_done", task=task, project=project, action=step["action"], decided=step["ts"],
+                     result="failed", summary=error, head_sha=None, run_id=None)
+
+
 def with_blocker(body, repo, key):
     """The issue's body with `key` added under `## Blocked by`."""
     other, number = key.split("#")

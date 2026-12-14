@@ -405,6 +405,28 @@ class QueenStepsTest(Base):
         done = self.events("queen_step_done")[0]
         self.assertEqual((done["action"], done["result"], done["head_sha"]), ("rework", "pushed", SHA2))
 
+    def test_a_rework_whose_tries_run_out_ends_as_failed_once(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.sup._carry_out([self.step("rework", note="Rename the helper.")], [])
+        self.runner.prepare_worktree = mock.Mock(side_effect=GitHubError("HTTP 502: Bad Gateway"))
+        for _ in range(supervisor.INTERNAL_TRIES):
+            self.runner.steps = [self.reply_none()] * 3
+            self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual(self.runner.prepare_worktree.call_count, supervisor.INTERNAL_TRIES)
+        done = self.events("queen_step_done")
+        self.assertEqual([(d["action"], d["result"]) for d in done], [("rework", "failed")])
+        self.assertIn("HTTP 502: Bad Gateway", done[0]["summary"])
+        self.assertIsNone(queen.pending_step(queen.all_events(self.store), KEY))
+        self.assertIn("HTTP 502: Bad Gateway", self.runner.runs[-1].prompt)  # her look after the stop reads why
+        runs = len(self.runner.runs)
+        self.runner.steps = [self.reply_none()] * 3
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), runs)  # nothing new: no queen run, no worker
+        self.assertEqual(len(self.events("queen_step_done")), 1)
+        self.assertEqual(self.runner.prepare_worktree.call_count, supervisor.INTERNAL_TRIES)
+        self.assertEqual(self.github.status(1), "Blocked")
+
     def test_a_rework_needs_an_open_pr(self):
         refused, _ = self.sup._carry_out([self.step("rework")], [])
         self.assertEqual(len(refused), 1)
