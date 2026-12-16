@@ -31,7 +31,7 @@ from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_
                      limit_of, notifier_for)
 from .runner import (DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
                      Unreachable, final_result)
-from .state import StateStore
+from .state import EVENT_FIELDS, StateStore
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries
 from .usage import UsageError, over_limit, pace, read_usage
@@ -48,6 +48,7 @@ WAITING_OUTCOMES = ("blocked", "needs_info", "failed")  # a task stopped on thes
 READ_ROLES = {"splitter": READ_TOOLS}  # roles that only read and answer; every other task role does the work
 BROKEN_REPLY = (agents.ReplyError, review.ReportError, split.ReportError)
 BASE_MOVED = "Base branch was modified"  # another merge landed first; GitHub asks to try once more
+REVIEW_CAP = 3  # A PR's reviews Kandu runs by itself; one more waits for the user's «Back to work» (DESIGN §5).
 MERGE_TRIES = 3  # Kandu's own trouble is tried this often in a row before the task stops for a look.
 MERGE_RETRY_WAITS = (10, 30, 60)  # seconds before each quick new try of a merge GitHub refused for a moment
 MERGE_RETRY_EVERY = 60  # then one try about this often, until the cycle ends
@@ -830,12 +831,14 @@ class Supervisor:
         if task.breaking:  # before any merge, so the merged PR still says it was breaking
             self.github.mark_breaking(task.repo, pr)
         head = pr["headRefOid"]
-        round_number = len(reviews) + 1
+        round_number = len(review.own_reviews(reviews)) + 1
         self._phase(task, f"review round {round_number}")
         if changed:  # a first review of the new criteria: it uses up no fix round
             self._decide(task, "criteria_changed", f"the acceptance criteria changed since review round "
                                                    f"{len(reviews)}, so `{head}` is reviewed against them")
         to_fix = self._to_fix(task, reviews[-1]) if reviews and not changed else []
+        if reviews and not changed and not to_fix:
+            to_fix = self._resolved_merge(task, head, reviews)  # only the merge is reviewed, as a second review
         language = self.config.settings.language
         run_id = new_run_id(self.now())
         cwd = self.runner.prepare_review(task.project, task.repo, task.branch, head)
@@ -992,6 +995,48 @@ class Supervisor:
         here = {note["n"] for note in sized["notes"] if split.stays_in_pr(note)} if sized else set()
         return [f for f in last["open"] if f["blocker"] or f["n"] in here]
 
+    def _resolved_merge(self, task, head, reviews):
+        """The one item of a review of a head an update round made from the last reviewed head, by resolving the
+        conflicts of a merge of the base: the PR's own change was reviewed, so only the merge is. Else nothing."""
+        last = reviews[-1]
+        resolved = self.store.last_event("base_resolved", task=task.key, head_sha=head, from_sha=last["head_sha"])
+        if resolved is None:
+            return []
+        files = ", ".join(f"`{path}`" for path in resolved["files"])
+        n = 1 + max((f["n"] for r in reviews for f in r["open"]), default=0)
+        return [{"n": n, "blocker": True, "path": "", "line": None, "criterion": None,
+                 "body": f"Kandu merged the base branch into this PR, reviewed at `{last['head_sha']}`, and a worker "
+                         f"resolved its conflicts in {files}. Read `git diff {last['head_sha']} {head}` and the merge "
+                         "commit. `fixed` only if every conflict is resolved keeping the changes of both sides, no "
+                         "conflict marker is left, and nothing changed beyond what the base brought in."}]
+
+    def _over_review_cap(self, task, pr, reviews):
+        """Stops a task whose PR had REVIEW_CAP reviews, before another round: a review, or a fix round that leads
+        to one. The user's «Back to work» since the last review buys one more round. A review of a resolved merge
+        alone is not held: the PR's own change is not reviewed again."""
+        done = len(review.own_reviews(reviews))
+        if done < REVIEW_CAP or self._resumed_since_review(task):
+            return False
+        if reviews[-1]["head_sha"] != pr["headRefOid"] and self._resolved_merge(task, pr["headRefOid"], reviews):
+            return False
+        self.github.comment_pr(task.repo, pr["number"], f"Kandu stopped here: this PR had {done} reviews, the most "
+                                                        "Kandu runs by itself. «Back to work» buys one more round.")
+        self._finish(task, BLOCKED, "blocked")
+        self._decide(task, "review_cap", f"{done} reviews on this PR; another waits for the user's «Back to work»")
+        return True
+
+    def _resumed_since_review(self, task):
+        """True if the user sent the task back to work after its last review."""
+        for day in reversed(self.store.days()):
+            for event in reversed(self.store.events(day)):
+                if event.get("task") != task.key:
+                    continue
+                if event["type"] == "user_resumed":
+                    return True
+                if event["type"] == "review_finished":
+                    return False
+        return False
+
     def _to_debt(self, task, notes):
         """Reports notes to the queen, who parks them. Reported once, so a restart repeats nothing."""
         for note in notes:
@@ -1044,7 +1089,7 @@ class Supervisor:
 
     def _fix(self, task, pr, reviews):
         """One fix round by a fresh worker on the same branch."""
-        self._round(task, pr, f"fix round {len(reviews)}", self._to_fix(task, reviews[-1]))
+        self._round(task, pr, f"fix round {len(review.own_reviews(reviews))}", self._to_fix(task, reviews[-1]))
 
     def _round(self, task, pr, phase, findings, cwd=None, mark=review.fix_comment):
         """A fresh worker on the same branch. A round that adds no commit is marked on the PR with `mark`, so it is
@@ -1082,7 +1127,9 @@ class Supervisor:
 
     def _update(self, task, pr):
         """Brings the default branch into the PR. Kandu merges; a worker only resolves the files in conflict.
-        The new head is reviewed again before any merge. Returns False if the task stopped here."""
+        A clean merge carries the head's review over to the new head; a merge a worker resolved is reviewed alone.
+        Returns False if the task stopped here."""
+        old = pr["headRefOid"]
         pending = mainred.waiting_for_update(self.store, task.project, task.repo)
         if pending is not None and task.key in pending["tasks"] and self.store.project_setting(task.project, "watch_main"):
             self.store.record("main_updated", project=task.project.name, repo=task.repo, commit=pending["commit"],
@@ -1091,7 +1138,7 @@ class Supervisor:
         if not conflicts:
             self._pick(task)
             self._phase(task, "update")
-            self._push_clean_merge(task, pr, cwd, base, run_id)
+            self._carry_review(task, pr, old, self._push_clean_merge(task, pr, cwd, base, run_id), base)
             return True
         conflict = {"n": 0, "blocker": True, "path": "", "line": None,
                     "body": f"{resolve_order(base, task.branch, conflicts)} Change nothing else."}
@@ -1111,7 +1158,30 @@ class Supervisor:
                                                             f"bring `{base}` in. {why}")
             self._finish(task, BLOCKED, "blocked")
             return False
+        head = self.github.pr(task.repo, pr["number"])["headRefOid"]
+        if head != old:  # its review looks at the merge alone
+            self.store.record("base_resolved", task=task.key, project=task.project.name, head_sha=head,
+                              from_sha=old, files=list(conflicts))
         return True
+
+    def _carry_review(self, task, pr, old, head, base):
+        """Carries the review of the PR's head over to `head`, a clean merge of the base on it: the PR's own change
+        is the same, so it is not reviewed again. The merge gate still tests the new head. Questions the user
+        answered on the old head stay answered."""
+        reviews = review.reviews_on(pr, self.config.settings.github.account)
+        seen = self.store.last_event("review_finished", task=task.key, head_sha=old)
+        if head == old or not reviews or reviews[-1]["head_sha"] != old or seen is None:
+            return
+        still = {q["question"] for q in questions.open_questions(self.store) if q["task"] == task.key}
+        asked = [q for q in seen["wait_for_user"] if q in still]
+        self.github.comment_pr(task.repo, pr["number"], review.carried_comment(reviews[-1], head, base, asked))
+        self.store.record("review_finished", **{k: seen[k] for k in EVENT_FIELDS["review_finished"]}
+                          | {"head_sha": head, "wait_for_user": asked})
+        sized = self.store.last_event("notes_sized", task=task.key, head_sha=old)
+        if sized is not None:
+            self.store.record("notes_sized", **{k: sized[k] for k in EVENT_FIELDS["notes_sized"]} | {"head_sha": head})
+        self._decide(task, "review_carried", f"review round {reviews[-1]['round']} on `{old}` carried over to "
+                                             f"`{head}`, a clean merge of {base}")
 
     def _merge_base(self, task):
         """Kandu merges the default branch into the task's pushed branch, in its worktree.
@@ -1128,9 +1198,11 @@ class Supervisor:
         """Pushes a merge of the base that stopped at no conflict, with no agent."""
         self.runner.push_branch(task.project, cwd, task.branch)
         self._decide(task, "base_merged", f"{base} merged into the PR with no conflict, run {run_id}")
-        if self._head_after_push(task, pr) == pr["headRefOid"]:
+        head = self._head_after_push(task, pr)
+        if head == pr["headRefOid"]:
             # Nothing new to push, yet GitHub sees a conflict: marked, so this head is not tried again.
             self.github.comment_pr(task.repo, pr["number"], review.update_comment(pr["headRefOid"]))
+        return head
 
     def _update_waits(self, task, pr):
         """A conflicting PR gets no update round while a blocking task is open: it cannot merge before that task,
@@ -1903,10 +1975,14 @@ class Supervisor:
                 return
             reviews = review.reviews_on(pr, self.config.settings.github.account)
             if not reviews or reviews[-1]["head_sha"] != pr["headRefOid"] or self._criteria_moved(task, reviews[-1]):
+                if reviews and self._over_review_cap(task, pr, reviews):
+                    return
                 self._review(task, pr, reviews)
             else:
                 outcome = self._outcome(task, pr, reviews)
                 if outcome is None:
+                    if self._over_review_cap(task, pr, reviews):
+                        return
                     self._fix(task, pr, reviews)
                 elif self._conflicts(pr, outcome) or self._main_to_bring(task, pr, outcome):
                     if self._update_waits(task, pr) or not self._update(task, pr):

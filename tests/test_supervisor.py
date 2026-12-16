@@ -3142,7 +3142,7 @@ class MergeTest(Base):
         self.conflict_held_by_blocker()
         self.cycle()
         self.github.open_issues.discard((REPO, 2))
-        self.runner.steps = [self.resolves(), report(SHA2), self.PASS]
+        self.runner.steps = [self.resolves(), report(SHA2, earlier=self.MERGE_FIXED), self.PASS]
         self.cycle()
         self.assertEqual(self.runner.merged, [("/worktree", "main")])
         self.assertIn("stopped at conflicts in `a.py`", self.runner.runs[1].prompt)
@@ -3428,10 +3428,12 @@ class MergeTest(Base):
             return '{"status": "pushed"}'
         return step
 
+    MERGE_FIXED = [{"n": 1, "result": "fixed", "body": "both sides kept"}]
+
     def test_a_conflict_goes_to_a_worker_and_the_new_head_is_reviewed(self):
         self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
         self.runner.conflicts = ["a.py"]
-        self.runner.steps = [report(SHA1), self.resolves(), report(SHA2), self.PASS]
+        self.runner.steps = [report(SHA1), self.resolves(), report(SHA2, earlier=self.MERGE_FIXED), self.PASS]
         self.cycle()
         self.assertEqual(self.runner.merged, [("/worktree", "main")])
         worker = self.runner.runs[1]
@@ -3440,15 +3442,89 @@ class MergeTest(Base):
         self.assertEqual(worker.cwd, "/worktree")
         self.assertEqual(self.github.merges, [SHA2])
 
+    def test_a_resolved_merge_gets_a_review_of_the_merge_alone(self):
+        self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
+        self.runner.conflicts = ["a.py"]
+        self.runner.steps = [report(SHA1), self.resolves(), report(SHA2, earlier=self.MERGE_FIXED), self.PASS]
+        self.cycle()
+        reviewer = self.runner.runs[2]
+        self.assertIn("# Second review", reviewer.prompt)
+        self.assertIn(f"resolved its conflicts in `a.py`. Read `git diff {SHA1} {SHA2}`", reviewer.prompt)
+        last = review.reviews_on(self.github.prs[(REPO, 1)], ACCOUNT)[-1]
+        self.assertEqual((last["round"], last["second"], last["open"]), (2, True, []))
+
+    def test_a_merge_left_unresolved_stops_the_task(self):
+        self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
+        self.runner.conflicts = ["a.py"]
+        self.runner.steps = [report(SHA1), self.resolves(),
+                             report(SHA2, earlier=[{"n": 1, "result": "not_fixed", "body": "a side was dropped"}])]
+        self.cycle()
+        self.assertEqual(self.github.merges, [])
+        self.assertEqual(self.github.status(1), "Blocked")
+
     def test_a_clean_merge_of_the_base_is_pushed_with_no_agent(self):
         self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
         self.runner.on_push = lambda: self.github.prs[(REPO, 1)].update(headRefOid=SHA2, mergeable="MERGEABLE")
-        self.runner.steps = [report(SHA1), report(SHA2), self.PASS]
+        self.runner.steps = [report(SHA1), self.PASS]
         self.cycle()
-        self.assertEqual(len(self.runner.runs), 3)  # two reviews and the live check: no worker
+        self.assertEqual(len(self.runner.runs), 2)  # one review and the live check: no worker, no second review
         self.assertEqual(self.github.merges, [SHA2])
         self.assertIn("base_merged", [e["decision"] for e in self.events("decision")])
         self.assertRegex(self.runner.merge_message, r"^Merge main into kandu/1-\S+\n\nKandu-Run: \S+$")
+
+    def test_a_clean_merge_carries_the_review_over_to_its_head(self):
+        self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
+        self.runner.on_push = lambda: self.github.prs[(REPO, 1)].update(headRefOid=SHA2, mergeable="MERGEABLE")
+        self.runner.steps = [report(SHA1), self.PASS]
+        self.cycle()
+        reviews = review.reviews_on(self.github.prs[(REPO, 1)], ACCOUNT)
+        self.assertEqual([(r["head_sha"], r["round"], r.get("carried", False)) for r in reviews],
+                         [(SHA1, 1, False), (SHA2, 1, True)])
+        self.assertEqual(len(review.own_reviews(reviews)), 1)
+        self.assertEqual([e["head_sha"] for e in self.events("review_finished")], [SHA1, SHA2])
+        self.assertIn("review_carried", [e["decision"] for e in self.events("decision")])
+        self.assertIn(("npm test", False), self.runner.commands[1:])  # the gate tests the new head
+
+    def test_a_carried_review_keeps_only_the_questions_left_open(self):
+        self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
+        self.runner.on_push = lambda: self.github.prs[(REPO, 1)].update(headRefOid=SHA2, mergeable="MERGEABLE")
+        self.runner.steps = [report(SHA1, wait=["Keep the old name?", "Ship on Friday?"])]
+        self.store.record("question_answered", task=KEY, project="website", head_sha=SHA1,
+                          question="Keep the old name?", answer="yes")
+        self.cycle()
+        carried = self.events("review_finished")[-1]
+        self.assertEqual((carried["head_sha"], carried["wait_for_user"]), (SHA2, ["Ship on Friday?"]))
+
+    def capped(self):
+        """A PR with REVIEW_CAP reviews of SHA1, the last with a blocker open, and a new head pushed since."""
+        for n in range(1, supervisor.REVIEW_CAP + 1):
+            self.marked(review.comment_for(json.loads(report(SHA1, [BLOCKER] if n == supervisor.REVIEW_CAP else [])),
+                                           n, [BLOCKER] if n == supervisor.REVIEW_CAP else []))
+        self.github.prs[(REPO, 1)]["headRefOid"] = SHA2
+
+    def test_a_pr_at_the_review_cap_waits_for_the_user(self):
+        self.capped()
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertIn("review_cap", [e["decision"] for e in self.events("decision")])
+        self.assertIn("«Back to work» buys one more round", self.github.prs[(REPO, 1)]["comments"][-1]["body"])
+
+    def test_back_to_work_buys_one_more_review_past_the_cap(self):
+        self.capped()
+        self.store.record("user_resumed", task=KEY, project="website", to="In review")
+        self.runner.steps = [report(SHA2, earlier=[{"n": 1, "result": "not_fixed", "body": "still"}])]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 1)
+        self.assertIn("review round 4", [e["phase"] for e in self.events("phase_changed")])
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def test_a_fix_round_past_the_cap_waits_for_the_user_too(self):
+        for n in range(1, supervisor.REVIEW_CAP + 1):
+            self.marked(review.comment_for(json.loads(report(SHA1, [BLOCKER])), n, [BLOCKER]))
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertIn("review_cap", [e["decision"] for e in self.events("decision")])
 
     def test_a_clean_merge_that_pushes_nothing_is_not_tried_again(self):
         self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
@@ -3466,7 +3542,7 @@ class MergeTest(Base):
         self.marked("Kandu: the fix round changed no code on `aaaaaaaa`.\n\n<!-- kandu-fix aaaaaaaa -->")
         self.github.prs[(REPO, 1)]["mergeable"] = "CONFLICTING"
         self.runner.on_push = lambda: self.github.prs[(REPO, 1)].update(headRefOid=SHA2, mergeable="MERGEABLE")
-        self.runner.steps = [report(SHA1), report(SHA2), self.PASS]
+        self.runner.steps = [report(SHA1), self.PASS]
         self.cycle()
         self.assertEqual(len(self.runner.merged), 1)
         self.assertEqual(self.github.merges, [SHA2])
@@ -3551,7 +3627,7 @@ class MergeTest(Base):
         def resolves_and_rewrites():
             self.github.prs[(REPO, 1)] |= {"headRefOid": SHA2, "mergeable": "MERGEABLE"}
             return '{"status": "pushed", "pr_body": "Now merged with main."}'
-        self.runner.steps = [report(SHA1), resolves_and_rewrites, report(SHA2), self.PASS]
+        self.runner.steps = [report(SHA1), resolves_and_rewrites, report(SHA2, earlier=self.MERGE_FIXED), self.PASS]
         self.cycle()
         self.assertEqual(self.github.merges, [SHA2])
         self.assertIn("pr_body_not_edited", [e["decision"] for e in self.events("decision")])
@@ -3579,7 +3655,7 @@ class MergeTest(Base):
     def test_a_base_that_moved_into_a_conflict_goes_to_an_update_round(self):
         self.base_moves(lambda pr: pr.update(mergeable="CONFLICTING"))
         self.runner.conflicts = ["a.py"]
-        self.runner.steps = [report(SHA1), self.resolves(), report(SHA2), self.PASS]
+        self.runner.steps = [report(SHA1), self.resolves(), report(SHA2, earlier=self.MERGE_FIXED), self.PASS]
         self.cycle()
         self.assertIn("stopped at conflicts in `a.py`", self.runner.runs[1].prompt)
         self.assertEqual(self.github.merges, [SHA2])

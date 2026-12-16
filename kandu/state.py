@@ -36,6 +36,7 @@ EVENT_FIELDS = {
     "review_finished": TASK_FIELDS + ("run_id", "round", "head_sha", "findings", "blockers", "door", "criteria_met",
                                       "wait_for_user", "user_brief"),
     "notes_sized": TASK_FIELDS + ("run_id", "head_sha", "notes"),
+    "base_resolved": TASK_FIELDS + ("head_sha", "from_sha", "files"),  # an update round resolved a merge of the base
     "debt_reported": TASK_FIELDS + ("finding", "title", "body", "size", "reason"),
     "debt_parked": TASK_FIELDS + ("finding", "url", "note"),
     "user_approved": TASK_FIELDS + ("head_sha",),

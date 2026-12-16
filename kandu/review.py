@@ -230,6 +230,21 @@ def comment_for(report, round_number, findings, second=False, criteria_fp=None):
     return "\n".join(lines)
 
 
+def carried_comment(last, head_sha, base, wait_for_user):
+    """Carries the last review over to the head a clean merge of the base made: the PR's own change is the same,
+    so nothing is reviewed again. The record keeps the round it carries and says it was carried."""
+    record = last | {"head_sha": head_sha, "carried": True, "wait_for_user": wait_for_user}
+    marker = json.dumps(record, ensure_ascii=False).replace(">", "\\u003e")
+    return "\n".join([f"Kandu: `{base}` merged into this PR with no conflict, so review round {last['round']} on "
+                      f"`{last['head_sha']}` carries over to `{head_sha}`.", "",
+                      f"<!-- kandu-review {marker} -->"])
+
+
+def own_reviews(reviews):
+    """The reviews a reviewer ran: a review carried over to a clean merge of the base is not one."""
+    return [r for r in reviews if not r.get("carried")]
+
+
 def _own_comments(pr, account):
     return [c["body"] for c in pr["comments"] if (c.get("author") or {}).get("login") == account]
 

@@ -164,6 +164,8 @@ def task_statuses(events):
                 seen["tries"] += tries.is_try(event)
                 if not seen["stuck"]:
                     say("error", "internal_error", reason, tries_={"this": seen["tries"], "of": tries.INTERNAL_TRIES})
+            elif decision == "review_cap":
+                say("stuck", "review_cap", reason, stuck=True)
             elif decision == "round_no_commit":
                 seen["no_commit"] = reason
                 say("stuck", "round_no_commit", reason, stuck=True)
@@ -1062,7 +1064,7 @@ class Api:
         waited = (flower_marks(self.store).get(task) or {}).get("waited", [])
         gate = [tasks.last_slice(self.store, b["task"]) or b["task"] for b in blockers]  # named as the gate names them
         holds = list(dict.fromkeys([*(f"blocker {key} is not merged yet" for key in gate), *waited]))
-        rounds = review.reviews_on(pr, self.config.settings.github.account)
+        rounds = review.own_reviews(review.reviews_on(pr, self.config.settings.github.account))
         return {"task": task, "pr": {"number": pr["number"], "title": pr["title"], "url": pr["url"],
                                      "state": pr["state"], "head_sha": head,
                                      "approved": self.store.last_event("user_approved", task=task,
