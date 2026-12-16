@@ -43,6 +43,9 @@ CHANGES = {
     "upstream.every_hours": ("8", lambda s: s.upstream.every_hours),
     "dashboard.bind": ("0.0.0.0", lambda s: s.dashboard.bind),
     "dashboard.port": ("8791", lambda s: s.dashboard.port),
+    "agent_memory.enabled": ("true", lambda s: s.agent_memory.enabled),
+    "agent_memory.high": ("1500M", lambda s: s.agent_memory.high),
+    "agent_memory.max": ("2G", lambda s: s.agent_memory.max),
 }
 EXPECTED = {"15": 15, "3": 3, "5": 5, "3000000": 3000000, "2": 2, "6": 6, "8": 8, "8791": 8791, "true": True, "false": False}
 
@@ -140,6 +143,8 @@ class RefusedTest(Base):
         self.assert_refused([("github.owners", "someone-else")], "is not in github.owners")
         self.assert_refused([("bazras.at", "7am")], "bazras.at")
         self.assert_refused([("upstream.enabled", "true")], "upstream.project")
+        self.assert_refused([("agent_memory.max", "lots")], "agent_memory.max")
+        self.assert_refused([("agent_memory.high", "8G")], "not be more than agent_memory.max")
 
     def test_one_refused_value_writes_none_of_the_others(self):
         self.assert_refused([("supervisor.auto_merge", "true"), ("github.sync_every_minutes", "0")],
