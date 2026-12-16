@@ -4,6 +4,7 @@ The record lives in the PR's comments, so a cycle that is cut off loses nothing.
 Each comment carries a hidden JSON marker. Only comments by Kandu's own account
 count; anyone else on a public repo can write the same text.
 """
+import hashlib
 import json
 import re
 
@@ -174,9 +175,23 @@ def _finding_line(finding):
     return f"- **{kind} {finding['n']}** `{place}`: {finding['body']}"
 
 
-def comment_for(report, round_number, findings, second=False):
-    """Renders one review round: readable text, then the marker the supervisor reads back."""
-    record = {"round": round_number, "second": second, "head_sha": report["head_sha"], "door": report["door"], "open": findings,
+def criteria_fingerprint(criteria):
+    """A short hash of the acceptance criteria's text, as `sizing.criteria_list` reads it from the issue. Only the
+    criteria count: an edit elsewhere in the issue, or a ticked box, gives the same fingerprint."""
+    return hashlib.sha256(json.dumps(list(criteria), ensure_ascii=False).encode()).hexdigest()[:16]
+
+
+def criteria_changed(last, fingerprint):
+    """True when the last review judged other criteria than `fingerprint`. A review recorded before reviews had a
+    fingerprint counts as matching, so it is not reviewed again for that alone."""
+    return last.get("criteria_fp") is not None and last["criteria_fp"] != fingerprint
+
+
+def comment_for(report, round_number, findings, second=False, criteria_fp=None):
+    """Renders one review round: readable text, then the marker the supervisor reads back. `criteria_fp` is the
+    fingerprint of the criteria the round judged."""
+    record = {"round": round_number, "second": second, "head_sha": report["head_sha"], "criteria_fp": criteria_fp,
+              "door": report["door"], "open": findings,
               "summary": report["summary"], "brief": report["brief"], "blast_radius": report["blast_radius"],
               "criteria": report["criteria"], "wait_for_user": report["wait_for_user"]}
     # `>` only occurs inside JSON strings, so this keeps `-->` in a finding from ending the marker.
@@ -211,8 +226,11 @@ def fix_comment(head_sha):
 
 
 def fix_tried(pr, account, head_sha):
-    """True if a fix round already ended on `head_sha` with no new commit."""
-    return any(head_sha in FIX_MARKER.findall(body) for body in _own_comments(pr, account))
+    """True if a fix round already ended on `head_sha` with no new commit since the PR's last review. A review of
+    the same head again, after its criteria changed, gives it its fix round back."""
+    bodies = _own_comments(pr, account)
+    last = max((i for i, body in enumerate(bodies) if REVIEW_MARKER.search(body)), default=-1)
+    return any(head_sha in FIX_MARKER.findall(body) for body in bodies[last + 1:])
 
 
 def update_comment(head_sha):

@@ -816,7 +816,13 @@ class Supervisor:
         return [repo for p in self.config.projects if p.family == project.family for repo in p.repos]
 
     def _review(self, task, pr, reviews):
-        """One review round on the PR's head. Posts the result on the PR."""
+        """One review round on the PR's head. Posts the result on the PR.
+
+        A round after the issue's criteria changed is a first review of the new criteria, even on a head already
+        reviewed: what the last round left open was judged against other criteria."""
+        criteria = self._criteria(task)  # read first: an unreadable issue leaves the task as it is
+        fingerprint = review.criteria_fingerprint(criteria)
+        changed = bool(reviews) and review.criteria_changed(reviews[-1], fingerprint)
         self._pick(task)
         if task.status != IN_REVIEW:
             self._move(task, IN_REVIEW)
@@ -826,7 +832,10 @@ class Supervisor:
         head = pr["headRefOid"]
         round_number = len(reviews) + 1
         self._phase(task, f"review round {round_number}")
-        to_fix = self._to_fix(task, reviews[-1]) if reviews else []
+        if changed:  # a first review of the new criteria: it uses up no fix round
+            self._decide(task, "criteria_changed", f"the acceptance criteria changed since review round "
+                                                   f"{len(reviews)}, so `{head}` is reviewed against them")
+        to_fix = self._to_fix(task, reviews[-1]) if reviews and not changed else []
         language = self.config.settings.language
         run_id = new_run_id(self.now())
         cwd = self.runner.prepare_review(task.project, task.repo, task.branch, head)
@@ -842,7 +851,6 @@ class Supervisor:
                                                      self.github.default_branch(task.repo), self._copy(task.project),
                                                      reference=copied, spec=self._spec(task))
             else:
-                criteria = sizing.criteria_list(self.github.issue_text(task.repo, task.number)["body"])
                 first_n = 1 + max((f["n"] for r in reviews for f in r["open"]), default=0)
                 companions = self.github.companions(task.repo, pr, self._family_repos(task.project))
                 tests = self._test_before_review(task, cwd, head)
@@ -868,12 +876,27 @@ class Supervisor:
             self._decide(task, "findings_dropped", f"{dropped} outside what this review may report")
         findings = review.open_after(report, to_fix)
         self.github.comment_pr(task.repo, pr["number"],
-                               review.comment_for(report, round_number, findings, second=bool(to_fix)))
+                               review.comment_for(report, round_number, findings, second=bool(to_fix),
+                                                  criteria_fp=fingerprint))
         self.store.record("review_finished", task=task.key, project=task.project.name, run_id=run_id,
                           round=round_number, head_sha=head, findings=len(findings),
                           blockers=len(review.blockers(findings)), door=report["door"],
                           criteria_met=all(c["result"] == "met" for c in report["criteria"]),
                           wait_for_user=report["wait_for_user"], user_brief=report["user_brief"])
+
+    def _criteria(self, task):
+        """The acceptance criteria of the task's issue. An issue that cannot be read ends this cycle's turn of the
+        task, which stays as it is: nothing is reviewed against criteria that were not read."""
+        try:
+            body = self.github.issue_text(task.repo, task.number)["body"]
+        except GitHubError as e:
+            raise CycleStop(f"{task.key}: its issue could not be read: {e}") from e
+        return sizing.criteria_list(body)
+
+    def _criteria_moved(self, task, last):
+        """True when the issue's criteria changed since the last review of this head, which then runs again."""
+        return last.get("criteria_fp") is not None and review.criteria_changed(
+            last, review.criteria_fingerprint(self._criteria(task)))
 
     def _test_before_review(self, task, cwd, head):
         """Runs the project's tests once on the head a first-round reviewer is about to read, as the merge gate runs
@@ -893,6 +916,8 @@ class Supervisor:
         head = pr["headRefOid"]
         sized = self.store.last_event("notes_sized", task=task.key, head_sha=head)
         notes = [f for f in last["open"] if not f["blocker"]]
+        if sized is not None and sorted(n["n"] for n in sized["notes"]) != sorted(f["n"] for f in notes):
+            sized = None  # sized for an earlier review of this head, before its criteria changed
         if sized is not None or not notes:
             return sized["notes"] if sized else []
         self._phase(task, "sizing notes")
@@ -1841,7 +1866,7 @@ class Supervisor:
                 self._finish(task, BLOCKED, "pr_closed")
                 return
             reviews = review.reviews_on(pr, self.config.settings.github.account)
-            if not reviews or reviews[-1]["head_sha"] != pr["headRefOid"]:
+            if not reviews or reviews[-1]["head_sha"] != pr["headRefOid"] or self._criteria_moved(task, reviews[-1]):
                 self._review(task, pr, reviews)
             else:
                 outcome = self._outcome(task, pr, reviews)

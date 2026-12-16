@@ -4522,3 +4522,143 @@ class FreeFlightCycleTest(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+SIX = ["The form saves.", "The form shows errors.", "The list sorts.", "The list pages.", "Old links still work.",
+       "The guide shows the form."]
+
+
+def issue_body(criteria, goal="Save forms."):
+    return (f"## Goal\n{goal}\n\n## Acceptance criteria\n" + "".join(f"- [ ] {c}\n" for c in criteria) +
+            "\n## Blocked by\nnone\n")
+
+
+def six_report(head, unmet=(), findings=(), earlier=()):
+    """A first review of the six criteria, with those in `unmet` not met; each needs a blocker in `findings`."""
+    return json.dumps({
+        "head_sha": head, "summary": "s", "brief": "b", "user_brief": "ب", "blast_radius": "b", "door": "two-way",
+        "criteria": [{"criterion": c, "result": "not_met" if i in unmet else "met"} for i, c in enumerate(SIX, 1)],
+        "earlier": list(earlier), "findings": list(findings), "checked_ok": [], "wait_for_user": [],
+    })
+
+
+class CriteriaChangedTest(Base):
+    """A head is reviewed again when its issue's acceptance criteria change (and only then)."""
+    PASS = '{"result": "pass", "summary": "seen"}'
+    ON_SIX = BLOCKER | {"criterion": 6, "body": "The guide does not show the form."}
+
+    def setUp(self):
+        super().setUp()
+        self.github.add(1, body=issue_body(SIX))
+
+    def edit(self, body):
+        self.github.edit_issue(REPO, 1, "Task 1", body)
+
+    def send_back(self):
+        self.github.statuses[self.github.items[0].url] = "Ready"
+        self.store.record("user_resumed", task=KEY, project="website", to="Ready")
+
+    def stopped_by_the_second_review(self):
+        """Two review rounds; the second finds criterion 6 still not done and stops the task."""
+        not_fixed = [{"n": 1, "result": "not_fixed", "body": "still"}]
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1, unmet={6}, findings=[self.ON_SIX]),
+                             self.worker_pushes(SHA2), report(SHA2, earlier=not_fixed)]
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual(len(review.reviews_on(self.github.prs[(REPO, 1)], ACCOUNT)), 2)
+
+    def test_each_review_records_the_fingerprint_of_the_criteria_it_judged(self):
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1)]
+        self.cycle()
+        last = review.reviews_on(self.github.prs[(REPO, 1)], ACCOUNT)[-1]
+        self.assertEqual(last["criteria_fp"], review.criteria_fingerprint(SIX))
+
+    def test_a_stopped_task_whose_criterion_moved_is_reviewed_again_on_the_same_head_and_merges(self):
+        self.config.projects[0].auto_merge = True
+        self.stopped_by_the_second_review()
+        runs, pushes = len(self.runner.runs), self.github.prs[(REPO, 1)]["headRefOid"]
+        self.edit(issue_body(SIX[:5] + ["The guide links to the form's task (in another task)."]))
+        self.send_back()
+        self.runner.steps = [six_report(SHA2), self.PASS]
+        self.cycle()
+        third = self.runner.runs[runs]
+        self.assertIn("in another task", third.prompt)  # a first review of the new criteria, on the same head
+        self.assertEqual(third.cwd, f"/review/{SHA2}")
+        self.assertEqual([(e["round"], e["head_sha"]) for e in self.events("review_finished")],
+                         [(1, SHA1), (2, SHA2), (3, SHA2)])
+        self.assertEqual(len(self.decisions("criteria_changed")), 1)
+        self.assertEqual(self.github.prs[(REPO, 1)]["headRefOid"], pushes)  # no commit pushed
+        self.assertEqual(self.github.merges, [SHA2])
+        self.assertEqual(self.github.status(1), "Done")
+
+    def test_an_edit_outside_the_criteria_starts_no_review(self):
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1)]
+        self.cycle()
+        runs = len(self.runner.runs)
+        self.edit(issue_body(SIX, goal="Save every form, and fast."))
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), runs)
+        self.assertEqual(len(self.events("review_finished")), 1)
+        self.assertEqual(self.decisions("criteria_changed"), [])
+
+    def test_a_criteria_review_uses_up_no_fix_round(self):
+        # The fix round on SHA1 pushes nothing and stops the task, which then has no fix round left on that head.
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1, unmet={6}, findings=[self.ON_SIX]),
+                             lambda: '{"status": "blocked", "reason": "waits for another PR"}']
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.edit(issue_body(SIX[:5] + ["The guide shows the form's new name."]))
+        later = datetime.now().astimezone() + timedelta(seconds=2)  # the log counts whole seconds
+        self.store.record("queen_decided", task=KEY, project="website", action="retry", note="Criteria changed.",
+                          now=later)
+        self.github.statuses[self.github.items[0].url] = "Ready"
+        other = self.ON_SIX | {"n": 2, "body": "The guide uses the old name."}
+        self.runner.steps = [six_report(SHA1, unmet={6}, findings=[other]), self.worker_pushes(SHA2),
+                             six_report(SHA2, earlier=[{"n": 2, "result": "fixed", "body": "ok"}])]
+        self.cycle()
+        self.assertIn("The guide uses the old name.", self.runner.runs[4].prompt)  # the fix round ran
+        self.assertEqual([e["head_sha"] for e in self.events("review_finished")], [SHA1, SHA1, SHA2])
+        self.assertNotEqual(self.github.status(1), "Blocked")
+
+    def test_new_notes_from_a_criteria_review_of_the_same_head_are_sized_again(self):
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1, findings=[NOTE]), sized((1, "Medium", "two-way"))]
+        self.cycle()
+        self.assertEqual([e["finding"] for e in self.events("debt_reported")], [1])
+        self.edit(issue_body(SIX[:5] + ["The guide shows the form's new name."]))
+        runs = len(self.runner.runs)
+        other = NOTE | {"n": 2, "body": "The guide uses the old name."}
+        self.runner.steps = [six_report(SHA1, findings=[other]), sized((2, "Medium", "two-way"))]
+        self.cycle()
+        self.assertIn("The guide uses the old name.", self.runner.runs[runs + 1].prompt)  # the splitter ran again
+        self.assertEqual([[n["n"] for n in e["notes"]] for e in self.events("notes_sized")], [[1], [2]])
+        self.assertEqual([e["finding"] for e in self.events("debt_reported")], [1, 2])
+
+    def test_a_review_with_no_fingerprint_is_not_reviewed_again_for_that(self):
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1)]
+        self.cycle()
+        comment = self.github.prs[(REPO, 1)]["comments"][-1]
+        comment["body"] = re.sub(r'"criteria_fp": "[0-9a-f]+", ', "", comment["body"])
+        self.assertNotIn("criteria_fp", review.reviews_on(self.github.prs[(REPO, 1)], ACCOUNT)[-1])
+        runs = len(self.runner.runs)
+        self.edit(issue_body(SIX[:5] + ["Something else."]))
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), runs)
+        self.assertEqual(len(self.events("review_finished")), 1)
+
+    def test_an_unreadable_issue_reviews_nothing_and_leaves_the_task_as_it_is(self):
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1)]
+        self.cycle()
+        self.edit(issue_body(SIX[:5] + ["Something else."]))
+
+        def unreadable(repo, number):
+            raise GitHubError("HTTP 502")
+        self.github.issue_text = unreadable
+        runs = len(self.runner.runs)
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), runs)
+        self.assertEqual(self.github.status(1), "In review")
+        self.assertEqual([e["decision"] for e in self.events("decision") if e["decision"] in ("failed", "internal_error")], [])
+        del self.github.issue_text  # readable again: the next cycle reviews the new criteria
+        self.runner.steps = [six_report(SHA1)]
+        self.cycle()
+        self.assertEqual([e["head_sha"] for e in self.events("review_finished")], [SHA1, SHA1])
