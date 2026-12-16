@@ -59,6 +59,7 @@ EVENT_FIELDS = {
     "spec_named": TASK_FIELDS + ("spec",),
     "task_ordered": TASK_FIELDS + ("order",),  # the task was created for this order: a request, by its id
     "tool_called": ("tool", "caller", "target"),  # a write tool of the kandu command changed something, by a caller
+    "mcp_called": ("tool", "caller", "outcome"),  # a caller called a tool through `kandu mcp`: ok or refused
     "spec_closed": TASK_FIELDS,
     "deployed": TASK_FIELDS + ("run_id",),
     "task_finished": TASK_FIELDS + ("outcome",),

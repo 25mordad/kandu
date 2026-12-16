@@ -26,7 +26,9 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Reviewer** | A fresh agent that reviews a PR, knowing nothing of how it was built |
 | **Didban** | The control role, run from the machine the user sits at |
 | **Kandu command** | `bin/kandu <tool>`: Kandu's state for any outside system, and what Didban does, one tool a subcommand, as text or as JSON with `--json`; it calls what the dashboard and Kandu's commands already use and holds no logic of its own |
-| **Caller** | The outside system that calls a tool of the Kandu command, named by `--caller` (`cli` when none is given); the event log names it with each change it makes |
+| **Caller** | The outside system that calls a tool of the Kandu command, named by `--caller` (`cli` when none is given); the event log names it with each change it makes. Over the Kandu MCP, it is a name in `mcp.callers`, known by its own SSH key |
+| **Kandu MCP** | `kandu mcp --caller NAME`: the Kandu command's tools served over MCP's stdio transport, reached through SSH, for one caller; it holds no logic of its own, and is off until `mcp.enabled` is turned on |
+| **Key line** | The `authorized_keys` line `kandu mcp key-line NAME --key FILE` prints for a caller's public key: `restrict`, and forced to run only the Kandu MCP as that caller. The user adds it; Kandu writes no key |
 | **Idempotency key** | The key a caller gives each call of a write tool of the Kandu command (`--key`): the same key and input give back the first result without acting again, and the same key with other input is refused |
 | **User path** | What a task made by the Kandu command's `create_task` must hold under `## User path`: its steps, what the user sees while it runs, input of real size and what happens on failure, with a criterion that the whole path is walked once with real input |
 | **Proposal fingerprint** | A short hash of what a propose-then-confirm tool of the Kandu command would do, given with its proposal; the tool acts only when called again with the fingerprint of what it reads then, so a yes reaches only the version the caller read |

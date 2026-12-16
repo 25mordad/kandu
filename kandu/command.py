@@ -1041,7 +1041,10 @@ def _write_parser(tools, name, said):
 
 def parser():
     made = argparse.ArgumentParser(prog="kandu", description="Kandu's state, and what Didban does: one tool a "
-                                                             "subcommand.")
+                                                             "subcommand.",
+                                   epilog="`kandu mcp --caller NAME` serves the same tools over MCP's stdio transport, "
+                                          "and `kandu mcp key-line NAME --key FILE` prints a caller's authorized_keys "
+                                          "line: docs/MCP.md.")
     made.add_argument("--local", default=DEFAULT_LOCAL_DIR, help=argparse.SUPPRESS)
     made.add_argument("--caller", default="cli", help="who calls, as the event log names each change (default: cli)")
     tools = made.add_subparsers(dest="tool", required=True, metavar="TOOL")
@@ -1068,6 +1071,9 @@ def parser():
 
 
 def run(argv, install_for=Install, out=sys.stdout, err=sys.stderr, stdin=None):
+    if argv[:1] == ["mcp"]:  # the same tools for an outside system, over MCP (kandu/mcp.py)
+        from . import mcp
+        return mcp.run(argv[1:], stdin=stdin, stdout=out, err=err, install_for=install_for)
     args = parser().parse_args(argv)
     if not CALLER.fullmatch(args.caller):
         print("kandu: --caller is a name of letters, digits, '.', '_' and '-'", file=err)
@@ -1103,4 +1109,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # Run as `python -m kandu.command`, this file is `__main__`; the MCP server imports `kandu.command`, a second copy
+    # with its own classes. Run the imported one, so a tool's ToolError is the class the command catches.
+    from kandu.command import main as imported_main
+    sys.exit(imported_main())
