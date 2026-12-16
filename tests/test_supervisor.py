@@ -2611,6 +2611,49 @@ class ReviewRoundsTest(Base):
         self.assertEqual(self.events("review_finished")[-1]["head_sha"], SHA3)
         self.assertNotEqual(self.github.status(1), "Blocked")
 
+    def stopped_after_the_second_review(self):
+        not_fixed = [{"n": 1, "result": "not_fixed", "body": "still"}]
+        self.runner.steps = [self.worker_makes_pr(), report(SHA1, [BLOCKER]), self.worker_pushes(SHA2),
+                             report(SHA2, earlier=not_fixed)]
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def send_back_from_the_dashboard(self):
+        """The user presses «Back to work»: the dashboard's own call, on the same GitHub the cycles read."""
+        from kandu.dashboard import Api
+        api = Api(self.config, self.store, self.github, self.root / "logs", "token", local_dir=self.local)
+        api.start_cycle = mock.Mock(return_value=True)
+        self.assertEqual(api.send_back({}, *REPO.split("/"), "1")["to"], "Ready")
+        self.assertEqual(self.github.status(1), "Ready")
+
+    def test_a_send_back_after_the_second_review_gives_one_more_fix_round(self):
+        self.stopped_after_the_second_review()
+        self.send_back_from_the_dashboard()
+        self.runner.steps = [self.worker_pushes(SHA3), report(SHA3, earlier=[{"n": 1, "result": "fixed", "body": "ok"}])]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 6)
+        self.assertIn("This breaks.", self.runner.runs[4].prompt)
+        self.assertEqual(self.events("review_finished")[-1]["head_sha"], SHA3)
+        self.assertNotEqual(self.github.status(1), "Blocked")
+
+    def test_one_send_back_after_the_second_review_buys_exactly_one_round(self):
+        self.stopped_after_the_second_review()
+        self.send_back_from_the_dashboard()
+        self.runner.steps = [lambda: '{"status": "blocked", "reason": "still waits"}']
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 5)
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertIn("changed no code", self.comments()[-1]["body"])
+        self.github.statuses[self.github.items[0].url] = "Ready"  # moved by hand, with no send back
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 5)
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.send_back_from_the_dashboard()
+        self.runner.steps = [lambda: '{"status": "blocked", "reason": "still waits"}']
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 6)
+        self.assertEqual(self.github.status(1), "Blocked")
+
     def test_all_done_ends_the_review_even_if_it_found_something_new(self):
         fixed = [{"n": 1, "result": "fixed", "body": "ok"}]
         self.runner.steps = [self.worker_makes_pr(), report(SHA1, [BLOCKER]), self.worker_pushes(SHA2),

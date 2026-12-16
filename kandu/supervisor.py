@@ -944,10 +944,18 @@ class Supervisor:
         return sized
 
     def _retried_after(self, task, head):
-        """True if the queen sent the task back after this head's review: it gets one more fix round."""
-        seen = self.store.last_event("review_finished", task=task.key, head_sha=head)
-        retry = self.store.last_event("queen_decided", task=task.key, action="retry")
-        return seen is not None and retry is not None and retry["ts"] > seen["ts"]
+        """True if the queen's `retry` or the user's send back came after this head's review: it gets one more fix
+        round. Read in the log's order, so a send back in the same second as the review still counts."""
+        for day in reversed(self.store.days()):
+            for event in reversed(self.store.events(day)):
+                if event.get("task") != task.key:
+                    continue
+                if event["type"] == "user_resumed" or (event["type"] == "queen_decided"
+                                                       and event.get("action") == "retry"):
+                    return True
+                if event["type"] == "review_finished" and event.get("head_sha") == head:
+                    return False
+        return False
 
     def _to_fix(self, task, last):
         """What a review leaves for the worker: its blockers, and the notes that stay in the PR."""
