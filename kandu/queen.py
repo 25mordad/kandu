@@ -306,9 +306,14 @@ def _pair(key):
     return (repo, int(number)) if repo and number.isdigit() else None
 
 
+def _folded(pair):
+    """A (repo, number) pair with the repo's name in lower case: GitHub's repo names ignore case."""
+    return (pair[0].lower(), pair[1]) if pair is not None else None
+
+
 def names_blocker(body, repo, key):
-    """True when the issue's `## Blocked by` names `key`, as `#n` or as `owner/repo#n`."""
-    return _pair(key) is not None and _pair(key) in blockers_in(body, repo)
+    """True when the issue's `## Blocked by` names `key`, as `#n` or as `owner/repo#n`. Repo names ignore case."""
+    return _pair(key) is not None and _folded(_pair(key)) in {_folded(p) for p in blockers_in(body, repo)}
 
 
 def in_relationships(blocked_by, key):
@@ -321,15 +326,16 @@ def in_relationships(blocked_by, key):
 def without_blocker(body, repo, key):
     """The issue's body with `key` taken out of `## Blocked by`, its other blockers left in place.
 
-    A line that names only `key` goes; on a line that names others too, only its reference goes.
+    A line that names only `key` goes; on a line that names others too, only its reference goes. Repo names ignore
+    case.
     """
-    target = _pair(key)
+    target = _folded(_pair(key))
     section = BLOCKED_BY.search(body or "")
     if section is None or target is None:
         return body
 
     def resolve(match):
-        return (match.group(1) or repo, int(match.group(2)))
+        return ((match.group(1) or repo).lower(), int(match.group(2)))
 
     lines = []
     for line in HTML_COMMENT.sub("", section.group(1)).strip().splitlines():

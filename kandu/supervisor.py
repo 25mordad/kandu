@@ -361,6 +361,19 @@ class Supervisor:
             if last is None or (last["decision"], last["reason"]) != ("start_waits", reason):
                 self.store.record("decision", task=key, project=project.name, decision="start_waits", reason=reason)
 
+    def _ask_about_loops(self):
+        """Tasks that wait for each other can never start: each loop among the open cards opens the drop question on
+        one blocker of it, once, until the user says yes (`blocker_drop_asked`). Code drops nothing. It reads the copy
+        only and costs no agent run, so it does not need `queen_drop_blockers`."""
+        cards = [(project, item) for project, item in self._board_items() if not item.closed_at]
+        projects = {f"{item.repo}#{item.number}": project.name for project, item in cards}
+        events = queen.all_events(self.store)
+        for loop in loops.loops_among([item for _, item in cards]):
+            task, blocker = loops.offer(loop)
+            if queen.drop_answer(events, task, blocker) != "blocker_drop_asked":
+                self.store.record("blocker_drop_asked", task=task, project=projects[task], blocker=blocker,
+                                  reason=f"these tasks wait on each other for good: {' -> '.join(loop)}")
+
     def _ask_about_endless_blockers(self):
         """A blocker that can never be done by itself, a PR closed without a merge or a number that is nothing, opens
         the drop question once on each task at work or ready for it (`blocker_drop_asked`). Code drops nothing: the
@@ -2975,6 +2988,7 @@ class Supervisor:
                 self._watch_main()
                 self._tell_stuck_cards()
                 self._tell_start_waits()
+                self._ask_about_loops()
                 self._ask_about_endless_blockers()
                 if self.queen_held is None:
                     self._queen()
