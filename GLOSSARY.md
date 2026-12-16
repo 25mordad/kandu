@@ -28,6 +28,7 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Caller** | The outside system that calls a tool of the Kandu command, named by `--caller` (`cli` when none is given); the event log names it with each change it makes |
 | **Idempotency key** | The key a caller gives each call of a write tool of the Kandu command (`--key`): the same key and input give back the first result without acting again, and the same key with other input is refused |
 | **User path** | What a task made by the Kandu command's `create_task` must hold under `## User path`: its steps, what the user sees while it runs, input of real size and what happens on failure, with a criterion that the whole path is walked once with real input |
+| **Proposal fingerprint** | A short hash of what a propose-then-confirm tool of the Kandu command would do, given with its proposal; the tool acts only when called again with the fingerprint of what it reads then, so a yes reaches only the version the caller read |
 | **Free flight** | A session the user opens on a task from the dashboard, with full access; Kandu's agents keep running beside it |
 | **Zanbourdar** | Persian for "beekeeper": a session the user opens beside Didban from the dashboard, with full access and tied to no task; it may change Kandu itself |
 | **Kanduban** | A session the user opens on one project from the dashboard, with full access, on the project's own machine in a worktree of its own; it works only in that project and brings its change in through a PR |

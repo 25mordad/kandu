@@ -7,7 +7,8 @@
 A read tool holds no logic of its own: it calls what the dashboard or the existing command already uses, and reads
 Kandu's copy of GitHub and its own records, never GitHub itself. A write tool calls what Didban's command calls,
 with an idempotency key (`--key`), and logs each change with the caller's name (`--caller`, `cli` by default);
-`create_task` only proposes until it is given its proposal's fingerprint. Its answer is short: ids, states,
+`create_task` and the board's yeses (`split_approve`, `split_change`, `split_decline`, `release_held`, `send_back`,
+`drop_blocker`) only propose until given their proposal's fingerprint. Its answer is short: ids, states,
 one line, links. No answer holds a token, a host, a path or another value of the private config: each one found is
 written `<REDACTED>` before it is printed.
 """
@@ -53,8 +54,9 @@ class Install:
     """What every tool reads: the config, the event log, the copy, and the dashboard's own functions over them."""
 
     def __init__(self, local_dir=DEFAULT_LOCAL_DIR, store=None, mirror_dir=MIRROR_DIR, logs_dir=DEFAULT_LOGS_DIR,
-                 timers=None, dashboard_answers=None, writer=None):
+                 timers=None, dashboard_answers=None, writer=None, start_cycle=None):
         self.local_dir = Path(local_dir)
+        self.logs_dir = logs_dir
         self.config = load_config(local_dir)
         self.store = store or StateStore()
         self.github = Mirror(NotInCopy(), mirror_dir, account=self.config.settings.github.account)
@@ -63,12 +65,18 @@ class Install:
         self.dashboard_answers = dashboard_answers or self._dashboard_answers
         self._writer = writer or (lambda: open_github(self.config, mirror_dir, refresh=True))
         self._writes = None
+        self.start_cycle = start_cycle or timer.start_cycle
 
     def writes(self):
         """The copy a write tool changes GitHub through, read again first, as for any order of the user's."""
         if self._writes is None:
             self._writes = self._writer()
         return self._writes
+
+    def write_api(self):
+        """The dashboard's own functions over the copy a write tool changes GitHub through: its buttons' yeses."""
+        return dashboard.Api(self.config, self.store, self.writes(), self.logs_dir, local_dir=self.local_dir,
+                             start_cycle=self.start_cycle)
 
     def project(self, name):
         found = next((p for p in self.config.projects if p.name == name), None)
@@ -506,7 +514,8 @@ TOOLS = {
 CALLER = re.compile(r"[A-Za-z0-9][\w.-]{0,63}")
 KEY = re.compile(r"[\w.:-]{1,128}")
 NOT_INPUT = ("json", "local", "tool", "key", "caller")
-MODULE_ERRORS = (intake.IntakeError, questions.QuestionError, task_module.TaskError, brief.BriefError)
+MODULE_ERRORS = (intake.IntakeError, questions.QuestionError, task_module.TaskError, brief.BriefError,
+                 split.ReportError)
 
 
 def _input_of(args, stdin_text):
@@ -645,9 +654,121 @@ def brief_add(install, args):
     return keyed(install, args, act)
 
 
+# The board's yeses: what the user says yes to in Didban or with the dashboard's buttons, proposed first.
+
+def confirmed(install, args, propose, act):
+    """Without --fingerprint, gives what `propose()` reads now and its fingerprint, and changes nothing. With the
+    fingerprint of what it reads now, runs `act(proposal, done)` once for the key; with another, refuses."""
+    def keyed_act(done, partial):
+        proposal = propose()
+        seen = split.fingerprint(proposal)
+        if args.fingerprint is None:
+            return {"proposal": proposal, "fingerprint": seen}
+        if args.fingerprint != seen:
+            raise ToolError(f"the proposal is no longer the one with fingerprint {args.fingerprint}, so nothing "
+                            f"was done: read it again (now {seen}) and confirm that one")
+        return act(proposal, done)
+    return keyed(install, args, keyed_act)
+
+
+def _dashboard(step):
+    """The dashboard's button, refused with the dashboard's own reason."""
+    try:
+        return step()
+    except dashboard.ApiError as e:
+        raise ToolError(e.message) from None
+
+
+def _parts(key):
+    repo, _, number = key.partition("#")
+    owner, _, name = repo.partition("/")
+    return owner, name, number
+
+
+def _waiting_split(install, key):
+    return next((s for s in split.pending(install.store) if s["task"] == key), None)
+
+
+def split_approve(install, args):
+    def act(proposal, done):
+        children = split.approve(install.config, install.writes(), install.store, args.task, install.local_dir,
+                                 seen=args.fingerprint)
+        return done({"id": args.task, "children": children, "line": f"split into {len(children)} slices"}, args.task)
+    return confirmed(install, args, lambda: _waiting_split(install, args.task), act)
+
+
+def split_change(install, args):
+    try:
+        slices = json.loads(_text_in(args))
+    except json.JSONDecodeError as e:
+        raise ToolError(f"the slices on stdin are not JSON: {e}") from None
+
+    def propose():
+        split.check_slices(slices)
+        waiting = _waiting_split(install, args.task)
+        return {"task": args.task, "slices": slices, "was": waiting and split.fingerprint(waiting)}
+
+    def act(proposal, done):
+        children = split.approve(install.config, install.writes(), install.store, args.task, install.local_dir,
+                                 slices, seen=proposal["was"])
+        return done({"id": args.task, "children": children, "line": f"split into {len(children)} slices"}, args.task)
+    return confirmed(install, args, propose, act)
+
+
+def split_decline(install, args):
+    def act(proposal, done):
+        split.decline(install.config, install.writes(), install.store, args.task)
+        return done({"id": args.task, "line": f"declined: back to {split.BACKLOG}, to be sized again"}, args.task)
+    return confirmed(install, args, lambda: {"task": args.task, "split": _waiting_split(install, args.task),
+                                             "to": split.BACKLOG}, act)
+
+
+def release_held(install, args):
+    def propose():
+        hold = split.held(install.store, args.task)
+        return {"task": args.task, "hold": hold and {k: hold[k] for k in ("areas", "reason", "ts")}}
+
+    def act(proposal, done):
+        split.release(install.store, args.task)
+        return done({"id": args.task, "line": "released: it is sized again"}, args.task)
+    return confirmed(install, args, propose, act)
+
+
+def _card_of(install, key):
+    try:
+        _, item = split.find_item(install.config, install.github, key)
+    except task_module.TaskError:
+        return None
+    return {"title": item.title, "column": item.status}
+
+
+def send_back(install, args):
+    def act(proposal, done):
+        sent = _dashboard(lambda: install.write_api().send_back({}, *_parts(args.task)))
+        return done({"id": args.task, "to": sent["to"], "line": f"sent back to {sent['to']}",
+                     "cycle_started": sent["cycle_started"]}, args.task)
+    return confirmed(install, args, lambda: {"task": args.task, "card": _card_of(install, args.task)}, act)
+
+
+def drop_blocker(install, args):
+    def propose():
+        ask = next((a for a in queen.drop_asks(queen.all_events(install.store))
+                    if a["task"] == args.task and a["blocker"] == args.blocker), None)
+        return {"task": args.task, "blocker": args.blocker, "reason": ask and ask["reason"],
+                "asked": ask and ask["ts"]}
+
+    def act(proposal, done):
+        dropped = _dashboard(lambda: install.write_api().drop_blocker({"blocker": [args.blocker]},
+                                                                      *_parts(args.task)))
+        return done({"id": args.task, "dropped": dropped["dropped"], "line": f"blocker {args.blocker} dropped",
+                     "cycle_started": dropped["cycle_started"]}, args.task)
+    return confirmed(install, args, propose, act)
+
+
 ON_STDIN = {"order_add": "the request's words", "order_map": "the decision map, one marked line each",
             "create_task": "the task's body, with its `## User path`", "answer": "the answer",
-            "promote_debt": "the task's refined body", "brief_add": "the entry"}
+            "promote_debt": "the task's refined body", "brief_add": "the entry",
+            "split_change": "the slices, as JSON: a list of {title, body, size, files, door}"}
 WRITE_TOOLS = {
     "order_add": (order_add, "save a request, with its words on stdin; the id it gives is the order's"),
     "order_map": (order_map, "save a request's decision map, on stdin, in place of the one before"),
@@ -657,7 +778,14 @@ WRITE_TOOLS = {
     "raise_priority": (raise_priority, "raise a task to High: it goes next, once the work in hand ends"),
     "promote_debt": (promote_debt, "give a parked task its refined text, on stdin, and fields, and move it to Backlog"),
     "brief_add": (brief_add, "add one line, on stdin, to a section of a project's brief"),
+    "split_approve": (split_approve, "propose, then say yes to a split proposal: its slices become tasks"),
+    "split_change": (split_change, "propose, then split a task in Needs split into the slices given on stdin"),
+    "split_decline": (split_decline, "propose, then decline a split: the task goes to Backlog to be sized again"),
+    "release_held": (release_held, "propose, then release a held task to be sized again"),
+    "send_back": (send_back, "propose, then send a stopped task back to work, as the dashboard's button does"),
+    "drop_blocker": (drop_blocker, "propose, then drop a blocker the queen asked to drop, as the dashboard's button does"),
 }
+YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker")
 
 
 # Readable text, for a person.
@@ -670,6 +798,9 @@ def _text(name, answer):
                   if proposal[field]),
                 *(f"blocker rewritten: {line}" for line in proposal["rewritten"]),
                 proposal["body"], f"fingerprint: {answer['fingerprint']}"]
+    if name in YESES and "proposal" in answer:
+        return [f"proposal: {json.dumps(answer['proposal'], ensure_ascii=False)}",
+                f"fingerprint: {answer['fingerprint']}"]
     if name in WRITE_TOOLS:
         return [" ".join(f"{value}" for key, value in answer.items() if key not in ("question",))]
     if name == "projects":
@@ -756,6 +887,11 @@ def _write_parser(tools, name, said):
         sub.add_argument("--kind", required=True, choices=BOARD_FIELDS["Kind"])
         sub.add_argument("--size", required=True, choices=BOARD_FIELDS["Size"])
         sub.add_argument("--deadline", help="the date it must be done by, YYYY-MM-DD")
+    if name in YESES:
+        sub.add_argument("task", help="OWNER/REPO#NUMBER")
+        sub.add_argument("--fingerprint", help="the proposal's fingerprint: do what it names")
+    if name == "drop_blocker":
+        sub.add_argument("--blocker", required=True, help="the blocker the queen asked to drop, as owner/repo#12")
     if name == "brief_add":
         sub.add_argument("project")
         sub.add_argument("section", choices=list(brief.SECTIONS))
