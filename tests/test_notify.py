@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -221,9 +222,121 @@ class NotifierTest(Base):
         self.slept("stopped by the user")
         self.assertEqual(len(self.adapter.sent), 1)
 
+    def crash(self, error=KeyError):
+        """A cycle that woke and crashed on `error`."""
+        self.store.record("supervisor_woke")
+        try:
+            raise error("secret-token")
+        except error as e:
+            self.store.listeners[0].__self__.crashed(e)
+
     def test_a_crash_is_told(self):
-        self.store.listeners[0].__self__.crashed()
+        self.crash()
         self.assertIn("از کار افتاد", self.adapter.sent[0])
+        self.assertNotIn("secret-token", json.dumps(self.store.events(self.store.today())))
+
+    def test_the_same_crash_is_told_once_until_a_good_cycle(self):
+        self.crash()
+        self.crash()
+        self.assertEqual(len(self.adapter.sent), 1)
+        self.slept("usage unknown, not starting: usage text has an unknown shape")  # no good cycle
+        self.crash()
+        self.assertEqual(len(self.adapter.sent), 1)
+        self.slept("tasks ran out")
+        self.crash()
+        self.assertEqual(len(self.adapter.sent), 2)
+
+    def test_another_crash_is_news(self):
+        self.crash()
+        self.crash(RuntimeError)
+        self.assertEqual(len(self.adapter.sent), 2)
+
+    def crash_in_kandu(self, event_type):
+        """A cycle that crashed in Kandu's own code, on an event of this type that lacks its fields."""
+        self.store.record("supervisor_woke")
+        try:  # not `assertRaises`, which drops the traceback
+            message_for({"type": event_type})
+        except KeyError as e:
+            self.store.listeners[0].__self__.crashed(e)
+
+    def test_the_same_error_from_another_line_of_kandu_is_another_crash(self):
+        self.crash_in_kandu("loop_stopped")
+        self.crash_in_kandu("loop_stopped")
+        self.assertEqual(len(self.adapter.sent), 1)
+        self.crash_in_kandu("main_red")
+        self.assertEqual(len(self.adapter.sent), 2)
+
+
+UNREADABLE = "usage unknown, not starting: usage text has an unknown shape"
+REFUSED = "usage unknown, not starting: claude exited with 1"
+NO_BOARDS = "could not read the boards: gh failed"
+
+
+class LastingTroubleTest(Base):
+    """What the cycles alone tell, with the watchdog off, minutes after noon."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch("kandu.state.datetime", FixedClock)  # so a sent text stands among the cycles in the log
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def ends(self, minutes, reason):
+        FixedClock.at = datetime(2026, 12, 10, 12, tzinfo=timezone.utc) + timedelta(minutes=minutes)
+        self.store.record("supervisor_slept", reason=reason, next_wake=None, limit_ends=None)
+
+    def test_it_is_told_once_when_it_still_stands_after_50_minutes(self):
+        for reason in (UNREADABLE, NO_BOARDS, "tasks ran out; the queen could not look: GitHubError",
+                       "usage unknown, not starting: could not run claude: TimeoutExpired"):
+            with self.subTest(reason):
+                self.setUp()
+                self.ends(0, reason)
+                self.ends(49, reason)
+                self.assertEqual(self.adapter.sent, [])
+                self.ends(50, reason)
+                self.assertEqual(len(self.adapter.sent), 1)
+
+    def test_trouble_that_passed_between_starts_its_50_minutes_again(self):
+        for minutes, reason in ((0, NO_BOARDS), (30, "nothing ready"), (60, NO_BOARDS), (100, NO_BOARDS)):
+            self.ends(minutes, reason)
+        self.assertEqual(self.adapter.sent, [])
+        self.ends(110, NO_BOARDS)
+        self.assertEqual(len(self.adapter.sent), 1)
+
+    def test_a_refused_login_is_told_at_once(self):
+        for reason in ("usage unknown, not starting: claude exited with 1",
+                       f"{UNREADABLE}; the account's usage could not be read either: the account's usage answered 401"):
+            with self.subTest(reason):
+                self.setUp()
+                self.ends(0, UNREADABLE)  # also in the middle of trouble not told yet
+                self.ends(10, reason)
+                self.assertEqual(len(self.adapter.sent), 1)
+                self.assertIn("شاید ورود", self.adapter.sent[0])
+
+    def test_a_refused_login_is_told_at_once_after_unreadable_usage_was_told(self):
+        timed_out = "usage unknown, not starting: could not run claude: TimeoutExpired"
+        for before, reason in ((timed_out, REFUSED), (UNREADABLE, REFUSED),
+                               (UNREADABLE, f"{UNREADABLE}; the account's usage answered 401")):
+            with self.subTest(before=before, reason=reason):
+                self.setUp()
+                self.ends(0, before)
+                self.ends(60, before)
+                self.assertEqual(len(self.adapter.sent), 1)
+                self.ends(120, reason)
+                self.ends(180, reason)
+                self.assertEqual(len(self.adapter.sent), 2)
+                self.assertIn("شاید ورود", self.adapter.sent[1])
+
+    def test_a_login_refused_before_and_after_one_unreadable_usage_is_one_text(self):
+        for minutes, reason in ((0, REFUSED), (30, UNREADABLE), (60, REFUSED)):
+            self.ends(minutes, reason)
+        self.assertEqual(len(self.adapter.sent), 1)
+
+    def test_a_login_refused_again_after_a_text_that_called_it_fine_is_told(self):
+        for minutes, reason in ((0, REFUSED), (30, UNREADABLE), (80, UNREADABLE), (90, REFUSED)):
+            self.ends(minutes, reason)
+        self.assertEqual(len(self.adapter.sent), 3)
+        self.assertIn("شاید ورود", self.adapter.sent[2])
 
 
 class LimitMessageTest(Base):
@@ -269,6 +382,17 @@ class LimitMessageTest(Base):
         self.assertIn("پنج‌ساعته", self.adapter.sent[0])
         self.assertIn("ملکه", self.adapter.sent[1])
         self.assertIn("2026-10-31 00:00", self.adapter.sent[1])
+
+    def test_a_usage_page_kandu_could_not_read_is_not_told_as_a_login_failure(self):
+        for minutes in (60, 0):
+            self.store.record("supervisor_slept", now=datetime.now().astimezone() - timedelta(minutes=minutes),
+                              reason=UNREADABLE, next_wake="2026-12-10T02:31:56+01:00", limit_ends=None)
+        said = self.adapter.sent[0]
+        self.assertTrue(said.startswith("🟡"))
+        self.assertNotIn("the login may have stopped", said)
+        self.slept("usage unknown, not starting: could not run claude")  # another state, which the first text ruled out
+        self.assertEqual(len(self.adapter.sent), 2)
+        self.assertIn("the login may have stopped", self.adapter.sent[1])
 
     def test_the_theme_names_the_queen(self):
         self.store.listeners[:] = [Notifier(self.store, self.adapter, list(NOTIFY_EVENTS), "en",
@@ -319,7 +443,7 @@ class WatchedElsewhereTest(Base):
         self.assertIn("https://github.com/o/tool/issues/3", self.adapter.sent[0])
 
     def test_a_crash_is_sent(self):
-        self.notifier.crashed()
+        self.notifier.crashed(RuntimeError())
         self.assertEqual(len(self.adapter.sent), 1)
 
     def test_a_message_of_no_project_is_sent(self):
@@ -431,6 +555,88 @@ class EventLogTest(Base):
         before, news = queen.since_last_look(self.store)
         self.assertEqual(news, [])
         self.assertFalse(queen.worth_a_look(before, news, [], self.store.today()))
+
+
+class FixedClock(datetime):
+    """The event log's clock, set by the test, so a log of several days never depends on the hour it runs at."""
+    at = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.at
+
+
+OWNER_ACTS = {"approval": ("user_approved", {"head_sha": "a" * 40}),
+              "answer": ("question_answered", {"head_sha": "a" * 40, "question": "Why?", "answer": "Because."}),
+              "send-back": ("user_resumed", {"to": "Ready"})}
+
+
+class QueensQuestionTest(Base):
+    """Her question on a task is one text until the owner acts on that task, however many days it stands."""
+
+    def setUp(self):
+        super().setUp()
+        self.use(list(NOTIFY_EVENTS), "en")
+        patch = mock.patch("kandu.state.datetime", FixedClock)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def at(self, day, clock, event_type, task=TASK, **fields):
+        hour, minute = map(int, clock.split(":"))
+        FixedClock.at = datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc)
+        self.store.record(event_type, task=task, project="site", **fields)
+
+    def ask(self, day, clock, note="Which way?", task=TASK):
+        self.at(day, clock, "queen_decided", task, action="ask_user", note=note)
+
+    def questions(self):
+        return [text for text in self.adapter.sent if "has a question" in text]
+
+    def test_three_days_with_no_act_of_the_owner_are_one_text(self):
+        for day in (10, 11, 12):
+            self.ask(day, "09:00", f"Which way, on day {day}?")
+        self.assertEqual(len(self.adapter.sent), 1)
+
+    def test_after_the_owner_acts_a_new_question_is_sent_on_the_same_day_too(self):
+        for number, (act, (event_type, fields)) in enumerate(OWNER_ACTS.items(), start=20):
+            with self.subTest(act):
+                task, before = f"o/r#{number}", len(self.adapter.sent)
+                self.ask(10, "09:00", "First?", task)
+                self.at(10, "09:10", event_type, task, **fields)
+                self.ask(10, "09:20", "Second?", task)
+                self.ask(11, "09:00", "Second, again?", task)
+                self.assertEqual(len(self.adapter.sent), before + 2)
+
+    def test_an_act_on_another_task_allows_no_new_text(self):
+        self.ask(10, "09:00")
+        self.at(10, "09:10", "user_resumed", "o/r#70", to="Ready")
+        self.ask(11, "09:00")
+        self.assertEqual(len(self.adapter.sent), 1)
+
+    def test_a_cycle_that_picks_the_task_up_and_the_queens_own_steps_allow_no_new_text(self):
+        steps = [("task_picked", {}), ("queen_approved", {"head_sha": "a" * 40, "note": ""})]
+        steps += [("queen_decided", {"action": action, "note": ""})
+                  for action in ("release", "retry", "rework", "verify", "approve")]
+        self.ask(10, "09:00")
+        for number, (event_type, fields) in enumerate(steps):
+            with self.subTest(event_type, **fields):
+                self.at(10, f"10:{number:02}", event_type, **fields)
+                self.ask(10, f"11:{number:02}")
+                self.ask(11, f"11:{number:02}")
+                self.assertEqual(len(self.questions()), 1)
+
+    def test_a_log_of_several_days_where_each_pick_asks_again_is_one_text(self):
+        for day in (10, 11, 12, 13):
+            for hour in (0, 8, 16, 23):
+                self.at(day, f"{hour:02}:00", "task_picked")
+                self.at(day, f"{hour:02}:20", "decision", decision="blocked", reason="No fixture.")
+                self.at(day, f"{hour:02}:20", "task_finished", outcome="stopped_by_user")
+                self.ask(day, f"{hour:02}:30", f"Day {day}, {hour} o'clock: which fixture?")
+                self.at(day, f"{hour:02}:40", "queen_decided", action="retry", note="One more try.")
+        asked = [e for day in self.store.days() for e in self.store.events(day)
+                 if e["type"] == "queen_decided" and e["action"] == "ask_user"]
+        self.assertEqual(len(asked), 16)  # the log holds every ask
+        self.assertEqual(len(self.questions()), 1)
 
 
 if __name__ == "__main__":

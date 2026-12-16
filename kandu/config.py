@@ -38,6 +38,7 @@ BOARD_FIELDS = {"Priority": ("High", "Medium", "Low"), "Kind": ("Bug", "Feature"
 DEADLINE_FIELD = "Deadline"
 NOTIFY_EVENTS = ("supervisor_stopped", "failure", "needs_decision", "pr_ready", "task_done", "usage_limit", "claude_login",
                  "machine_unreachable")
+MEMORY_SIZE = re.compile(r"[1-9][0-9]*[MGT]")  # a size systemd takes
 # A run temporary folder's parent: absolute or under ~, with no `..` and no space, and never the root or ~ itself.
 RUN_TMP_DIR = re.compile(r"(/|~/)[\w.@+/-]*[\w@+-][\w.@+/-]*")
 
@@ -119,6 +120,8 @@ class Notify:
     telegram: Telegram | None = None
     events: list[str] = field(default_factory=lambda: list(NOTIFY_EVENTS))
     language: str | None = None    # the language of notifications only; without it, top-level `language`
+    digest_at: str = ""            # when the daily digest of what waits for the user goes, HH:MM here; empty: none goes
+    max_texts_per_day: int = 0     # with a digest: messages that wait on the user a day; past it the digest has them; 0: no cap
 
 
 @dataclass
@@ -142,6 +145,13 @@ class Supervisor:
 
 
 @dataclass
+class AgentMemory:
+    """The memory ceiling of each agent run, test and session Kandu starts (DESIGN §9), as systemd takes it."""
+    high: str = "3G"               # past it the kernel slows the run down and takes memory back from it
+    max: str = "4G"                # it never gets more RAM (swap is not counted): past it the kernel kills inside the run
+
+
+@dataclass
 class BazrasSettings:
     at: str = "06:00"              # when a project's daily look is due, unless its `inspect.at` says otherwise
 
@@ -156,6 +166,12 @@ class Backup:
     at: str = "03:00"              # HH:MM on the brain's clock
     destination: str = "~/kandu-backups"   # a folder on the brain's machine, outside `local/` and `state/`
     keep: int = 7                  # how many copies stay; older ones are removed after a good one is written
+
+
+@dataclass
+class Watchdog:
+    """The timer that keeps Kandu's own units alive (DESIGN §12). Off until the user turns it on."""
+    enabled: bool = False
 
 
 @dataclass
@@ -220,6 +236,7 @@ class Deploy:
     mode: str
     command: str
     live_url: str = ""             # empty: nothing can check the live software, for example behind a login
+    machine: str = ""              # where the command runs, the project's machine or its fallback; empty: where the task ran
 
 
 @dataclass
@@ -227,6 +244,17 @@ class Setup:
     """What a fresh checkout needs before the project's `test` runs there, such as `npm ci` (DESIGN §4)."""
     command: str
     inputs: list[str] = field(default_factory=list)  # files whose change runs it again; none: each new head
+
+
+@dataclass
+class Fallback:
+    """A second machine that holds the project: new tasks run there while the project's own does not answer
+    (DESIGN §4). What it does not name is the project's own."""
+    machine: str
+    path: str
+    test: str | None = None
+    setup: Setup | None = None
+    secrets_from: str | None = None
 
 
 @dataclass
@@ -259,10 +287,12 @@ class Project:
     paused: bool
     daily_token_limit: int
     description: str = ""
+    base_branch: str = ""            # the branch Kandu works on and merges into; empty: the repo's default branch
     board: Board | None = None
     run_local: str | None = None
     setup: Setup | None = None       # run before Kandu runs `test` in a checkout of its own, when that needs it
     deploy: Deploy | None = None
+    fallback: Fallback | None = None   # a second machine for new tasks while `machine` does not answer
     inspect: Inspect | None = None   # Bazras's daily look; without it, or with it off, Bazras leaves the project alone
     secrets_from: str | None = None
     task_tokens: dict[str, str] = field(default_factory=dict)  # token name -> what it is for
@@ -278,6 +308,9 @@ class Project:
                                           # its PR is merged or closed, so no next task starts beside it
     multi_user: bool = False         # several people share the board, each with a Kandu of their own: this install
                                      # sees only the cards assigned to its `github.account`; off, assignees do not matter
+    # A team repo's own rule on PRs (DESIGN §4): the heading of a PR body section Kandu fills with the tail of its own run of `test` on the pushed branch, such as
+    # "Local test output"; the worker's own text there is replaced. Empty: none.
+    pr_test_output: str = ""
     allowed_tools: list[str] = field(default_factory=list)   # added to the worker's and live check's rules, if they have any
     reports: list[str] = field(default_factory=list)   # files on its machine that `kandu.brief show` reads, read-only
     models: dict[str, str] = field(default_factory=dict)   # role -> model for this project; a role not named here
@@ -285,6 +318,25 @@ class Project:
     watched_elsewhere: bool = False  # another system reads the event log for this project: no chat message about its
                                      # tasks; every event is still logged, and messages about Kandu itself still go
     archived: bool = False           # kept in the registry, out of every run, sync and look; `kandu.archive` sets it
+
+    def at(self, machine):
+        """The project as it is on `machine`, its own or its fallback's; any other name leaves it as it is. The
+        place it leaves becomes the fallback, so it goes there and back."""
+        there = self.fallback
+        if there is None or machine != there.machine:
+            return self
+        return replace(self, machine=there.machine, path=there.path, test=there.test or self.test,
+                       setup=there.setup or self.setup, secrets_from=there.secrets_from or self.secrets_from,
+                       fallback=Fallback(self.machine, self.path, self.test, self.setup, self.secrets_from))
+
+    def places(self):
+        """The project on each machine that holds it, its own first."""
+        return [self] if self.fallback is None else [self, self.at(self.fallback.machine)]
+
+
+def places(project):
+    """`project` on each machine that holds it, its own first."""
+    return [project] if getattr(project, "fallback", None) is None else project.places()
 
 
 @dataclass
@@ -299,8 +351,10 @@ class Settings:
     supervisor: Supervisor = field(default_factory=Supervisor)
     permissions: Permissions = field(default_factory=Permissions)
     didban: Didban = field(default_factory=Didban)
+    agent_memory: AgentMemory = field(default_factory=AgentMemory)
     bazras: BazrasSettings = field(default_factory=BazrasSettings)
     backup: Backup = field(default_factory=Backup)
+    watchdog: Watchdog = field(default_factory=Watchdog)
     upstream: Upstream = field(default_factory=Upstream)
     mcp: Mcp = field(default_factory=Mcp)
 
@@ -472,6 +526,10 @@ def _check_settings(s, problems):
         problems.append("notify.telegram: required when notify.adapter is telegram")
     for event in s.notify.events:
         _check_one_of(event, NOTIFY_EVENTS, "notify.events", problems)
+    if s.notify.digest_at and not CLOCK.fullmatch(s.notify.digest_at):
+        problems.append(f"notify.digest_at: must be HH:MM, or empty for no digest, got {s.notify.digest_at!r}")
+    if s.notify.max_texts_per_day < 0:
+        problems.append(f"notify.max_texts_per_day: must be 0 or more, got {s.notify.max_texts_per_day}")
     if s.notify.language is not None:
         _check_language(s.notify.language, "notify.language", problems)
 
@@ -479,6 +537,7 @@ def _check_settings(s, problems):
                  "queen_max_retries", "queen_daily_token_limit", "unreachable_alert_hours"):
         _check_positive(getattr(s.supervisor, name), f"supervisor.{name}", problems)
     _check_positive(s.github.sync_every_minutes, "github.sync_every_minutes", problems)
+    _check_agent_memory(s.agent_memory, problems)
     if s.supervisor.auto_revert:
         problems.append("supervisor.auto_revert: must be false; Kandu only reports breakage (DESIGN §5)")
     if not CLOCK.fullmatch(s.bazras.at):
@@ -488,6 +547,18 @@ def _check_settings(s, problems):
         problems.append(f"dashboard.port: must be between 1 and 65535, got {s.dashboard.port}")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s.dashboard.theme):
         problems.append(f"dashboard.theme: a theme's folder name, lowercase letters, digits and dashes, got {s.dashboard.theme!r}")
+
+
+def _check_agent_memory(memory, problems):
+    sizes = {}
+    for name in ("high", "max"):
+        value = getattr(memory, name)
+        if MEMORY_SIZE.fullmatch(value):
+            sizes[name] = int(value[:-1]) * 1024 ** ("MGT".index(value[-1]) + 2)
+        else:
+            problems.append(f"agent_memory.{name}: must be a size such as 1500M or 4G, got {value!r}")
+    if len(sizes) == 2 and sizes["high"] > sizes["max"]:
+        problems.append(f"agent_memory.high: must not be more than agent_memory.max, got {memory.high} and {memory.max}")
 
 
 def _check_run_tmp(enabled, folder, where, problems):
@@ -540,9 +611,26 @@ def _check_projects(projects, s, problems):
                                 "so they must all be multi_user or none")
         elif p.multi_user:
             problems.append(f"{where}.multi_user: needs a board")
+        if p.pr_test_output != p.pr_test_output.strip() or "\n" in p.pr_test_output or p.pr_test_output.startswith("#"):
+            problems.append(f"{where}.pr_test_output: must be a heading's words on one line, without '#', "
+                            f"got {p.pr_test_output!r}")
         _check_one_of(p.run, RUN_MODES, f"{where}.run", problems)
+        if p.base_branch and not GIT_NAME.fullmatch(p.base_branch):
+            problems.append(f"{where}.base_branch: not a branch name: {p.base_branch!r}")
         if p.machine not in machines:
             problems.append(f"{where}.machine: unknown machine {p.machine!r}")
+        if p.fallback is not None:
+            if p.fallback.machine not in machines:
+                problems.append(f"{where}.fallback.machine: unknown machine {p.fallback.machine!r}")
+            elif p.fallback.machine == p.machine:
+                problems.append(f"{where}.fallback.machine: must be another machine than the project's own")
+            if p.run == "clone":
+                problems.append(f"{where}.fallback: needs run: in-place, with a copy on each machine")
+            if not p.fallback.path.strip():
+                problems.append(f"{where}.fallback.path: must not be empty")
+        if p.deploy is not None and p.deploy.machine not in ("", *(place.machine for place in p.places())):
+            problems.append(f"{where}.deploy.machine: must be the project's machine or its fallback's, "
+                            f"got {p.deploy.machine!r}")
         if p.run == "clone" and p.machine != s.brain.machine:
             problems.append(f"{where}.machine: run: clone must be on the brain's machine {s.brain.machine!r}")
         if p.run == "clone" and not _is_inside(p.path, s.brain.work_dir):
@@ -1422,6 +1510,7 @@ INSTALL_SETTINGS = {
     "supervisor.auto_revert": ("bool", None),
     "supervisor.unreachable_alert_hours": ("int", None),
     "bazras.at": ("clock", None),
+    "watchdog.enabled": ("bool", None),
     "upstream.enabled": ("bool", None),
     "upstream.remote": ("git", None),
     "upstream.branch": ("git", None),

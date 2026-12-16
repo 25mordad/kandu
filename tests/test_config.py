@@ -32,6 +32,29 @@ class ConfigTest(unittest.TestCase):
             load_config(self.local)
         return "\n".join(caught.exception.problems)
 
+    def fall_back(self, fallback, deploy=None):
+        def change(data):
+            data["projects"][0].update(fallback=fallback, run="in-place")
+            data["projects"][0]["deploy"].update(deploy or {})
+        self.edit("projects.yaml", change)
+
+    def test_a_fallback_machine_is_read(self):
+        self.fall_back({"machine": "laptop", "path": "~/code/website", "setup": {"command": "npm install"}},
+                       {"machine": "laptop"})
+        fallback = load_config(self.local).projects[0].fallback
+        self.assertEqual((fallback.machine, fallback.path, fallback.test, fallback.setup.command),
+                         ("laptop", "~/code/website", None, "npm install"))
+
+    def test_a_fallback_must_be_another_known_machine(self):
+        self.fall_back({"machine": "moon", "path": "~/x"})
+        self.assertIn("fallback.machine: unknown machine 'moon'", self.problems())
+        self.fall_back({"machine": "server", "path": "~/x"})
+        self.assertIn("fallback.machine: must be another machine", self.problems())
+
+    def test_a_deploy_machine_must_hold_the_project(self):
+        self.fall_back(None, {"machine": "laptop"})
+        self.assertIn("deploy.machine", self.problems())
+
     def test_with_no_permissions_every_role_may_do_everything(self):
         permissions = load_config(self.local).settings.permissions
         self.assertEqual([getattr(permissions, role) for role in ROLES], [None] * len(ROLES))
@@ -73,6 +96,26 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual([p.name for p in config.projects], ["website", "internal-tool"])
         self.assertEqual(config.projects[0].board.number, 1)
         self.assertEqual(config.settings.didban.knowledge[0].name, "notes")
+
+    def test_the_memory_ceiling_has_defaults_and_takes_custom_values(self):
+        def ceiling():
+            memory = load_config(self.local).settings.agent_memory
+            return memory.high, memory.max
+        self.assertEqual(ceiling(), ("3G", "4G"))  # as the example names it
+        self.edit("kandu.yaml", lambda d: d.pop("agent_memory"))
+        self.assertEqual(ceiling(), ("3G", "4G"))
+        self.edit("kandu.yaml", lambda d: d.update(agent_memory={"max": "6G"}))
+        self.assertEqual(ceiling(), ("3G", "6G"))
+        self.edit("kandu.yaml", lambda d: d.update(agent_memory={"high": "1500M", "max": "2G"}))
+        self.assertEqual(ceiling(), ("1500M", "2G"))
+
+    def test_a_memory_ceiling_systemd_cannot_take_is_refused(self):
+        for wrong in ("lots", "0G", "3GB", "-1G", "3G; true", ""):
+            with self.subTest(wrong=wrong):
+                self.edit("kandu.yaml", lambda d: d.update(agent_memory={"high": "1G", "max": wrong}))
+                self.assertIn("agent_memory.max: must be a size such as", self.problems())
+        self.edit("kandu.yaml", lambda d: d.update(agent_memory={"high": "5000M", "max": "4G"}))
+        self.assertIn("agent_memory.high: must not be more than agent_memory.max", self.problems())
 
     def test_the_cleanup_after_a_merge_is_on_unless_turned_off(self):
         self.assertTrue(load_config(self.local).settings.supervisor.clean_merged)

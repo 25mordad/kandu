@@ -153,6 +153,8 @@ What makes a task good:
 - each acceptance criterion can be checked on its own,
 - "out of scope" stops the worker from growing the task.
 
+`Blocked by` may name an issue or a PR. The task waits until the issue is closed or the PR is merged. If the PR was closed without a merge, or the number does not exist, only that task waits, and Kandu asks you once whether to drop it. Your yes on the dashboard takes the number out; until then the task waits.
+
 Check: the task is on the board in `Backlog`, with the label `agent`.
 
 ## 8. Start the hive
@@ -171,7 +173,7 @@ What happens to your task:
 1. The **splitter** sizes it.
 2. The **queen** releases it from `Backlog` to `Ready`, at the pace the project can take.
 3. A **worker** builds it in its own worktree, tests first, and pushes a `kandu/...` branch. Kandu opens the PR from the title and description the worker writes.
-4. A fresh **reviewer** checks the PR against the criteria. The worker fixes what it found, for at most two rounds.
+4. A fresh **reviewer** checks the PR against the criteria. If its report contradicts itself, such as a criterion that is not met with no blocker that says so, Kandu asks it once to correct the report; the verdict stays the reviewer's. The worker fixes what it found, for at most two rounds.
 5. With every merge condition met on the reviewed commit, the PR **merges** if auto-merge is on, or waits for you if it is off.
 6. Kandu **deploys** and runs the **live check**. Then the task is `Done`.
 
@@ -211,6 +213,7 @@ Your approval holds for one commit. If a new commit lands, the review and your y
 - **An idea for later:** tell Didban to park it. It goes to `Technical debt`, which no agent reads, and grows as a weed in the meadow so the column stays small.
 - **Pause a project:** the switch on its patch in the meadow, or "pause this project for a week" in Didban. Nothing touches it until you resume it.
 - **Stop everything:** **Stop** on the dashboard. The running step finishes, nothing after it starts. **Resume** continues.
+- To get what can wait in one message a day, set `notify.digest_at` in `local/kandu.yaml`, such as `"08:00"`. What stops work still comes at once. While Kandu is stopped, the digest opens with it every day; press **Keep stopped** beside Resume if you mean it.
 - **Change the limits:** **change** beside the usage bars. The next cycle uses the new values.
 - **Change anything else:** `/kandu-config`, by conversation.
 - **Take the wheel yourself:** **Open a free flight** on any task. It opens a Claude Code session on the brain with full access, told where the task's worktree and logs are. The hive keeps running beside it.
@@ -234,5 +237,8 @@ An update never touches `local/`. After an update that changes the units, press 
 - `.venv/bin/python -m kandu.supervisor status` shows the supervisor's state.
 - A machine that is off is not an error: its tasks show as waiting and run in the next cycle where it answers.
 - If Kandu itself fails, such as a crashed run or a GitHub outage, the task stays where it was and the next cycle tries again. Only after three such failures in a row does it stop in `Blocked`.
+- To have a dead timer or dashboard started again by itself, turn on **Watchdog** under Kandu's options in the Settings tab. Every 10 minutes it starts what failed, at most three times in 24 hours, then sends you one text. It never starts what you stopped or disabled: the daily digest, if you turned it on, names a stopped one once. If the watchdog itself goes silent for 30 minutes, the dashboard starts its timer, and tells you if that did not help.
+- With **Watchdog** on, a cycle that was killed, or could not read Claude's usage, the boards or the queen, is tried again after 10, 20 and 40 minutes, not only at the next wake. It is not while Kandu is stopped, its timer is off or a limit holds, and a cycle you ended yourself is not started again. If Kandu's settings do not load, you get one text.
+- With or without it, you hear of such trouble only when it still stands after 50 minutes, and of the same crash once until a cycle goes well. If Claude refuses the login, you hear at once, since only you can log in again.
 - `.venv/bin/python -m kandu.sync --queue` shows changes still waiting to reach GitHub, and any it dropped.
 - Nothing is ever reverted on its own. If the live software breaks, Kandu reports it, and you decide.

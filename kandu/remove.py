@@ -130,13 +130,24 @@ def stop_work(store, flights, name, wait=STOP_WAIT_SECONDS, sleep=time.sleep, cl
 def remove_worktrees(config, project, runner=None):
     """Removes each worktree Kandu made beside the project's copies, and nothing else there. Returns their paths."""
     runner = runner or Runner(config)
+    for place in project.places():  # all of them before anything goes: a machine out of reach stops it whole
+        if place.machine in runner.hosts and not runner.reachable(place.machine):
+            raise _out_of_reach(place)
+    return [path for place in project.places() for path in _remove_worktrees_at(place, runner)]
+
+
+def _out_of_reach(project):
+    return RemoveError(f"{project.machine} cannot be reached, so Kandu's worktrees for {project.name} there "
+                       "could not be removed; the config was not changed")
+
+
+def _remove_worktrees_at(project, runner):
     host = runner.hosts.get(project.machine)
     if host is None:
         raise RemoveError(f"unknown machine {project.machine!r}; the config was not changed")
     # Without this, a machine out of reach would look like one with no copy, and its worktrees would stay.
     if not runner.reachable(project.machine):
-        raise RemoveError(f"{project.machine} cannot be reached, so Kandu's worktrees for {project.name} there "
-                          "could not be removed; the config was not changed")
+        raise _out_of_reach(project)
     removed = []
     try:
         for repo in project.repos:
@@ -180,7 +191,8 @@ def offer_memory(project, github, local_dir, memory_pr=True):
             repo, f"kandu/memory-{project.name}", MEMORY_FILE, text,
             "Keep what Kandu learned about this project",
             f"This project was removed from Kandu. This adds what Kandu learned about it, its memory and brief, as "
-            f"`{MEMORY_FILE}`, so it stays with the project. Merge it if you want to keep it.")
+            f"`{MEMORY_FILE}`, so it stays with the project. Merge it if you want to keep it.",
+            **({"base": project.base_branch} if project.base_branch else {}))  # none named: the default branch
     except GitHubError as e:
         raise MemoryPrError(f"the PR with the memory of {project.name} could not be offered to {repo}: {e}. "
                             "Nothing was removed. Try again, or remove it without that PR; its memory is archived "

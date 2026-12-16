@@ -22,7 +22,7 @@ TIMEOUT_SECONDS = 60
 LOOK_AGAIN_SECONDS = 5  # after a lost answer to a create, before looking whether the issue was made
 BOARD_ITEM_LIMIT = 500
 PR_SEARCH_LIMIT = 200
-PR_FIELDS = "number,title,state,url,body,changedFiles,files,headRefName,headRefOid,isDraft,isCrossRepository,labels,comments,mergeable,mergedAt,statusCheckRollup"
+PR_FIELDS = "number,title,state,url,body,changedFiles,files,baseRefName,headRefName,headRefOid,isDraft,isCrossRepository,labels,comments,mergeable,mergedAt,statusCheckRollup"
 BLOCKED_BY = re.compile(r"^## Blocked by\s*$(.*?)(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 ISSUE_REFERENCE = re.compile(r"(?:(?<![\w.-])([\w.-]+/[\w.-]+))?#(\d+)")
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
@@ -75,8 +75,8 @@ CLOSER = ("timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) { nodes { ... on Cl
           "... on Commit { oid repository { nameWithOwner } } } } } }")
 ISSUE_NODE = (f"number title body url state stateReason closedAt updatedAt labels(first: 30) {{ nodes {{ name }} }} "
               f"{COMMENTS} {BLOCKED_BY_NODE} {CLOSER}")
-PR_NODE = ("number title state url body changedFiles headRefName headRefOid isDraft isCrossRepository mergeable mergedAt "
-           "updatedAt "
+PR_NODE = ("number title state url body changedFiles baseRefName headRefName headRefOid isDraft isCrossRepository "
+           "mergeable mergedAt updatedAt "
            f"labels(first: 30) {{ nodes {{ name }} }} {COMMENTS}")
 # Only an open PR needs these. Checks and threads change without touching `updatedAt`, so open PRs are read whole each time.
 PR_DEEP = """files(first: 100) { nodes { path additions deletions } }
@@ -115,6 +115,8 @@ REPO_ISSUE_LIMIT = 500
 OPEN_PR_LIMIT = 100
 UPSTREAM_ISSUE_LIMIT = 100
 RELEASE_LIMIT = 30  # the releases read for the version badge: enough to cover an install far behind
+NOT_THERE = "Could not resolve to a"  # GitHub's words for no such issue, PR or repo; not those of a failed connection
+BLOCKER_OPEN, BLOCKER_DONE, BLOCKER_PR_CLOSED, BLOCKER_MISSING = "open", "done", "pr_closed", "missing"
 CONTENT_QUERY = costed("query($url: URI!) { resource(url: $url) { ... on Issue { id } ... on PullRequest { id } } }")
 ADD_ITEM = ("mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) "
             "{ item { id } } }")
@@ -122,6 +124,10 @@ ADD_ITEM = ("mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input
 
 class GitHubError(Exception):
     pass
+
+
+class Missing(GitHubError):
+    """GitHub answered that there is no such issue, PR or repo. A call that failed on its way is never this."""
 
 
 def for_assignee(board, items):
@@ -173,8 +179,8 @@ def transient(error):
 
 def _pr(node, deep):
     """A PR as `gh pr view --json` shows it, so every reader keeps working on the same fields."""
-    pr = {key: node.get(key) for key in ("number", "title", "state", "url", "body", "changedFiles", "headRefName",
-                                          "headRefOid", "isDraft", "isCrossRepository", "mergeable", "mergedAt",
+    pr = {key: node.get(key) for key in ("number", "title", "state", "url", "body", "changedFiles", "baseRefName",
+                                          "headRefName", "headRefOid", "isDraft", "isCrossRepository", "mergeable", "mergedAt",
                                           "updatedAt")}
     pr["labels"] = [label for label in node["labels"]["nodes"]]
     pr["comments"] = _comments(node)
@@ -298,6 +304,32 @@ def task_blockers(body, repo, blocked_by=()):
     return list(pairs.values())
 
 
+def blocker_state(github, repo, number):
+    """What a task's blocker is now, as `BLOCKER_OPEN`, `BLOCKER_DONE`, `BLOCKER_PR_CLOSED` or `BLOCKER_MISSING`.
+
+    An issue is done once it is closed and a PR once it is merged. The last two never end by themselves: a PR closed
+    without a merge, and a number that is no issue and no PR. A read that fails on its way to GitHub raises
+    GitHubError, so it is never taken for any of them.
+    """
+    try:
+        return BLOCKER_OPEN if github.issue_is_open(repo, number) else BLOCKER_DONE
+    except Missing:
+        pass  # it may be a PR's number
+    try:
+        state = github.pr(repo, number)["state"]
+    except Missing:
+        return BLOCKER_MISSING
+    return {"OPEN": BLOCKER_OPEN, "MERGED": BLOCKER_DONE}.get(state, BLOCKER_PR_CLOSED)
+
+
+def blocker_is_done(github, repo, number):
+    """False for a blocker that could not be read: it holds its own task until a later look, and no other."""
+    try:
+        return blocker_state(github, repo, number) == BLOCKER_DONE
+    except GitHubError:
+        return False
+
+
 def _branch_slug(branch):
     match = re.fullmatch(r"kandu/\d+-(.+)", branch)
     return match.group(1) if match else None
@@ -405,7 +437,7 @@ class GitHub:
         try:
             node = self._graphql(ISSUE_QUERY, owner=owner, name=name, number=number)["data"]["repository"]["issue"]
         except GitHubError as e:
-            if "Could not resolve" in str(e):
+            if NOT_THERE in str(e):
                 return None
             raise
         return _issue(node) if node else None
@@ -416,7 +448,7 @@ class GitHub:
         try:
             node = self._graphql(PR_QUERY, owner=owner, name=name, number=number)["data"]["repository"]["pullRequest"]
         except GitHubError as e:
-            if "Could not resolve" in str(e):
+            if NOT_THERE in str(e):
                 return None
             raise
         return _pr(node, True) if node else None
@@ -584,12 +616,13 @@ class GitHub:
     def repo_is_public(self, repo):
         return self._json(["repo", "view", repo, "--json", "visibility"])["visibility"] == "PUBLIC"
 
-    def offer_file_pr(self, repo, branch, path, content, title, body):
-        """Opens a PR that adds one file on a branch of its own, made on GitHub: no copy of the repo is touched.
+    def offer_file_pr(self, repo, branch, path, content, title, body, base=None):
+        """Opens a PR into `base`, by default the repo's default branch, that adds one file on a branch of its own,
+        made on GitHub: no copy of the repo is touched.
 
         Run again, it reuses the branch, replaces the file and keeps the open PR. Returns the PR's URL.
         """
-        base = self.default_branch(repo)
+        base = base or self.default_branch(repo)
         head = self._json(["api", f"repos/{repo}/git/ref/heads/{base}"])["object"]["sha"]
         try:
             self._run(["api", f"repos/{repo}/git/refs", "-X", "POST", "-f", f"ref=refs/heads/{branch}",

@@ -9,10 +9,11 @@ import fcntl
 import hashlib
 import json
 import os
+import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .config import SPLIT_APPROVALS
@@ -24,7 +25,9 @@ TASK_FIELDS = ("task", "project")
 EVENT_FIELDS = {
     "supervisor_woke": (),
     "supervisor_slept": ("reason", "next_wake", "limit_ends"),
+    "cycle_goes_on": ("reason", "waiting"),  # the cycle's time ran out while work waits: the next one starts at once
     "task_picked": TASK_FIELDS,
+    "task_placed": TASK_FIELDS + ("machine",),  # work started there, on a project with a fallback: the task stays there
     "phase_changed": TASK_FIELDS + ("phase",),
     "decision": TASK_FIELDS + ("decision", "reason"),
     "merge_held": TASK_FIELDS + ("head_sha", "blockers"),
@@ -82,6 +85,8 @@ EVENT_FIELDS = {
     "main_red": ("project", "repo", "commit", "failing", "since"),  # two runs on one commit failed: merges wait
     "main_green": ("project", "repo", "commit"),  # a `main` commit passed after a red one
     "main_updated": ("project", "repo", "commit", "task"),  # `main` was brought into a PR that waited on a red one
+    "base_missing": ("project", "branch", "repos"),  # GitHub lacks the project's base branch: none of its tasks starts
+    "base_found": ("project", "branch"),  # the missing base branch is on GitHub again
     "main_fix_opened": ("project", "repo", "commit", "task", "url"),  # the one fix task of a red commit
     "limits_changed": ("session", "week"),
     "parallel_changed": ("total", "projects"),
@@ -92,21 +97,37 @@ EVENT_FIELDS = {
     "requests_shown_changed": ("enabled",),
     "kandu_restarted": (),
     "wake_requested": (),
+    "woken_for_end": TASK_FIELDS + ("why",),  # the sync saw a task end on GitHub and started a cycle, once
     "queen_decided": TASK_FIELDS + ("action", "note"),
     "queen_finished": ("run_id", "brief", "backlog", "by_hand", "splits"),
     "queen_held": ("run_id", "brief", "decisions", "backlog", "by_hand", "splits"),  # a stop came while she looked
     "queen_step_done": TASK_FIELDS + ("action", "decided", "result", "summary", "head_sha", "run_id"),
     "queen_opened": TASK_FIELDS + ("url",),
     "loop_stopped": TASK_FIELDS + ("action", "reason"),
+    "queen_refused": TASK_FIELDS + ("action", "head_sha", "reason"),  # code refused her yes to a head
     "backup_made": ("copy", "files", "removed"),
     "backup_failed": ("reason",),
     "backup_changed": ("enabled", "at", "destination", "keep"),
     "notification_sent": ("kind", "key"),
     "notification_failed": ("kind", "key", "reason"),
+    "notification_held": ("kind", "key", "message"),  # past `notify.max_texts_per_day`: it waits for the next digest
+    "digest_skipped": ("day",),  # nothing waited at the digest's hour, so no digest went that day
+    "stop_kept": ("since",),  # the owner keeps the stop that began then: no digest goes only to show it
+    "unit_started": ("unit", "why"),  # the watchdog started, or restarted, one of Kandu's own units
+    "unit_given_up": ("unit", "why"),  # it was started as often as the limit allows: the user hears once
+    "unit_stopped": ("unit",),  # an enabled unit that a person stopped: the next digest names it
+    "unit_clear": ("unit",),  # a unit given up or stopped runs well again, or is no longer enabled
+    "cycle_killed": ("invocation",),  # `systemd` ended a cycle at its time limit, or the memory ran out
+    "cycle_retried": ("since", "after"),  # the watchdog started a cycle early, this many minutes into the trouble
+    "config_broken": ("problems",),  # the config does not load: how many problems, never their words
+    "config_loads": (),  # the config loads again after that
+    "watchdog_started": ("since",),  # the dashboard started the timer of a watchdog silent since then
+    "watchdog_silent": ("since", "timer_on"),  # the watchdog is still silent, or its timer is off: the user hears once
     "copy_not_read": ("detail",),
     "cleaned": TASK_FIELDS + ("what", "target"),
     "clean_kept": TASK_FIELDS + ("what", "target", "reason"),
     "clean_finished": TASK_FIELDS + ("pr",),
+    "folder_swept": ("project", "repo", "target", "outcome"),
     "flight_ended": TASK_FIELDS + ("reason",),  # a quiet free flight on a merged task, ended by the cleanup
     "flight_left_open": TASK_FIELDS + ("session",),  # a task closed without a merge while its free flight is open
     "clean_merged_changed": ("enabled",),
@@ -115,6 +136,7 @@ EVENT_FIELDS = {
     "weekly_pace_changed": ("enabled",),
     "pace_today_changed": ("percent", "until"),
     "reference_copy_changed": ("enabled",),
+    "pr_test_output": TASK_FIELDS + ("code",),  # Kandu wrote a PR's test section from its own run of `test`
     "reference_copied": TASK_FIELDS + ("repos", "paths"),   # a run was given a read-only copy of a reference
     "reference_note": TASK_FIELDS + ("note",),               # why a reference was not copied, said once on the task
     "run_tmp_changed": ("machine", "enabled", "folder"),
@@ -137,6 +159,8 @@ EVENT_FIELDS = {
     "upstream_task_created": TASK_FIELDS + ("url", "behind"),
     "upgrade_read": ("version",),  # the user marked the upgrade notice as read, up to this version
 }
+# Fields an event holds only when they say something; readers use `.get`.
+OPTIONAL_FIELDS = {"queen_decided": ("bring_base",)}
 # Each setting a project may have in the dashboard's settings section, with its values. One there wins over the registry.
 PROJECT_SETTINGS = {"split_approval": SPLIT_APPROVALS, "queen_answers_one_way": (True, False),
                     "watch_main": (True, False)}
@@ -209,7 +233,11 @@ class StateStore:
         self.clean_since_file = self.root / "clean-since"  # Only a task merged after this is cleaned up.
         self.version_read_file = self.root / "version-read"  # The newest version whose upgrade notice was read.
         self.upstream_seen_file = self.root / "upstream-issues-seen.json"  # Issue numbers Didban lists no more, by repo.
+        self.watchdog_file = self.root / "watchdog.json"  # What the watchdog's next pass must know of the last one.
+        self.heartbeat_file = self.root / "watchdog-heartbeat"  # When the watchdog last ran every check to its end.
         self.listeners = []  # Called with each event once it is in the log.
+        self._read_days = {}  # Each day file as last read: what it looked like then, and its events.
+        self._read_lock = threading.Lock()  # Pages that ask at once wait for one read, not one each.
 
     def _make_dirs(self):
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -220,7 +248,7 @@ class StateStore:
         if event_type not in EVENT_FIELDS:
             raise StateError(f"unknown event type: {event_type!r}")
         expected = set(EVENT_FIELDS[event_type])
-        if set(fields) != expected:
+        if set(fields) - set(OPTIONAL_FIELDS.get(event_type, ())) != expected:
             raise StateError(f"{event_type}: fields must be {sorted(expected)}, got {sorted(fields)}")
         if fields.get("role") not in NO_TASK_ROLES and None in (fields.get(name, "") for name in TASK_FIELDS):
             raise StateError(f"{event_type}: only a supervisor or queen run may have no task")
@@ -251,17 +279,42 @@ class StateStore:
 
         Lines are split on newlines only: JSON text may hold other line separators. The log is never edited, so an
         event written before a project was renamed is read with the name the project has now.
+
+        A day file is read again only when it or the renames changed. The list is the caller's own, but its events
+        are shared with every other reader: never change one.
         """
+        with self._read_lock:
+            file = self._file_stamp(day)  # before the read, so a later event is never missed
+            if file is None:
+                self._read_days.pop(day, None)
+                return []
+            renames = self.renames()
+            seen = (file, renames)
+            kept = self._read_days.get(day)
+            if kept is None or kept[0] != seen:
+                kept = self._read_days[day] = (seen, self._read_day(day, renames))
+            return list(kept[1])
+
+    def _file_stamp(self, day):
+        try:
+            stat = (self.events_dir / f"{day}.jsonl").stat()
+        except FileNotFoundError:
+            return None
+        return stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    def log_stamp(self):
+        """Equal as long as the whole log reads the same: it changes with every new event and every rename."""
+        return [(day, self._file_stamp(day)) for day in self.days()], self.renames()
+
+    def _read_day(self, day, renames):
         path = self.events_dir / f"{day}.jsonl"
-        if not path.exists():
-            return []
         events = []
         for line in path.read_bytes().split(b"\n"):
             try:
                 events.append(json.loads(line.decode("utf-8")))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
-        return self._renamed(events)
+        return self._renamed(events, renames)
 
     def renames(self):
         """Each project rename, oldest first: `old`, `new` and `at`, when it was made."""
@@ -275,9 +328,10 @@ class StateStore:
             return
         self._write_private(self.root, self.renames_file.name, json.dumps(renames, ensure_ascii=False))
 
-    def _renamed(self, events):
+    @staticmethod
+    def _renamed(events, renames):
         """An event's project as it is named now: each rename made at or after the event, in turn."""
-        renames = [(r["old"], r["new"], datetime.fromisoformat(r["at"])) for r in self.renames()]
+        renames = [(r["old"], r["new"], datetime.fromisoformat(r["at"])) for r in renames]
         if not renames:
             return events
         for event in events:
@@ -414,8 +468,30 @@ class StateStore:
                    for kind in TOKEN_KINDS if kind != "cache_read")
 
     def request_stop(self):
+        """Stops Kandu. A stop that already stands keeps its own start, the file's time."""
         self._make_dirs()
-        self.stop_file.touch(mode=0o600)
+        if not self.stop_file.exists():
+            self.stop_file.touch(mode=0o600)
+
+    def stopped_since(self):
+        """When the standing stop began: the time of its file, in UTC. None while Kandu is not stopped."""
+        try:
+            return datetime.fromtimestamp(self.stop_file.stat().st_mtime, timezone.utc)
+        except FileNotFoundError:
+            return None
+
+    def keep_stopped(self):
+        """Records that the owner keeps the standing stop, and leaves it in place. False when there is no stop."""
+        since = self.stopped_since()
+        if since is None:
+            return False
+        if not self.stop_kept(since):
+            self.record("stop_kept", since=since.isoformat())
+        return True
+
+    def stop_kept(self, since):
+        """True when the owner chose to keep the stop that began then: an earlier stop's choice never covers it."""
+        return self.last_event("stop_kept", since=since.isoformat()) is not None
 
     def bees_at_work(self):
         """How many runs are at work now: the tasks a cycle that is awake drives, its queen run, and Bazras."""
@@ -460,6 +536,27 @@ class StateStore:
             seen = {}
         seen[repo.lower()] = sorted(set(seen.get(repo.lower(), [])) | {int(number)})
         self._write_private(self.root, self.upstream_seen_file.name, json.dumps(seen, indent=2) + "\n")
+
+    def watchdog_memory(self):
+        """What the watchdog's last pass left for the next; empty before the first, and when it cannot be read."""
+        try:
+            kept = json.loads(self.watchdog_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return {}
+        return kept if isinstance(kept, dict) else {}
+
+    def write_watchdog_memory(self, memory):
+        self._write_private(self.root, self.watchdog_file.name, json.dumps(memory) + "\n")
+
+    def heartbeat(self):
+        """When the watchdog last ran every check to its end, or None."""
+        try:
+            return datetime.fromisoformat(self.heartbeat_file.read_text(encoding="utf-8").strip())
+        except (FileNotFoundError, ValueError):
+            return None
+
+    def beat(self, now):
+        self._write_private(self.root, self.heartbeat_file.name, now.isoformat(timespec="seconds") + "\n")
 
     def pause_project(self, name):
         self._make_dirs()

@@ -300,6 +300,40 @@ class TaskCommandTest(unittest.TestCase):
         self.assertTrue(self.github.create_issue.call_args.args[2].startswith("Spec: #4\n"))
         self.assertEqual(self.store.last_event("spec_named", task="o/r#1")["spec"], "o/r#4")
 
+    def move(self, url, column):
+        with mock.patch("sys.argv", ["tasks", "--move", url, "--column", column]), \
+                mock.patch("sys.stdout"), mock.patch("sys.stderr") as err:
+            code = tasks.main()
+        return code, "".join(c.args[0] for c in err.write.call_args_list)
+
+    def test_move_sends_the_card_to_its_column_at_once(self):
+        url = "https://github.com/o/r/issues/1"
+        self.github.board_items.return_value = [mock.Mock(url=url)]
+        self.assertEqual(self.move(url, "Technical debt")[0], 0)
+        self.assertEqual(self.github.set_status.call_args.args[1:], (url, "Technical debt"))
+        self.github.send.assert_called_once()
+        self.github.create_issue.assert_not_called()
+
+    def test_move_refuses_what_it_cannot_move(self):
+        url = "https://github.com/o/r/issues/1"
+        self.github.board_items.return_value = []
+        for at, column, said in ((url, "Parked", "unknown column"), (url, "Backlog", "has no card"),
+                                 ("https://github.com/x/y/issues/1", "Backlog", "no project with a board"),
+                                 ("o/r#1", "Backlog", "takes the issue's URL")):
+            code, err = self.move(at, column)
+            self.assertEqual(code, 1)
+            self.assertIn(said, err)
+        self.github.set_status.assert_not_called()
+        self.github.send.assert_not_called()
+
+    def test_a_move_that_still_waits_is_no_success(self):
+        url = "https://github.com/o/r/issues/1"
+        self.github.board_items.return_value = [mock.Mock(url=url)]
+        self.github.send.return_value = (0, 1, 0)
+        code, err = self.move(url, "Backlog")
+        self.assertEqual(code, 1)
+        self.assertIn("still wait", err)
+
     def test_place_refuses_an_issue_of_another_project(self):
         code, _, err = self.run_command("--place", "https://github.com/x/y/issues/1")
         self.assertEqual(code, 1)
@@ -553,8 +587,8 @@ class DoctorTest(unittest.TestCase):
                                             "read_at": time.time()}
         if github_error:
             github.board_layout.side_effect = GitHubError("x")
-        item = mock.Mock(path="~/p", repos=["o/r"], run=run, machine="m", test="npm test", board=Board("o", 1),
-                         secrets_from="~/p/.env", task_tokens=task_tokens)
+        item = mock.Mock(path="~/p", repos=["o/r"], run=run, machine="m", fallback=None, test="npm test", board=Board("o", 1),
+                         secrets_from="~/p/.env", task_tokens=task_tokens, base_branch="")
         item.name = "site"
         return doctor.check_project(item, runner, github)
 
@@ -596,8 +630,8 @@ class CommandsTest(unittest.TestCase):
     def test_setup_and_add_ask_every_question_of_the_design(self):
         setup = (COMMANDS / "kandu-setup.md").read_text(encoding="utf-8")
         add = (COMMANDS / "kandu-add.md").read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r"^   \d+\. ", setup, re.MULTILINE)), 17)
-        self.assertEqual(len(re.findall(r"^   \d+\. ", add, re.MULTILINE)), 23)
+        self.assertEqual(len(re.findall(r"^   \d+\. ", setup, re.MULTILINE)), 19)
+        self.assertEqual(len(re.findall(r"^   \d+\. ", add, re.MULTILINE)), 24)
         self.assertIn("own model for any role (`models`)", add)
         for command in (setup, add):
             self.assertIn("one_task_until_merged", command)

@@ -15,6 +15,8 @@ state/
   zanbourdar-reports/*.txt  a report of Zanbourdar's for Didban's next start, forgotten once it is shown
   gh/2026-11-03.jsonl     each gh call Kandu and its agents made that day, and samples of GitHub's limit
   renames.json            each project rename, oldest first: `old`, `new` and `at`
+  watchdog-heartbeat      when the watchdog last ran every check to its end
+  watchdog.json           what the watchdog's next pass must know of the last one
 ```
 
 ## Rules
@@ -40,7 +42,8 @@ state/
 |---|---|
 | `supervisor_woke` | none |
 | `supervisor_slept` | `reason`, `next_wake`, `limit_ends`: when the limit the sleep is for ends, as an ISO time: Claude's reset of the 5-hour or weekly usage, the start of the weekly pace's next day, or local midnight for the queen's daily token limit; `null` when the sleep is for no limit or its end is not known. Events written before it have no `limit_ends` |
-| `queen_decided` | `task`, `project`, `action`, `note` |
+| `cycle_goes_on` | `reason`, `waiting`: the cycle's time ran out while the tasks in `waiting` (their keys) still had work, so the next cycle starts at once |
+| `queen_decided` | `task`, `project`, `action`, `note`; `bring_base: true` only on a `rework` that orders the base merged in first |
 | `notes_sized` | `task`, `project`, `run_id`, `head_sha`, `notes` |
 | `debt_reported` | `task`, `project`, `finding`, `title`, `body`, `size`, `reason` |
 | `debt_parked` | `task`, `project`, `finding`, `url`, `note` |
@@ -49,7 +52,9 @@ state/
 | `queen_step_done` | `task`, `project`, `action`, `decided`, `result`, `summary`, `head_sha`, `run_id` |
 | `queen_opened` | `task`, `project`, `url` |
 | `loop_stopped` | `task`, `project`, `action`, `reason` |
+| `queen_refused` | `task`, `project`, `action`, `head_sha`, `reason` |
 | `task_picked` | `task`, `project` |
+| `task_placed` | + `machine`: the task's worktree was made there, on a project with a `fallback`; the task stays on that machine |
 | `phase_changed` | `task`, `project`, `phase` |
 | `decision` | `task`, `project`, `decision`, `reason` |
 | `merge_held` | `task`, `project`, `head_sha`, `blockers`: recorded after a `merge_waits` decision whose only reasons are open blockers |
@@ -61,14 +66,15 @@ state/
 | `queen_approved` | `task`, `project`, `head_sha`, `note` |
 | `queen_accepted_split` | `task`, `project`, `children`, `note`: her reason |
 | `copy_not_read` | `detail` |
-| `cleaned` | `task`, `project`, `what`, `target`: after the task's merge, one removal: `what` is `folder` (`target` is its name under `<copy>.kandu-worktrees`), `branch` (the local `kandu/` branch) or `remote_branch` (that branch on GitHub) |
-| `clean_kept` | `task`, `project`, `what`, `target`, `reason`: after the task's merge, a folder or branch stayed, because it holds work found neither in the merged PR nor on GitHub; the task's page shows it |
+| `cleaned` | `task`, `project`, `what`, `target`: after the task's merge, or by the sweep once its issue is closed (DESIGN §4), one removal: `what` is `folder` (`target` is its name under `<copy>.kandu-worktrees`), `branch` (the local `kandu/` branch) or `remote_branch` (that branch on GitHub) |
+| `clean_kept` | `task`, `project`, `what`, `target`, `reason`: after the task's merge, or in the sweep, a folder or branch stayed, because it holds uncommitted changes or work found neither in the merged PR nor on GitHub; the sweep logs each folder once for each reason; the task's page shows it |
+| `folder_swept` | `project`, `repo`, `target`, `outcome`: the sweep and a folder that is no task's, a Kanduban's or a shared checker's checkout under `<copy>.kandu-worktrees`: `outcome` is `removed`, or why it stays, logged once for each reason |
 | `clean_finished` | `task`, `project`, `pr`: the cleanup after this PR's merge is done; it is not looked at again |
 | `priority_raised` | `task`, `project` |
 | `task_sized` | `task`, `project`, `run_id`, `size`, `files`, `door`, `criteria`, `slices` |
 | `slice_created` | `task`, `project`, `parent` |
 | `task_split` | `task`, `project`, `children` |
-| `blocker_drop_asked` | `task`, `project`, `blocker`, `reason`: the queen asks the user to drop this blocker from the task's issue; nothing changes until the user says yes |
+| `blocker_drop_asked` | `task`, `project`, `blocker`, `reason`: the queen, or code for a blocker that can never be done (a PR closed without a merge, no issue and no PR, or a loop of tasks that wait on each other), asks the user to drop this blocker from the task's issue; nothing changes until the user says yes |
 | `blocker_dropped` | `task`, `project`, `blocker`: the user said yes, and the blocker left the issue's `## Blocked by` |
 | `blocker_rewritten` | `task`, `project`, `old`, `new`, `when` (`split` or `defined`) |
 | `split_declined` | `task`, `project` |
@@ -77,6 +83,19 @@ state/
 | `question_answered` | `task`, `project`, `head_sha`, `question`, `answer` |
 | `notification_sent` | `kind`, `key` |
 | `notification_failed` | `kind`, `key`, `reason` |
+| `notification_held` | `kind`, `key`, `message`: the day's `notify.max_texts_per_day` was reached, so this message was not sent; the next digest counts it (`message` names it, never its words) |
+| `digest_skipped` | `day`: nothing waited for the user at `notify.digest_at`, so no digest went that day. A digest that went is a `notification_sent` of kind `digest`, key `digest:<day>` |
+| `stop_kept` | `since`: the user keeps the stop that began then, so no digest goes only to show it |
+| `unit_started` | `unit`, `why` (`failed`, `never ran`, `no answer` or `late digest`): the watchdog started, or restarted, one of Kandu's own units; three in 24 hours is the limit |
+| `unit_given_up` | `unit`, `why`: the unit needed a start past that limit, so the watchdog stopped trying; the user hears once |
+| `unit_stopped` | `unit`: an enabled unit that a person stopped; the next digest names it once |
+| `unit_clear` | `unit`: a unit given up or stopped runs well again, or is no longer enabled |
+| `cycle_killed` | `invocation`, `systemd`'s id of that start: it ended the cycle at its time limit or for want of memory, so the cycle left no `supervisor_slept` |
+| `cycle_retried` | `since`, `after` (10, 20 or 40): the watchdog started a cycle early, at least so many minutes after the passing trouble began; 12 in 24 hours is the limit |
+| `config_broken` | `problems`: how many problems keep the config from loading, as the watchdog first saw it; never their words. The text to the user has the key `config_broken` and goes once until `config_loads` |
+| `config_loads` | none: the config loads again |
+| `watchdog_started` | `since`: the dashboard started the timer of a watchdog whose last heartbeat was then (null: never), once per silence |
+| `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence |
 | `project_paused` | `project` |
 | `project_resumed` | `project` |
 | `machine_down` | `machine`, `since`: the machine stopped answering; an outage starts |
@@ -104,6 +123,7 @@ state/
 | `setting_changed` | `setting`, `old`, `new`: the user changed an install-wide option in `kandu.yaml` from the settings tab, by its key, such as `github.sync_every_minutes`; never a secret, as none of them is one |
 | `first_run_setup_done` | `settings`: the dashboard's first-run setup wrote its answers in `kandu.yaml`, by key: `github.account`, `github.owners`, `language`, `dashboard.theme` and the two usage limits; never a secret |
 | `run_tmp_changed` | `machine`, `enabled`, `folder`: the user turned a machine's run temporary folder on or off, or set its folder, from the dashboard |
+| `pr_test_output` | `code`: Kandu ran the project's `test` on the pushed branch and wrote the PR body's `pr_test_output` section; the run's exit code |
 | `reference_copy_changed` | `enabled`: the user turned the read-only copy of a task's reference on or off from the dashboard |
 | `reference_copied` | task, project, `repos` (the repos copied), `paths` (how many): a run was given a read-only copy of a reference |
 | `reference_note` | task, project, `note`: why a reference was not, or not wholly, copied; also said once on the task's issue |
@@ -122,6 +142,8 @@ state/
 | `main_tested` | `project`, `repo`, `commit`, `run` (1 or 2), `passed`, `failing`: one run of the project's tests on a `main` commit, with the failing tests' names the run's log gave; at most two for a commit |
 | `main_red` | `project`, `repo`, `commit`, `failing`, `since`: two runs on this commit failed, so merges wait and no new task starts; `since` is when the red began and stays through later red commits, so the user hears once |
 | `main_green` | `project`, `repo`, `commit`: a commit passed after a red one, so the project is no longer red |
+| `base_missing` | `project`, `branch`, `repos`: the base branch the project names is not on GitHub in these repos, so none of its tasks starts; recorded when found missing, and again only when the branch or the repos change |
+| `base_found` | `project`, `branch`: the missing base branch is on GitHub again, so the project's tasks start again |
 | `main_fix_opened` | `project`, `repo`, `commit`, `task`, `url`: the one fix task of a red commit |
 | `main_updated` | `project`, `repo`, `commit`, `task`: `main` was brought into a PR that waited on a red one |
 | `check_skipped` | `project`, `machine` |

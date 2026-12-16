@@ -10,7 +10,7 @@ from pathlib import Path
 
 from . import queen, reference, sizing
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR
-from .review import CODE_FENCE
+from .review import CODE_FENCE, Contradiction
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 # The one command an agent runs to read an issue or a PR: it prints it from Kandu's copy (DESIGN §3), from any folder.
@@ -37,7 +37,7 @@ QUEEN_SCHEMA = {
             "type": "object", "required": ["task", "action", "note"], "additionalProperties": False, "properties": {
                 "task": {"type": "string"}, "action": {"enum": list(QUEEN_ACTIONS)}, "note": {"type": "string"},
                 "finding": {"type": "integer"}, "criterion": {"type": "integer"}, "head_sha": {"type": "string"}, "on": {"type": "string"},
-                "blocks": {"type": "boolean"}, "proposal": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"},
+                "blocks": {"type": "boolean"}, "bring_base": {"type": "boolean"}, "proposal": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"},
                 **{name.lower(): {"enum": list(values)} for name, values in BOARD_FIELDS.items()}}}},
     },
     "required": ["brief", "decisions"],
@@ -85,7 +85,12 @@ class ReplyError(Exception):
 
 
 def reask_prompt(error):
-    """Goes to the same session: the work is done, only its last message could not be read."""
+    """Goes to the same session: the work is done, only its last message could not be read or contradicts itself."""
+    if isinstance(error, Contradiction):
+        return (f"Your last message contradicts itself: {error}. Do not redo the review. The verdict is yours: name "
+                "the blocker, or correct the criterion's result, whichever is true. A blocker counts only when its "
+                "`criterion` is the number of a criterion that is not met, or its `path` is a file of this PR. "
+                "Reply now with only the whole JSON object that your instructions ask for.")
     return (f"Kandu could not read your last message: {error}. Do not redo or change any work. "
             "Reply now with only the JSON object that the \"Last message\" part of your instructions asks for.")
 
@@ -208,6 +213,9 @@ def _memory(project, local_dir):
 
 def _project_facts(project):
     facts = [f"- Test command: `{project.test}`"]
+    if project.base_branch:
+        facts.append(f"- Base branch: `{project.base_branch}`. Work starts from it and merges into it. Where these "
+                     "instructions say the default branch, they mean this one.")
     if project.setup:
         facts.append(f"- Setup command: `{project.setup.command}`. Run it before the tests in a checkout that has not "
                      "had it yet, or after its dependencies change.")
@@ -220,6 +228,9 @@ def _project_facts(project):
         facts.append(f"- Forbidden areas: {', '.join(project.forbidden)}")
     if project.repo_rules:
         facts.append(f"- Repo rules: {project.repo_rules}")
+    if project.pr_test_output:
+        facts.append(f"- Kandu writes the PR body's `## {project.pr_test_output}` section from its own test run on the "
+                     "pushed branch: leave it out of `pr_body`.")
     return facts
 
 
@@ -381,7 +392,8 @@ def check_prompt(project, repo, number, pr, head_sha, question, base, local_dir=
              *_project_facts(project)]
     facts += [f"- PR: #{pr}", f"- {_how(repo, pr, copy)}", f"- Your checkout is its head `{head_sha}`",
               _diff(base, head_sha)] \
-        if pr else ["- The task has no open PR: your checkout is the default branch"]
+        if pr else ["- The task has no open PR: your checkout is the "
+                    + (f"base branch `{base}`" if project.base_branch else "default branch")]
     return "\n".join([_read("check.md"), _read("turns.md"), "## This check", *facts, "## The queen's question", question,
                       *_memory(project, local_dir), *_copies(copy, [(repo, number)] + ([(repo, pr)] if pr else []))])
 

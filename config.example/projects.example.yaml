@@ -8,6 +8,8 @@ projects:
     description: Public website of Acme
     family: acme                       # one board per family
     repos: [acme-org/website]
+    # base_branch: dev                 # optional: the branch Kandu works on and merges into, e.g. dev when main is
+                                       # production. Left out: the repo's default branch. It must exist on GitHub
     board:
       owner: acme-org
       number: 1
@@ -25,7 +27,12 @@ projects:
     #   "Bash(/path/to/venv/bin/python /path/to/kandu/kandu/look.py *)"
     # and say so in repo_rules, so the worker knows it may.
     run_local: npm run dev
+    # fallback:                        # optional, with run: in-place: a second machine with a copy. New tasks run there
+    #   machine: laptop                # while `machine` does not answer; a task that started stays where it is
+    #   path: ~/code/website
+    #   test: npm test                 # optional, like setup and secrets_from: only what differs there
     deploy:
+      # machine: server                # optional: always deploy from this one of the two machines
       mode: direct                     # direct | preview
       command: npx wrangler deploy
       live_url: https://www.example.com
@@ -49,6 +56,8 @@ projects:
                                        # still logged, and messages about Kandu itself (stopped, limits) still go
     multi_user: false                  # true: several people share this board, each with a Kandu of their own; this
                                        # install works only the tasks assigned to its github.account. Off: assignees do not matter
+    pr_test_output: ""                 # a team repo that wants the test run in each PR: "Local test output". Kandu fills that
+                                       # `## ` section of the PR body from its own run of `test` on the pushed branch. Empty: none
     priority: 1                        # 1 = highest
     max_parallel_workers: 2
     daily_token_limit: 2000000         # no new task starts past this; cache reads do not count

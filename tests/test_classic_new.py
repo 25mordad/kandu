@@ -17,6 +17,15 @@ def js(*parts):
 
 
 class ClassicNewPageTest(unittest.TestCase):
+    def test_keep_stopped_stands_beside_resume_while_a_stop_stands(self):
+        self.assertRegex(PAGE, r'<button id="resume"[^\n]*</button>\n\s*<button id="keepstopped"[^\n]* hidden>')
+        self.assertIn('$("keepstopped").hidden = !s.stop_requested || !s.digest_at;', function(PAGE, "refreshState"))
+        handler = PAGE.split('$("keepstopped").onclick = ')[1].split("\n};\n")[0]
+        self.assertIn('await act(e.currentTarget, "/stop/keep")', handler)
+        for language in ("en", "fa"):
+            for key in ("keep_stopped", "hint_keep_stopped", "stop_kept_done"):
+                self.assertTrue(TEXT[language][key])
+
     def test_it_is_marked_as_classic_new(self):
         self.assertIn('<html lang="en" data-look="classic-new">', PAGE)
 

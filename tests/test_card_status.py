@@ -11,6 +11,7 @@ from kandu.config import load_config
 from kandu.dashboard import USER_DECIDES, Api, dispatch, task_statuses
 from kandu.github import BoardItem
 from kandu.state import StateStore
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "acme-org/website"
@@ -74,6 +75,10 @@ class StatusTest(unittest.TestCase):
                          ("fine", "start_waits", f"blocker {REPO}#2 is not done yet"))
         self.assertEqual(status(decision("start_waits", "x"), event("task_picked"))["why"], None)
 
+    def test_a_task_held_by_the_queens_limit_says_which_run_it_waits_for(self):
+        held = status(decision("queen_limit_waits", "its live_check run waits: the queen reached her daily token limit"))
+        self.assertEqual((held["state"], held["why"], held["detail"]), ("fine", "queen_limit_waits", "live_check"))
+
     def test_a_merge_held_by_a_fix_is_a_problem_then_stuck(self):
         once = status(review(), decision("merge_waits", "the PR has conflicts; CI is running"))
         self.assertEqual((once["state"], once["why"], once["detail"]), ("problem", "merge_waits", "the PR has conflicts"))
@@ -96,6 +101,14 @@ class StatusTest(unittest.TestCase):
         stopped = status(decision("internal_error"), decision("failed", "boom"), event("task_finished", outcome="failed"))
         self.assertEqual((stopped["state"], stopped["why"], stopped["detail"]), ("stuck", "failed", "boom"))
         self.assertEqual(status(decision("internal_error"), review())["tries"], None)
+
+    def test_a_merged_task_leaves_its_earlier_error_or_stop_behind(self):
+        merged = event("task_finished", outcome="merged")
+        self.assertEqual(status(decision("internal_error", "boom"), merged)["state"], "fine")
+        blocked = event("task_finished", outcome="blocked")
+        self.assertEqual(status(blocked, merged)["state"], "fine")
+        later = status(merged, event("task_finished", outcome="deploy_failed"))
+        self.assertEqual((later["state"], later["why"]), ("stuck", "deploy_failed"))
 
     def test_a_machine_that_dropped_the_connection_costs_no_try(self):
         dropped = decision("internal_error", f"{tries.UNREACHABLE}: server did not answer over SSH")
@@ -122,7 +135,7 @@ class ToQueenTest(unittest.TestCase):
         self.root = Path(tmp.name)
         local = self.root / "local"
         local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", local / "kandu.yaml")
+        copy_kandu_yaml(local, self.root / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", local / "projects.yaml")
         self.store = StateStore(self.root / "state")
         self.github = mock.Mock()

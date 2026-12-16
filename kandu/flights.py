@@ -22,7 +22,7 @@ from pathlib import Path
 from . import didban, ghmeter, merge, queen, questions, sessions, text, theme
 from .config import DidbanBrain, DidbanConfig
 from .github import GitHubError
-from .runner import DEFAULT_LOGS_DIR, SSH_FAILED, Host, repo_path
+from .runner import DEFAULT_LOGS_DIR, SSH_FAILED, Host, memory_properties, repo_path
 
 ROLE_FILE = didban.REPO_DIR / "prompts" / "flight.md"
 ZANBOURDAR_FILE = didban.REPO_DIR / "prompts" / "zanbourdar.md"
@@ -137,6 +137,10 @@ class Flights:
                 return key
         machine = self.config.machine(project.machine)
         host = Host(machine)
+        if getattr(project, "fallback", None) is not None and not self._answers(host):
+            project = project.at(project.fallback.machine)
+            machine = self.config.machine(project.machine)
+            host = Host(machine)
         if not self._answers(host):
             raise KandubanError(f"{machine.name} did not answer: the Kanduban did not start")
         self._open(key, {"kind": "kanduban", "task": None, "project": project.name, "machine": machine.name},
@@ -220,6 +224,7 @@ class Flights:
                     "-x", "200", "-y", "50", "-c", str(cwd), line]
             # Type=forking: tmux's client exits once its server is up, and the server keeps the unit alive.
             started = self.run(["systemd-run", "--user", "--quiet", "--collect", "--property=Type=forking",
+                                *memory_properties(self.config.settings.agent_memory),
                                 f"--unit=kandu-flight-{key}-{int(self.clock())}",
                                 f"--setenv=PATH={ghmeter.env()['PATH']}", f"--setenv={ghmeter.CALLER_ENV}=flight-{key}", *tmux],
                                capture_output=True, text=True, timeout=START_TIMEOUT_SECONDS, stdin=subprocess.DEVNULL)
@@ -279,13 +284,15 @@ class Flights:
         folder = f"{copy.rstrip('/')}.kandu-worktrees/kanduban-{stamp}"
         branch = f"kanduban/{stamp}"
         self._on(host, ["git", "fetch", "origin"], cwd=copy)
-        base = self._base(host, copy, repo)
+        base = self._base(host, copy, project, repo)
         self._on(host, ["git", "worktree", "add", "-b", branch, folder, base], cwd=copy)
         dashboard = self.config.settings.dashboard
         lines = [KANDUBAN_FILE.read_text(encoding="utf-8"), reading(self.config), "## This setup",
                  f"- Project: `{project.name}`, on machine `{machine.name}`. Its repos: "
                  + ", ".join(f"`{r}` at `{repo_path(project, r)}`" for r in project.repos) + ".",
                  f"- Your worktree: `{folder}`, of `{repo}`'s copy, on the new branch `{branch}`, made from `{base}`.",
+                 *([f"- The project's base branch is `{getattr(project, 'base_branch', None)}`: open its PRs against it, and never push "
+                    f"to it."] if getattr(project, "base_branch", None) else []),
                  f"- Kandu's API: `{api_url(self.config)}`.",
                  f"- A job from Didban ends with `.venv/bin/python -m kandu.handoff report --project {shlex.quote(project.name)}`, "
                  f"run in Kandu's live install on the brain, `{didban.REPO_DIR}`"
@@ -317,8 +324,11 @@ class Flights:
             raise KandubanError(f"the home folder on {host.name} could not be read")
         return posixpath.join(home, path[2:])
 
-    def _base(self, host, copy, repo):
-        """What the new branch starts from: the copy's own record of GitHub's default branch, or else Kandu's copy."""
+    def _base(self, host, copy, project, repo):
+        """What the new branch starts from: the project's base branch. Without one named, the copy's own record of
+        GitHub's default branch, or else Kandu's copy."""
+        if getattr(project, "base_branch", None):
+            return f"origin/{getattr(project, 'base_branch', None)}"
         try:
             return self._on(host, ["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd=copy).strip()
         except KandubanError:

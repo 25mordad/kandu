@@ -217,7 +217,7 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 .paused * { animation-play-state:paused !important; }
 /* Calm, this browser's choice: nothing moves, as with reduced motion. */
 [data-calm="on"] *, [data-calm="on"] *::before, [data-calm="on"] *::after { animation:none !important; transition:none !important; }
-#calm[aria-pressed="true"] { box-shadow:inset 0 0 0 2px currentColor; }
+#calm[aria-pressed="true"], #keepstopped[aria-pressed="true"] { box-shadow:inset 0 0 0 2px currentColor; }
 
 .merge-mark { font-weight:500; font-size:13px; }
 .merge-dot.auto { fill:#2f8a4e; color:#2f8a4e; } .merge-dot.waits { fill:#e8590c; color:#e8590c; } .merge-dot.frozen { fill:#3d8fb8; color:#3d8fb8; }
@@ -468,6 +468,7 @@ body.first-run > header.top, body.first-run > main { display:none; }
     <span class="spacer"></span>
     <button id="stop" class="btn danger icon" data-hint="hint_stop" data-t-attr="aria-label" data-t="stop">■</button>
     <button id="resume" class="btn primary icon" data-hint="hint_resume" data-t-attr="aria-label" data-t="resume" hidden>▶</button>
+    <button id="keepstopped" class="btn" data-hint="hint_keep_stopped" data-t="keep_stopped" hidden></button>
     <button id="reload" class="btn plain" data-hint="hint_reload"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16M5.5 8h1.5M11.5 8h1.5M11.5 11.5h1.5M17.5 8h1.5"/></svg><span class="lbl" data-t="read_board"></span></button>
     <button id="wake" class="btn plain" data-mode="wake"><span id="wakelabel" class="lbl" data-t="wake_queen"></span></button>
     <button id="restart" class="btn plain" data-hint="hint_restart"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg><span class="lbl" data-t="restart_kandu"></span></button>
@@ -482,6 +483,9 @@ body.first-run > header.top, body.first-run > main { display:none; }
   <section id="upgrade" class="upgrade" aria-live="polite" hidden>
     <div class="upgrade-head"><strong id="upgradetitle" dir="auto"></strong><button id="upgraderead" class="btn" data-t="upgrade_read"></button></div>
     <div id="upgradeentries"></div>
+  </section>
+  <section id="basemissing" class="upgrade" aria-live="polite" hidden>
+    <div class="upgrade-head"><strong id="basemissingtitle" dir="auto"></strong></div>
   </section>
   <section id="mainred" class="upgrade" aria-live="polite" hidden>
     <div class="upgrade-head"><strong id="mainredtitle" dir="auto"></strong></div>
@@ -1352,6 +1356,14 @@ function renderVersion(v) {
 }
 
 // A project whose main is red, until main passes: the failing tests and the task that fixes it, read from the log.
+// A project whose base branch is missing on GitHub: none of its tasks starts until it is there again.
+function renderBaseMissing(missing) {
+  const box = $("basemissing"), names = Object.keys(missing || {});
+  box.hidden = !names.length;
+  $("basemissingtitle").textContent = names.map(n => t("base_missing_title").replace("{project}", n)
+    .replace("{branch}", missing[n].branch).replace("{repos}", missing[n].repos.join(", "))).join(" · ");
+}
+
 function renderMainRed(red) {
   const box = $("mainred"), names = Object.keys(red || {});
   if (!names.length) { box.hidden = true; return; }
@@ -1402,6 +1414,7 @@ async function refreshState() {
   if (!saved(LANGUAGE_KEY) && LANGUAGES[s.language] && s.language !== lang) setLanguage(s.language);  // The browser's choice wins.
   renderVersion(s.version_badge);
   renderUpgrade(s.upgrade);
+  renderBaseMissing(s.base_missing);
   renderMainRed(s.main_red);
   const name = s.stop_requested ? "stopped" : (s.supervisor || "never ran");
   const refused = githubRefused(s);
@@ -1415,6 +1428,8 @@ async function refreshState() {
   $("telegram").hidden = !s.notify;
   $("stop").hidden = s.stop_requested;
   $("resume").hidden = !s.stop_requested;
+  $("keepstopped").hidden = !s.stop_requested || !s.digest_at;  // it answers the daily digest, so only with one
+  $("keepstopped").setAttribute("aria-pressed", Boolean(s.stop_kept));
   $("machines").innerHTML = unreachableMachines(s);
   $("machines").hidden = !(s.unreachable_machines || []).length;
   const marked = Object.keys(s.over_limit || {}).sort().join();
@@ -1700,7 +1715,7 @@ const INSTALL_GROUPS = [
   ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
   ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
   ["ins_group_queen", ["supervisor.queen", "supervisor.queen_max_retries", "supervisor.queen_daily_token_limit"]],
-  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "bazras.at"]],
+  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "bazras.at", "watchdog.enabled"]],
   ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project", "upstream.release_fixes"]],
   ["ins_group_mcp", ["mcp.enabled"]],
   ["ins_group_dashboard", ["dashboard.bind", "dashboard.port"]],
@@ -1961,7 +1976,8 @@ function settingsBody(row, edit) {
   const refused = edit.refused.length ? `<div class="set-refused" role="alert"><b>${t("set_refused")}</b><ul>${edit.refused.map(r =>
     `<li>${esc(t(SETTING_LABELS[r.setting]))}: <span dir="auto">${esc(r.why)}</span></li>`).join("")}</ul></div>` : "";
   return `<div class="sheet-grip"></div><div class="sheet-head"><div class="sheet-who"><div class="muted">${t("tab_settings")}</div><h2>${bdi(row.name)}</h2></div>
-    <button type="button" class="sheet-close" data-set-cancel aria-label="${esc(t("close"))}">✕</button></div>${refused}<section class="set-group">${settingControl("name", row, edit.now)}</section>${groups}
+    <button type="button" class="sheet-close" data-set-cancel aria-label="${esc(t("close"))}">✕</button></div>${refused}<section class="set-group">${settingControl("name", row, edit.now)}</section>
+    <section class="set-group"><div class="set-field stack"><div class="set-label"><span>${t("set_base_branch")}</span><small>${esc(t("set_base_branch_hint"))}</small></div><b dir="${row.base_branch ? "ltr" : "auto"}" data-base-branch>${esc(row.base_branch || t("set_base_branch_default"))}</b></div></section>${groups}
     <section class="set-group"><h3>${t("kanduban")}</h3><p class="muted">${t("kanduban_hint")}</p><div class="actions" id="setkanduban">${kandubanControls(row.name)}</div></section>
     <section class="set-danger"><h3>${t("set_danger")}</h3><p class="muted">${t("remove_project_hint")}</p><div class="actions"><button type="button" class="btn" data-archive="${esc(row.name)}" title="${esc(t("archive_project_hint"))}">${t("archive_project")}</button><button type="button" class="btn danger" data-remove="${esc(row.name)}">${t("remove_project")}</button></div></section>`;
 }
@@ -2833,6 +2849,9 @@ $("upgraderead").onclick = async e => {
   if (await act(e.currentTarget, "/upgrade/read?version=" + encodeURIComponent($("upgrade").dataset.read))) $("upgrade").hidden = true;
 };
 $("stop").onclick = e => act(e.currentTarget, "/stop");
+$("keepstopped").onclick = async e => {
+  if (await act(e.currentTarget, "/stop/keep")) toast(t("stop_kept_done"));
+};
 $("resume").onclick = e => act(e.currentTarget, "/resume");
 $("restart").onclick = e => act(e.currentTarget, "/restart");
 $("releasenow").onclick = e => cutRelease(e.currentTarget);
