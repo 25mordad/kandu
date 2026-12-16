@@ -291,6 +291,7 @@ class Supervisor:
         self.usage = None
         self.halt_reason = None
         self.queen_trouble = None
+        self.queen_held = None  # why the queen's daily limit holds every agent run this cycle, or None
         self.queen_run = None
         self.workers = {}
         self.waiting = []
@@ -694,6 +695,8 @@ class Supervisor:
             self._halt(reason)
         if self._is_paused(task.project):
             raise CycleStop
+        if self.queen_held is not None:
+            self._wait_for_queen(task, role)
         allowed, denied = tools
         started = self.now()
         with self._lock:
@@ -734,6 +737,22 @@ class Supervisor:
                                   "; the others: " + "; ".join(r[:120] for r in earlier if not r.startswith(CUT_OFF))))
         self._decide(task, "internal_error", reason)
         self._halt(CUT_OFF)
+
+    def _wait_for_queen(self, task, role):
+        """While the queen's daily limit holds, no agent run starts: the task stops before this run and waits for a
+        cycle after the limit, with a decision that says which run it waits for. The decision is recorded once while
+        it stays the same, so a task that waits all evening has one line, not one a cycle."""
+        why = f"its {role} run waits: {self.queen_held}, so no agent run starts until the day ends or the limit is raised"
+        last = self.store.last_event("decision", task=task.key)
+        if last is None or (last["decision"], last["reason"]) != ("queen_limit_waits", why):
+            self._decide(task, "queen_limit_waits", why)
+        raise CycleStop(self.queen_held)
+
+    def _moves_without_agent(self, task):
+        """True when the task's next steps need no agent run: its PR merged, so it lands, or the user approved the
+        PR's current head, so it merges. Only these are driven while the queen's daily limit holds."""
+        pr = self.github.find_pr(task.repo, task.number)
+        return pr is not None and (pr["state"] == "MERGED" or pr["state"] == "OPEN" and self._approved(task, pr))
 
     def _reply(self, task, role, cwd, tools, result, read, tokens=None, schema=None):
         """Returns `read(text)`. A reply it cannot read is asked for once more, in the same session: the work is
@@ -2789,7 +2808,8 @@ class Supervisor:
         open_now = self._open_until_merged(tasks)
         with ThreadPoolExecutor(max_workers=limit + sum(1 for t in tasks if not building(t))) as pool:
             while pending or running or self._waits_for_retry():
-                self.halt_reason = self.halt_reason or (self._queen_limit() if pending else None)
+                if pending and self.queen_held is None:  # held already, the cycle drives only what needs no agent
+                    self.halt_reason = self.halt_reason or self._queen_limit()
                 for task in list(pending):
                     if self.halt_reason is not None or self._stopping():
                         break
@@ -2849,7 +2869,10 @@ class Supervisor:
         failed = self.github.refresh(self.config)  # the copy as GitHub holds it now, before anything is decided
         if failed:
             self.store.record("copy_not_read", detail="; ".join(failed))
-        reason = self._gate() or self._queen_limit()
+        reason = self._gate()
+        # At her daily limit the queen sleeps and no agent run starts, yet what needs no model still happens: a PR
+        # the user approved at its head merges, cards of closed issues close, tests and deploys run (DESIGN §5).
+        self.queen_held = None if reason is not None else self._queen_limit()
         if reason is None:
             try:
                 self._close_groups()
@@ -2857,15 +2880,19 @@ class Supervisor:
                 self._close_closed_cards()
                 self._end_closed_waiting()
                 self._finish_moves()
-                self._size_backlog()
+                if self.queen_held is None:
+                    self._size_backlog()
                 self._watch_main()
                 self._tell_stuck_cards()
                 self._tell_start_waits()
-                self._queen()
+                if self.queen_held is None:
+                    self._queen()
             except (GitHubError, RunnerError) as e:
                 self.queen_trouble = type(e).__name__
             reason = self._work_through_board()
             self._end_checks()  # also when nothing was ready: a check an earlier cycle ran out of time for
+            if self.queen_held is not None:
+                reason = self.queen_held  # the sleep names her limit, so the user hears of it once that day
         try:
             self._record_ends_elsewhere()
         except GitHubError as e:  # the boards could not be read: the next cycle looks again
@@ -2908,6 +2935,8 @@ class Supervisor:
         try:
             tasks = self._board_tasks()
             tasks += [t for t in self._sent_on() if t.key not in {other.key for other in tasks}]
+            if self.queen_held is not None:
+                tasks = [t for t in tasks if self._moves_without_agent(t)]
         except GitHubError as e:
             return f"could not read the boards: {e}"
         tasks = self._not_while_red(tasks)
