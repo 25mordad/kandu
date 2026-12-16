@@ -24,6 +24,10 @@ QUIET_SLEEPS = ("nothing ready", "tasks ran out", "waiting for a machine", "cycl
 BOARDS_UNREADABLE = "could not read the boards"
 QUEEN_TROUBLE = "the queen could not look"
 LIMIT_SLEEPS = ("5-hour usage", "weekly usage", "the queen reached her daily token limit")
+# Each limit Kandu sleeps for, by how its reason starts (usage.over_limit, the supervisor's `_queen_limit`); the
+# weekly pace is the weekly reason that names the day of the week.
+SESSION_LIMIT, WEEKLY_LIMIT, PACE_LIMIT, QUEEN_LIMIT = "session", "weekly", "pace", "queen_daily"
+PACE_WORDS = " of 7 allows "
 USAGE_UNKNOWN = "usage unknown"
 # The end-of-cycle check's problems, as the supervisor writes them in `project_checked`'s detail.
 CHECK_NOT_RUN = "the check could not run"
@@ -44,7 +48,8 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "split_made": FOR_YOUR_INFO, "check_not_run": FOR_YOUR_INFO,
           "queen_split": FOR_YOUR_INFO,
           "blocker_rewritten": FOR_YOUR_INFO,
-          "usage_limit": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
+          "limit_session": FOR_YOUR_INFO, "limit_weekly": FOR_YOUR_INFO, "limit_pace": FOR_YOUR_INFO,
+          "limit_queen_daily": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
           "main_green": DONE}  # Everything else stops work: STUCK.
 
 
@@ -69,14 +74,33 @@ class Message:
     wait: dict | None = None  # what the task waits on from the user, where and the next step (waits.py)
 
 
-def _sleep_message(reason):
-    """A sleep is a state, so each kept state has one key."""
+def limit_of(reason):
+    """Which limit a sleep's reason names, or None when it names no limit."""
+    if reason.startswith(LIMIT_SLEEPS[0]):
+        return SESSION_LIMIT
+    if reason.startswith(LIMIT_SLEEPS[1]):
+        return PACE_LIMIT if PACE_WORDS in reason else WEEKLY_LIMIT
+    if reason.startswith(LIMIT_SLEEPS[2]):
+        return QUEEN_LIMIT
+    return None
+
+
+def _when(iso):
+    return datetime.fromisoformat(iso).strftime("%Y-%m-%d %H:%M") if iso else "?"
+
+
+def _sleep_message(reason, event=None):
+    """A sleep is a state, so each kept state has one key; each limit is a state of its own. A limit's message ends
+    with when it ends, or with the next wake when that is not known."""
     if QUEEN_TROUBLE in reason or reason.startswith(BOARDS_UNREADABLE):
         return Message("failure", "cycle_trouble", "sleep:trouble", True)
     if reason.startswith(QUIET_SLEEPS):
         return None
-    if reason.startswith(LIMIT_SLEEPS):
-        return Message("usage_limit", "usage_limit", "sleep:limit", True)
+    limit = limit_of(reason)
+    if limit is not None:
+        event = event or {}
+        ends = _when(event.get("limit_ends") or event.get("next_wake"))
+        return Message("usage_limit", f"limit_{limit}", f"sleep:limit:{limit}", True, values={"ends": ends})
     if reason.startswith(USAGE_UNKNOWN):
         return Message("claude_login", "claude_login", "sleep:login", True)
     return Message("supervisor_stopped", "stopped", "sleep:stopped", True)
@@ -124,7 +148,7 @@ def message_for(event, queen=False):
         return Message("needs_decision", "loop_stopped", f"loop_stopped:{event['task']}:{event['ts']}",
                        values={"task": event["task"]}, wait=waits.decision())
     if kind == "supervisor_slept":
-        return _sleep_message(event["reason"])
+        return _sleep_message(event["reason"], event)
     if kind == "task_finished":
         if event["outcome"] in FAILED_OUTCOMES:
             return _task_message("failure", FAILED_OUTCOMES[event["outcome"]], event)

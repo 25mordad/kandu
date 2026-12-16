@@ -27,13 +27,14 @@ from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, load_config
 from .flights import Flights
 from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, branch_for, task_blockers, transient
 from .mirror import open_github
-from .notify import CHECK_NOT_RUN, LIVE_DOWN, TESTS_FAIL_IN, notifier_for
+from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_LIMIT, TESTS_FAIL_IN, WEEKLY_LIMIT,
+                     limit_of, notifier_for)
 from .runner import (DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
                      Unreachable, final_result)
 from .state import StateStore
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries
-from .usage import UsageError, over_limit, read_usage
+from .usage import UsageError, over_limit, pace, read_usage
 
 BACKLOG, READY, IN_PROGRESS, IN_REVIEW = "Backlog", "Ready", "In progress", "In review"
 NEEDS_INFO, BLOCKED, DONE = "Needs info", "Blocked", "Done"
@@ -456,7 +457,25 @@ class Supervisor:
             self.usage = self.usage_reader()
         except UsageError as e:
             return f"usage unknown, not starting: {e}"
-        return over_limit(self.usage, self.config.settings.claude.limits)
+        return over_limit(self.usage, self.config.settings.claude.limits, self.now())
+
+    def _limit_ends(self, reason):
+        """When the limit that `reason` names ends, as an ISO time: Claude's reset, the next day of the weekly pace or
+        local midnight for her daily limit. None when the reason names no limit or the end is not known."""
+        limit, now = limit_of(reason), self.now()
+        if limit == QUEEN_LIMIT:
+            midnight = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            return midnight.isoformat(timespec="seconds")
+        if self.usage is None:
+            return None
+        if limit == SESSION_LIMIT:
+            return self.usage.session_resets
+        if limit == WEEKLY_LIMIT:
+            return self.usage.week_resets
+        if limit == PACE_LIMIT:
+            today = pace(self.config.settings.claude.limits, self.usage.week_resets, now)
+            return today and today.next_step
+        return None
 
     def _halt(self, reason):
         with self._lock:
@@ -2509,9 +2528,10 @@ class Supervisor:
         self._watch_machines()
         if self._stopping():
             reason = STOPPED_BY_USER  # the runs at work finished their step; the user stopped the rest
+        limit_ends = self._limit_ends(reason)
         if self.queen_trouble is not None:
             reason = f"{reason}; the queen could not look: {self.queen_trouble}"
-        self.store.record("supervisor_slept", reason=reason, next_wake=self.next_wake)
+        self.store.record("supervisor_slept", reason=reason, next_wake=self.next_wake, limit_ends=limit_ends)
         self._snapshot("stopped" if self._stopping() else "asleep", reason, self.next_wake)
         return reason
 
@@ -2519,7 +2539,7 @@ class Supervisor:
         """A wake while stopped starts no cycle. The stop is recorded once, so the user hears of it once."""
         last = self.store.last_event("supervisor_slept")
         if last is None or last["reason"] != STOPPED_BY_USER:
-            self.store.record("supervisor_slept", reason=STOPPED_BY_USER, next_wake=None)
+            self.store.record("supervisor_slept", reason=STOPPED_BY_USER, next_wake=None, limit_ends=None)
         self._snapshot("stopped", STOPPED_BY_USER)
         return STOPPED_BY_USER
 

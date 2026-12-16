@@ -1792,6 +1792,12 @@ class QueenPacesTest(Base):
         self.assertEqual(self.runner.runs, [])
         self.assertIn("her daily token limit", self.events("supervisor_slept")[0]["reason"])
 
+    def test_her_daily_limit_ends_at_midnight(self):
+        self.config.settings.supervisor.queen_daily_token_limit = 100
+        self.spend(100, project=None, role="queen")
+        self.cycle()
+        self.assertEqual(self.events("supervisor_slept")[-1]["limit_ends"], "2026-10-31T00:00:00+00:00")
+
     def test_she_sees_the_same_backlog_only_once(self):
         self.github.add(1, "Backlog")
         self.runner.steps = [self.reply()]
@@ -1956,6 +1962,33 @@ class GateTest(Base):
         self.assertEqual(self.store.read_current()["usage"], {"session": 70, "week": 10, "session_resets": "2026-10-30T18:20:00+01:00",
                                                              "week_resets": "2026-11-05T20:00:00+01:00"})
 
+
+    def limit_ends(self):
+        return self.events("supervisor_slept")[-1]["limit_ends"]
+
+    def test_the_stop_event_says_when_a_usage_limit_ends(self):
+        self.usage = Usage(70, 10, "2026-10-30T18:20:00+01:00", "2026-11-05T20:00:00+01:00")
+        self.cycle()
+        self.assertEqual(self.limit_ends(), "2026-10-30T18:20:00+01:00")
+        self.usage = Usage(10, 99, "2026-10-30T18:20:00+01:00", "2026-11-05T20:00:00+01:00")
+        self.cycle()
+        self.assertEqual(self.limit_ends(), "2026-11-05T20:00:00+01:00")
+
+    def test_the_weekly_pace_ends_when_the_next_day_of_the_week_starts(self):
+        limits = self.config.settings.claude.limits
+        limits.weekly_pace, limits.weekly_percent, limits.week_starts = True, 70, "thu 09:00"
+        self.usage = Usage(10, 20)  # day 2 of the week allows 20% until Saturday 09:00
+        self.assertIn("day 2 of 7", self.cycle())
+        self.assertEqual(self.limit_ends(), "2026-10-31T09:00:00+00:00")
+
+    def test_a_limit_with_no_known_reset_records_none_and_a_sleep_that_is_no_limit_too(self):
+        self.usage = Usage(70, 10)
+        self.cycle()
+        self.assertIsNone(self.limit_ends())
+        self.github.items.clear()
+        self.usage = Usage(10, 10, "2026-10-30T18:20:00+01:00")
+        self.assertEqual(self.cycle(), "nothing ready")
+        self.assertIsNone(self.limit_ends())
 
 class ParallelTest(Base):
     def test_project_cap_runs_tasks_in_turn(self):

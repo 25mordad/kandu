@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         self.store.listeners[:] = [Notifier(self.store, self.adapter, events, language).on_event]
 
     def slept(self, reason):
-        self.store.record("supervisor_slept", reason=reason, next_wake=None)
+        self.store.record("supervisor_slept", reason=reason, next_wake=None, limit_ends=None)
 
     def finished(self, outcome):
         self.store.record("task_finished", task=TASK, project="site", outcome=outcome)
@@ -224,6 +224,58 @@ class NotifierTest(Base):
     def test_a_crash_is_told(self):
         self.store.listeners[0].__self__.crashed()
         self.assertIn("از کار افتاد", self.adapter.sent[0])
+
+
+class LimitMessageTest(Base):
+    """Each limit Kandu sleeps for has its own message, which ends with when that limit ends."""
+    def setUp(self):
+        super().setUp()
+        self.use(list(NOTIFY_EVENTS), "en")
+
+    def slept_at(self, reason, limit_ends, next_wake="2026-10-30T13:00:00+01:00"):
+        self.store.record("supervisor_slept", reason=reason, next_wake=next_wake, limit_ends=limit_ends)
+
+    def test_each_limit_names_itself_and_when_it_ends(self):
+        for reason, ends, words, shown in (
+                ("5-hour usage at 90%, limit 70%", "2026-10-30T18:20:00+01:00", "5-hour", "2026-10-30 18:20"),
+                ("weekly usage at 90%, limit 60%", "2026-11-05T20:00:00+01:00", "weekly limit", "2026-11-05 20:00"),
+                ("weekly usage at 40%, day 2 of 7 allows 17% until 2026-10-31T20:00:00+01:00",
+                 "2026-10-31T20:00:00+01:00", "weekly pace", "2026-10-31 20:00"),
+                ("the queen reached her daily token limit", "2026-10-31T00:00:00+01:00", "daily token limit",
+                 "2026-10-31 00:00")):
+            self.slept_at(reason, ends)
+            self.slept_at("tasks ran out", None)  # clears the state, so the next limit is told on its own
+            self.assertIn(words, self.adapter.sent[-1], reason)
+            self.assertTrue(self.adapter.sent[-1].endswith(f"{shown}."), self.adapter.sent[-1])
+        self.assertEqual(len(set(self.adapter.sent)), 4)
+
+    def test_with_no_known_reset_it_ends_with_the_next_wake(self):
+        self.slept_at("5-hour usage at 90%, limit 70%", None, next_wake="2026-10-30T13:30:00+01:00")
+        self.assertTrue(self.adapter.sent[0].endswith("2026-10-30 13:30."), self.adapter.sent[0])
+
+    def test_switching_limits_sends_one_message_and_the_same_limit_none(self):
+        self.slept_at("5-hour usage at 90%, limit 70%", "2026-10-30T18:20:00+01:00")
+        self.slept_at("5-hour usage at 95%, limit 70%", "2026-10-30T18:20:00+01:00")
+        self.assertEqual(len(self.adapter.sent), 1)
+        self.slept_at("weekly usage at 90%, limit 60%", "2026-11-05T20:00:00+01:00")
+        self.slept_at("weekly usage at 91%, limit 60%", "2026-11-05T20:00:00+01:00")
+        self.assertEqual(len(self.adapter.sent), 2)
+        self.assertIn("weekly limit", self.adapter.sent[1])
+
+    def test_persian_names_each_limit_too(self):
+        self.use(list(NOTIFY_EVENTS), "fa")
+        self.slept_at("5-hour usage at 90%, limit 70%", "2026-10-30T18:20:00+01:00")
+        self.slept_at("the queen reached her daily token limit", "2026-10-31T00:00:00+01:00")
+        self.assertIn("پنج‌ساعته", self.adapter.sent[0])
+        self.assertIn("ملکه", self.adapter.sent[1])
+        self.assertIn("2026-10-31 00:00", self.adapter.sent[1])
+
+    def test_the_theme_names_the_queen(self):
+        self.store.listeners[:] = [Notifier(self.store, self.adapter, list(NOTIFY_EVENTS), "en",
+                                            theme="plain").on_event]
+        self.slept_at("the queen reached her daily token limit", "2026-10-31T00:00:00+01:00")
+        self.assertIn("orchestrator", self.adapter.sent[0])
+        self.assertNotIn("queen", self.adapter.sent[0])
 
 
 class NotifierForTest(Base):

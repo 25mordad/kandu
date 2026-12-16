@@ -39,7 +39,7 @@ state/
 | Type | Fields |
 |---|---|
 | `supervisor_woke` | none |
-| `supervisor_slept` | `reason`, `next_wake` |
+| `supervisor_slept` | `reason`, `next_wake`, `limit_ends`: when the limit the sleep is for ends, as an ISO time: Claude's reset of the 5-hour or weekly usage, the start of the weekly pace's next day, or local midnight for the queen's daily token limit; `null` when the sleep is for no limit or its end is not known. Events written before it have no `limit_ends` |
 | `queen_decided` | `task`, `project`, `action`, `note` |
 | `notes_sized` | `task`, `project`, `run_id`, `head_sha`, `notes` |
 | `debt_reported` | `task`, `project`, `finding`, `title`, `body`, `size`, `reason` |
