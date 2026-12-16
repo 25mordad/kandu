@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0 - 2026-12-16
+
+### Features
+- Bug fixes reach other installs: required-update badge and auto release of fixes (#300)
+
 ## 2.4.0 - 2026-12-16
 
 ### Features
