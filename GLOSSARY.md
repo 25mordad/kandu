@@ -16,6 +16,7 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Memory ceiling** | The most RAM one agent run, test or session Kandu starts may take (`agent_memory`): past `high` it is slowed down, and it never gets more RAM than `max`; swap is not counted; each has its own, and a deploy has none |
 | **Reference copy** | A read-only copy of the paths a task's `Reference` names in another registered project's repo, in a folder of the run's own on the worker's machine, removed when the run ends. Off by default (`supervisor.reference_copy`); never from a private repo into a run on a public one. |
 | **Splitter** | A read-only agent that sizes every task in `Backlog` against the scale and proposes how to split a `Large` one |
+| **Base branch** | The branch of a project's repo that Kandu works on and merges into; by default the repo's default branch |
 | **Red main** | A project's state when its tests fail twice on one commit of its default branch (`watch_main`, off by default): its merges wait, no task starts but the one Kandu opens to fix it, and the user is told once until `main` passes |
 | **Criteria fingerprint** | A hash of a task's acceptance criteria as the issue holds them, recorded with each review; when the issue gives another one, the same head is reviewed again against the new criteria |
 | **Run before review** | The one run of a project's tests on a head before its first-round reviewer starts, logged with `stage: review`; the reviewer is given its result, and it is never one of the merge gate's tries |
