@@ -45,6 +45,7 @@ input, select, textarea.field-text { font:400 14px/1.4 var(--sans); min-height:3
 .version { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; color:var(--muted); background:var(--sunken); border:1px solid var(--line); border-radius:999px; padding:2px 9px; text-decoration:none; }
 .version.latest { color:var(--good); }
 .version.newer { color:var(--accent); border-color:var(--honey); }
+.version.required { color:#fff; background:var(--bad); border-color:var(--bad); }  /* a newer release fixes a bug */
 a.version[href]:hover { text-decoration:underline; }
 .upgrade { display:grid; gap:10px; padding:14px 16px; background:var(--surface); border:1px solid var(--honey); border-radius:12px; }
 .upgrade-head { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; }
@@ -1334,11 +1335,12 @@ function renderVersion(v) {
   const mine = v.installed || t("version_no_version");
   const tried = v.tried_at ? t("version_tried").replace("{at}", when(v.tried_at)) : t("version_never_tried");
   const said = v.up_to_date === true ? t("version_latest").replace("{v}", mine)
+    : v.required ? t("version_required").replace("{v}", mine).replace("{latest}", v.latest)
     : v.up_to_date === false ? t("version_newer").replace("{v}", mine).replace("{latest}", v.latest)
     : t("version_unknown").replace("{v}", mine).replace("{tried}", tried);
   box.textContent = said;
   box.title = said;
-  box.className = `version ${v.up_to_date === true ? "latest" : v.up_to_date === false ? "newer" : "unknown"}`;
+  box.className = `version ${v.up_to_date === true ? "latest" : v.required ? "newer required" : v.up_to_date === false ? "newer" : "unknown"}`;
   if (v.up_to_date === false && v.url) {
     box.href = v.url;
     box.target = "_blank";
@@ -1699,7 +1701,7 @@ const INSTALL_GROUPS = [
   ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
   ["ins_group_queen", ["supervisor.queen", "supervisor.queen_max_retries", "supervisor.queen_daily_token_limit"]],
   ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "bazras.at"]],
-  ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project"]],
+  ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project", "upstream.release_fixes"]],
   ["ins_group_mcp", ["mcp.enabled"]],
   ["ins_group_dashboard", ["dashboard.bind", "dashboard.port"]],
 ];

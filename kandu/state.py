@@ -132,7 +132,7 @@ EVENT_FIELDS = {
     "machine_removed": ("machine",),
     "upstream_checked": ("remote", "branch", "behind", "ahead"),
     "upstream_check_failed": ("remote", "branch", "reason"),
-    "release_read": ("repo", "tag", "url"),
+    "release_read": ("repo", "tag", "url", "fixes"),  # fixes: the tags read whose release fixes a bug
     "release_read_failed": ("repo", "reason"),
     "upstream_task_created": TASK_FIELDS + ("url", "behind"),
     "upgrade_read": ("version",),  # the user marked the upgrade notice as read, up to this version

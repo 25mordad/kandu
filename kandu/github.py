@@ -114,6 +114,7 @@ CHANGE_QUERY = costed(f"""query($owner: String!, $name: String!, $number: Int!) 
 REPO_ISSUE_LIMIT = 500
 OPEN_PR_LIMIT = 100
 UPSTREAM_ISSUE_LIMIT = 100
+RELEASE_LIMIT = 30  # the releases read for the version badge: enough to cover an install far behind
 CONTENT_QUERY = costed("query($url: URI!) { resource(url: $url) { ... on Issue { id } ... on PullRequest { id } } }")
 ADD_ITEM = ("mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) "
             "{ item { id } } }")
@@ -724,10 +725,12 @@ class GitHub:
         self._run(["label", "create", label, "--repo", repo, "--force", "--description", description])
         self._run(["api", f"repos/{repo}/issues/{number}/labels", "-X", "POST", "-f", f"labels[]={label}"])
 
-    def latest_release(self, repo):
-        """The newest published release of `repo`, as {"tag", "url"}. Raises GitHubError when it has none."""
-        data = self._json(["api", f"repos/{repo}/releases/latest"])
-        return {"tag": data["tag_name"], "url": data["html_url"]}
+    def releases(self, repo, limit=RELEASE_LIMIT):
+        """The newest published releases of `repo`, newest first, as {"tag", "url", "body"}; drafts and
+        pre-releases are left out."""
+        data = self._json(["api", f"repos/{repo}/releases?per_page={limit}"])
+        return [{"tag": r["tag_name"], "url": r["html_url"], "body": r.get("body") or ""}
+                for r in data if not r.get("draft") and not r.get("prerelease")]
 
     def default_branch(self, repo):
         data = self._json(["repo", "view", repo, "--json", "defaultBranchRef"])

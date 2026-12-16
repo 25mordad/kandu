@@ -171,6 +171,7 @@ class Upstream:
     every_hours: int = 4           # how often the dashboard checks by itself; "Check now" checks at once
     project: str = ""              # the project in projects.yaml whose repo is this install's own copy
     issues: bool = False           # Didban's start lists the remote's open issues not marked seen; for its maintainer
+    release_fixes: bool = False    # for the public repo's maintainer: the deploy cuts a release by itself after a fix
 
 
 @dataclass
@@ -1426,6 +1427,7 @@ INSTALL_SETTINGS = {
     "upstream.branch": ("git", None),
     "upstream.every_hours": ("int", None),
     "upstream.project": ("text", None),
+    "upstream.release_fixes": ("bool", None),
     "mcp.enabled": ("bool", None),
     "dashboard.bind": ("address", None),
     "dashboard.port": ("int", None),
