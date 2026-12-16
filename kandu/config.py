@@ -169,6 +169,12 @@ class Backup:
 
 
 @dataclass
+class Watchdog:
+    """The timer that keeps Kandu's own units alive (DESIGN §12). Off until the user turns it on."""
+    enabled: bool = False
+
+
+@dataclass
 class Upstream:
     """How far the install's `main` is from the public Kandu it came from, shown on the dashboard (DESIGN §12).
 
@@ -348,6 +354,7 @@ class Settings:
     agent_memory: AgentMemory = field(default_factory=AgentMemory)
     bazras: BazrasSettings = field(default_factory=BazrasSettings)
     backup: Backup = field(default_factory=Backup)
+    watchdog: Watchdog = field(default_factory=Watchdog)
     upstream: Upstream = field(default_factory=Upstream)
     mcp: Mcp = field(default_factory=Mcp)
 
@@ -1503,6 +1510,7 @@ INSTALL_SETTINGS = {
     "supervisor.auto_revert": ("bool", None),
     "supervisor.unreachable_alert_hours": ("int", None),
     "bazras.at": ("clock", None),
+    "watchdog.enabled": ("bool", None),
     "upstream.enabled": ("bool", None),
     "upstream.remote": ("git", None),
     "upstream.branch": ("git", None),

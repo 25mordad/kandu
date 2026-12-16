@@ -4,9 +4,9 @@ The dashboard's own clock sends it at `notify.digest_at`, once a day, read from 
 shows (waiting.py). It is off until that hour is set. Items are grouped by project, then by kind, and each group carries
 Kandu's recommended answer in fixed words, so ten similar items are one group. A day with nothing waiting gets no digest. While Kandu is stopped, the
 stop is the first line every day, also when nothing else waits, until the user resumes Kandu or keeps it stopped; a
-stop they keep and each paused project are one line in a digest that goes anyway. The digest also counts the messages
-the daily cap (`notify.max_texts_per_day`) held since the last one. As in every message, an agent's own words stay on
-the dashboard.
+stop they keep and each paused project are one line in a digest that goes anyway. One of Kandu's own units that a
+person stopped is named once, in the next digest (watchdog.py). The digest also counts the messages the daily cap
+(`notify.max_texts_per_day`) held since the last one. As in every message, an agent's own words stay on the dashboard.
 """
 from datetime import datetime, timedelta
 
@@ -47,6 +47,18 @@ def held_since_last(store):
             elif event["type"] == "notification_held":
                 held.add((event["kind"], event["key"], event["message"]))
     return len(held) + once
+
+
+def stopped_units(store):
+    """Kandu's own units that a person stopped since the last digest and that still are: each is named once."""
+    last = {}  # each unit's newest event
+    for day in reversed(store.days()):
+        for event in reversed(store.events(day)):
+            if event["type"] == "notification_sent" and event["kind"] == DIGEST:
+                return sorted(unit for unit, kind in last.items() if kind == "unit_stopped")
+            if event["type"] in ("unit_stopped", "unit_clear", "unit_started", "unit_given_up"):
+                last.setdefault(event["unit"], event["type"])
+    return sorted(unit for unit, kind in last.items() if kind == "unit_stopped")
 
 
 def groups(items):
@@ -98,12 +110,14 @@ def _units(said):
     return len(said.encode("utf-16-le")) // 2  # Telegram counts so
 
 
-def render(items, held, language, theme=themes.DEFAULT, local_dir=None):
+def render(items, held, language, theme=themes.DEFAULT, local_dir=None, stopped=()):
     """The digest's text: a stop that waits for an answer, how many things wait, each group with its count, tasks and
-    recommended answer, a kept stop, the paused projects and what the cap held. When it would pass Telegram's length,
+    recommended answer, a kept stop, the paused projects, the `stopped` units of Kandu's own and what
+    the cap held. When it would pass Telegram's length,
     the last groups give way to a line that sends the user to the dashboard, so the rest always stays."""
     words = messages(language, theme, local_dir)
     opening, along = _holds(items, words)
+    along += [f"• {words['digest_unit_stopped'].format(unit=unit)}" for unit in stopped]
     head = opening + [f"{MARKS[YOUR_TURN]} {words['digest_title']}",
                       words["digest_count"].format(count=waiting.count(items))]
     tail = (["", *along] if along else []) + (["", words["digest_held"].format(held=held)] if held else [])
@@ -130,12 +144,12 @@ def tick(store, notify, read_queue, adapter=None, language="en", theme=themes.DE
         return None
     day = now.date().isoformat()
     try:
-        items, held = read_queue(), held_since_last(store)
-        if all(waiting.quiet(item) for item in items) and not held:
+        items, held, stopped = read_queue(), held_since_last(store), stopped_units(store)
+        if all(waiting.quiet(item) for item in items) and not held and not stopped:
             store.record("digest_skipped", day=day)
             return "skipped"
         adapter = adapter or Telegram(notify.telegram.bot_token_env, notify.telegram.chat_id_env)
-        adapter.send(render(items, held, language, theme, local_dir))
+        adapter.send(render(items, held, language, theme, local_dir, stopped))
     except Exception as e:
         reason = str(e) if isinstance(e, NotifyError) else type(e).__name__
         store.record("notification_failed", now=now, kind=DIGEST, key=key_for(day), reason=reason)

@@ -50,6 +50,7 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "blocker_rewritten": FOR_YOUR_INFO,
           "limit_session": FOR_YOUR_INFO, "limit_weekly": FOR_YOUR_INFO, "limit_pace": FOR_YOUR_INFO,
           "limit_queen_daily": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
+          "watchdog_silent": YOUR_TURN, "watchdog_off": YOUR_TURN,
           "main_green": DONE}  # Everything else stops work: STUCK.
 
 # With a daily digest on, what waits for the user while work goes on is not sent at once: the digest groups it (digest.py).
@@ -213,6 +214,13 @@ def message_for(event, queen=False):
         return _machine_message("machine_back", event)
     if kind == "backup_failed":  # Told once a day: the timer tries again until a copy is made.
         return Message("failure", "backup_failed", f"backup_failed:{event['ts'][:10]}")
+    if kind == "unit_given_up":
+        return Message("failure", "unit_given_up", f"unit_given_up:{event['unit']}:{event['ts']}",
+                       values={"unit": event["unit"]})
+    if kind == "watchdog_silent":  # once per silence, which its last heartbeat names
+        return Message("failure", "watchdog_silent" if event["timer_on"] else "watchdog_off",
+                       f"watchdog_silent:{event['since']}",
+                       values={"since": _when(event["since"]) if event["since"] else "—"})
     if kind == "queen_finished" and event["brief"].startswith(COULD_NOT_FINISH):
         return Message("failure", "queen_trouble")
     return None
