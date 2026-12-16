@@ -5223,6 +5223,80 @@ class BackToBackTest(Base):
         self.assertEqual(held, [True])  # so the next cycle can only begin once this one let go
 
 
+class BlockerLoopTest(Base):
+    """Tasks that wait for each other are found, told once, and freed only by the user's yes (DESIGN §5)."""
+
+    def found(self):
+        return [(e["task"], e["blocker"]) for e in self.events("blocker_drop_asked")]
+
+    def blocked(self, number, *blockers):
+        self.github.add(number, body="## Blocked by\n" + "\n".join(f"#{n}" for n in blockers) + "\n")
+
+    def test_two_tasks_blocked_by_each_other_are_found_once(self):
+        self.blocked(1, 2)
+        self.blocked(2, 1)
+        self.cycle()
+        self.cycle()
+        self.assertEqual(self.found(), [(KEY, f"{REPO}#2")])
+        self.assertIn(f"{KEY} -> {REPO}#2 -> {KEY}", self.events("blocker_drop_asked")[0]["reason"])
+        self.assertEqual(self.runner.runs, [])
+
+    def test_a_ring_of_three_is_found(self):
+        self.blocked(1, 2)
+        self.blocked(2, 3)
+        self.blocked(3, 1)
+        self.cycle()
+        self.assertEqual(self.found(), [(KEY, f"{REPO}#2")])
+
+    def test_a_chain_is_no_loop(self):
+        self.blocked(1, 2)
+        self.blocked(2, 3)
+        self.github.add(3, "Backlog")
+        self.cycle()
+        self.assertEqual(self.found(), [])
+
+    def test_a_loop_through_a_github_relationship_is_found(self):
+        self.blocked(1, 2)
+        self.github.add(2, body="## Goal\nx\n", blocked_by=[{"repo": REPO.upper(), "number": 1}])
+        self.cycle()
+        self.assertEqual(self.found(), [(KEY, f"{REPO}#2")])
+
+    def test_a_loop_that_comes_back_after_a_drop_is_asked_about_again(self):
+        self.blocked(1, 2)
+        self.blocked(2, 1)
+        self.cycle()
+        self.store.record("blocker_dropped", task=KEY, project="website", blocker=f"{REPO}#2")
+        self.cycle()
+        self.assertEqual(len(self.found()), 2)
+
+    def test_the_oldest_task_gets_the_question_whatever_the_board_shows_first(self):
+        self.blocked(3, 1)
+        self.blocked(1, 3)
+        self.cycle()
+        self.assertEqual(self.found(), [(KEY, f"{REPO}#3")])
+
+    def test_without_the_users_yes_no_blocker_is_removed(self):
+        self.blocked(1, 2)
+        self.blocked(2, 1)
+        bodies = [i.body for i in self.github.items]
+        for _ in range(3):
+            self.cycle()
+        self.assertEqual([i.body for i in self.github.items], bodies)
+        self.assertEqual(self.events("blocker_dropped"), [])
+
+    def test_a_drop_frees_the_task_and_the_next_cycle_starts_it(self):
+        self.blocked(1, 2)
+        self.blocked(2, 1)
+        self.cycle()
+        self.github.edit_issue(REPO, 1, "Task 1", queen.without_blocker(self.github.items[0].body, REPO, f"{REPO}#2"))
+        self.store.record("blocker_dropped", task=KEY, project="website", blocker=f"{REPO}#2")
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 1)
+        self.assertEqual(self.github.status(1), "Blocked")  # it ran: the worker gave up, as this test's step says
+        self.assertEqual(len(self.found()), 1)
+
+
 class LockTest(Base):
     def test_a_second_cycle_does_nothing(self):
         self.store.root.mkdir(parents=True)

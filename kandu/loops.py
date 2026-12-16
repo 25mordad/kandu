@@ -1,7 +1,8 @@
 """Loops among blockers (DESIGN §5): a task that waits, directly or through others, on itself waits for good.
 
 Code refuses any blocker that would close one: the queen's `block_on`, a new task's `## Blocked by` and an approved
-split all pass `refuse_loop`, and the doctor names a loop already among open tasks (`loops_among`).
+split all pass `refuse_loop`. One already among open tasks (`loops_among`) is named by the doctor, and each cycle asks
+the user to drop one blocker of it (`offer`).
 """
 from collections import deque
 
@@ -72,3 +73,12 @@ def loops_among(items):
                     paths[other] = [*paths[key], other]
                     todo.append(other)
     return found
+
+
+def offer(loop):
+    """The (task, blocker) of a loop from `loops_among` that the user is asked to drop: what its oldest task, the one
+    with the lowest number, waits on. An older task names a newer one less often than the other way round, so that
+    blocker is the likeliest to be the mistake."""
+    tasks = loop[:-1]
+    at = min(range(len(tasks)), key=lambda i: (_pair(tasks[i])[1], tasks[i]))
+    return loop[at], loop[at + 1]
