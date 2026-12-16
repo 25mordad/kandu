@@ -487,8 +487,26 @@ def finish_move(store, github, move, items):
     return True
 
 
+def drop_answer(events, task, blocker):
+    """How the question to drop `blocker` from `task` stands, on whatever day it was: `blocker_drop_asked` while it
+    waits, `blocker_dropped` after the user's yes, or None when none was asked.
+
+    An end of the task takes an unanswered question away, as in `drop_asks`. Repo names ignore case.
+    """
+    answer = None
+    for event in events:
+        if event.get("task") != task:
+            continue
+        if event["type"] in ("blocker_drop_asked", "blocker_dropped"):
+            answer = event["type"] if event["blocker"].lower() == blocker.lower() else answer
+        elif event["type"] == "task_finished" and event["outcome"] in ENDED and answer == "blocker_drop_asked":
+            answer = None
+    return answer
+
+
 def drop_asks(events):
-    """Her asks to drop a blocker that the user has not said yes to, oldest first: one per task and blocker.
+    """The asks to drop a blocker, hers and code's, that the user has not said yes to, oldest first: one per task
+    and blocker.
 
     A task that ended asks nothing. Whether the issue still names the blocker is for the caller to check.
     """

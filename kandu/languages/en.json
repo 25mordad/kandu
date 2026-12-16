@@ -807,6 +807,7 @@
   "split": "A proposal to split {task} waits for you.",
   "flight_left_open": "{task} was closed without a merge, but its {{free_flight}} is still open. End it from the {{Free_flights}} list when you are done with it.",
   "queen_asks": "The {{queen}} has a question about {task}. It is on the dashboard.",
+  "drop_asked": "{task} waits for {blocker}. Should that blocker be dropped? The reason and the button are on the dashboard.",
   "loop_stopped": "The {{queen}} went round on {task} without getting it done, so Kandu stopped it. It waits for you.",
   "machine_unreachable": "Machine {machine} has not answered since {since}. Tasks waiting for it: {waiting}.",
   "order_left_waiting": "MCP order {order} from {caller} has waited for its caller over {days} days, in stage {stage} since {since}.",

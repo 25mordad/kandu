@@ -186,8 +186,9 @@ def message_for(event, queen=False):
         # Once per task until the owner acts on it: each look while it still waits may ask again, in new words.
         return Message("needs_decision", "queen_asks", f"{QUEEN_ASKS_KEY}{event['task']}", True,
                        values={"task": event["task"]}, wait=waits.decision())
-    if kind == "queen_decided" and event["action"] == "drop_blocker":
-        return _task_message("needs_decision", "queen_asks", event, waits.decision())
+    if kind == "blocker_drop_asked":  # hers or code's: told once a day per task and blocker
+        return Message("needs_decision", "drop_asked", f"drop_asked:{event['task']}:{event['blocker']}:{event['ts'][:10]}",
+                       values={"task": event["task"], "blocker": event["blocker"]}, wait=waits.decision())
     if kind == "decision" and event["decision"] in READY_FOR_USER:
         return _ready_message(event)
     if kind == "decision" and event["decision"] == "over_budget":
