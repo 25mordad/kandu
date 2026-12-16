@@ -7,11 +7,13 @@ a cycle; one that fails is recorded and the dashboard shows it.
 import json
 import os
 import threading
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
+from pathlib import Path
 
 from . import text, theme as themes, waits
 from .queen import COULD_NOT_FINISH
@@ -29,6 +31,13 @@ LIMIT_SLEEPS = ("5-hour usage", "weekly usage", "the queen reached her daily tok
 SESSION_LIMIT, WEEKLY_LIMIT, PACE_LIMIT, QUEEN_LIMIT = "session", "weekly", "pace", "queen_daily"
 PACE_WORDS = " of 7 allows "
 USAGE_UNKNOWN = "usage unknown"
+# `/usage` answered in words Kandu could not read, or not in time: no sign of login trouble.
+USAGE_UNREADABLE = ("unknown shape", "TimeoutExpired", "no JSON result")
+LOGIN_REFUSED = "usage answered 401"  # the account's usage endpoint refused the login itself
+# Trouble that may pass by itself is told only when it still stands after TOLD_AFTER, also with the watchdog off.
+PASSING_TEXTS = ("cycle_trouble", "usage_unreadable")
+TOLD_AFTER = timedelta(minutes=50)
+CYCLE_EVENTS = ("supervisor_woke", "supervisor_slept", "cycle_killed")
 # The end-of-cycle check's problems, as the supervisor writes them in `project_checked`'s detail.
 CHECK_NOT_RUN = "the check could not run"
 TESTS_FAIL_IN = "tests fail in "
@@ -50,7 +59,7 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "blocker_rewritten": FOR_YOUR_INFO,
           "limit_session": FOR_YOUR_INFO, "limit_weekly": FOR_YOUR_INFO, "limit_pace": FOR_YOUR_INFO,
           "limit_queen_daily": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
-          "watchdog_silent": YOUR_TURN, "watchdog_off": YOUR_TURN,
+          "watchdog_silent": YOUR_TURN, "watchdog_off": YOUR_TURN, "usage_unreadable": YOUR_TURN,
           "main_green": DONE}  # Everything else stops work: STUCK.
 
 # With a daily digest on, what waits for the user while work goes on is not sent at once: the digest groups it (digest.py).
@@ -75,6 +84,8 @@ class NotifyError(Exception):
 # that picks the task up and a step of the queen do not, so not `queen.USER_ACTED`, which holds the pick too.
 OWNER_ACTS = ("user_approved", "question_answered", "user_resumed")
 QUEEN_ASKS_KEY = "queen_asks:"
+CRASH_KEY, CONFIG_KEY = "crash:", "config_broken"
+LOGIN_KEY, USAGE_KEY = "sleep:login", "sleep:usage"
 
 
 @dataclass
@@ -114,9 +125,48 @@ def _sleep_message(reason, event=None):
         event = event or {}
         ends = _when(event.get("limit_ends") or event.get("next_wake"))
         return Message("usage_limit", f"limit_{limit}", f"sleep:limit:{limit}", True, values={"ends": ends})
+    if (reason.startswith(USAGE_UNKNOWN) and LOGIN_REFUSED not in reason
+            and any(words in reason for words in USAGE_UNREADABLE)):
+        return Message("claude_login", "usage_unreadable", USAGE_KEY, True,
+                       values={"next": _when((event or {}).get("next_wake"))})
     if reason.startswith(USAGE_UNKNOWN):
-        return Message("claude_login", "claude_login", "sleep:login", True)
+        return Message("claude_login", "claude_login", LOGIN_KEY, True)
     return Message("supervisor_stopped", "stopped", "sleep:stopped", True)
+
+
+def passing(event):
+    """Whether a cycle ended on trouble that may pass by itself: it was killed, or could not read the usage, the
+    boards or the queen. A refused login is not: only the user can put it right."""
+    if event["type"] == "cycle_killed":
+        return True
+    message = _sleep_message(event["reason"]) if event["type"] == "supervisor_slept" else None
+    return message is not None and message.text in PASSING_TEXTS
+
+
+def standing(store, holds):
+    """The trouble the newest cycle ended on, as (its first event, its newest), or None. `holds` says of an event
+    whether it is that trouble. Any other sleep ends it; a cycle that left no sleep, such as a crash, does not.
+
+    Nothing is known to stand while a cycle runs, nor after one that left no sleep, such as one a person ended.
+    """
+    first = newest = None
+    for day in reversed(store.days()):
+        for event in reversed(store.events(day)):
+            if event["type"] not in CYCLE_EVENTS:
+                continue
+            if holds(event):
+                first, newest = event, newest or event
+            elif newest is None or event["type"] == "supervisor_slept":
+                return newest and (first, newest)
+    return newest and (first, newest)
+
+
+def _crash_key(error):
+    """The same crash has the same key: the error's type and the last line of Kandu's own code it came through."""
+    here = Path(__file__).resolve().parent
+    frames = [f for f in traceback.extract_tb(error.__traceback__) if Path(f.filename).resolve().parent == here]
+    where = f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "?"
+    return f"{CRASH_KEY}{type(error).__name__}:{where}"
 
 
 def _task_message(kind, text, event, wait=None):
@@ -263,6 +313,25 @@ class Telegram:
             raise NotifyError(f"could not reach Telegram: {type(e).__name__}") from None
 
 
+def _cleared(message, event):
+    """For a message told until its state clears: True when this event shows the state cleared, None when it says
+    nothing of it."""
+    if message.key == LOGIN_KEY and event["type"] == "notification_sent" and event["key"] == USAGE_KEY:
+        return True  # that text said the login looks fine, so a refused login is news again
+    if message.key.startswith("sleep:") and event["type"] == "supervisor_slept":
+        now = _sleep_message(event["reason"])
+        if message.key == LOGIN_KEY and now is not None and now.key == USAGE_KEY:
+            return None  # unreadable usage does not show that the login works again
+        return now is None or now.key != message.key
+    if message.key.startswith(CRASH_KEY) and event["type"] == "supervisor_slept":  # only a good cycle clears it
+        return event["reason"].startswith(QUIET_SLEEPS) and QUEEN_TROUBLE not in event["reason"]
+    if message.key == CONFIG_KEY and event["type"] == "config_loads":
+        return True
+    if message.key.startswith(QUEEN_ASKS_KEY) and event["type"] in OWNER_ACTS and event["task"] == message.values["task"]:
+        return True
+    return None
+
+
 class Notifier:
     def __init__(self, store, adapter, events, language, queen=False, buttons=False, theme=themes.DEFAULT,
                  local_dir=None, watched_repos=(), digest=False, cap=0):
@@ -284,11 +353,36 @@ class Notifier:
         if str(event.get("task") or "").partition("#")[0] in self.watched_repos:
             return
         message = message_for(event, self.queen)
-        if message is not None:
+        if message is None or (message.text in PASSING_TEXTS
+                               and not self._lasts(message, datetime.fromisoformat(event["ts"]))):
+            return
+        self.tell(message)
+
+    def _lasts(self, message, now):
+        """Whether cycles have ended on this same trouble for TOLD_AFTER."""
+        def same(event):
+            said = _sleep_message(event["reason"]) if event["type"] == "supervisor_slept" else None
+            return said is not None and said.key == message.key
+        found = standing(self.store, same)
+        return found is not None and now - datetime.fromisoformat(found[0]["ts"]) >= TOLD_AFTER
+
+    def still_in_trouble(self, now):
+        """The watchdog's side: tells of trouble that a later try met too and that has stood for TOLD_AFTER, without
+        waiting for the next cycle."""
+        found = standing(self.store, passing)
+        if found is None or found[0] is found[1] or found[1]["type"] != "supervisor_slept":
+            return
+        message = _sleep_message(found[1]["reason"], found[1])
+        if self._lasts(message, now):
             self.tell(message)
 
-    def crashed(self):
-        self.tell(Message("failure", "crashed"))
+    def crashed(self, error):
+        """The same crash is told once until a good cycle."""
+        self.tell(Message("failure", "crashed", _crash_key(error), True))
+
+    def config_broken(self):
+        """A config that does not load is told once until it loads again."""
+        self.tell(Message("failure", "config_broken", CONFIG_KEY, True))
 
     def _told(self, message):
         if not message.until_clear:
@@ -297,13 +391,8 @@ class Notifier:
             for event in reversed(self.store.events(day)):
                 if event["type"] == "notification_sent" and event["key"] == message.key:
                     return True
-                if message.key.startswith(QUEEN_ASKS_KEY):
-                    if event["type"] in OWNER_ACTS and event["task"] == message.values["task"]:
-                        return False
-                elif event["type"] == "supervisor_slept":
-                    now = _sleep_message(event["reason"])
-                    if now is None or now.key != message.key:
-                        return False
+                if _cleared(message, event):
+                    return False
         return False
 
     def _buttons(self, message):
