@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import theme
+from . import loops, theme
 from .boards import missing_columns, missing_fields
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .dashboard import TOKEN_ENV
@@ -164,6 +164,24 @@ def check_project(project, runner, github, live=False):
     return results
 
 
+def check_loops(config, github):
+    """Names each loop among the open tasks of every board, from Kandu's copy: a task in one waits for good, and
+    nobody else says why. Undoing it is the user's: take one blocker out of one task in it."""
+    items = []
+    for project in config.projects:
+        if project.board is None:
+            continue
+        try:
+            items += github.board_items(project.board)
+        except GitHubError:
+            return [(WARN, f"{project.name}: board cannot be read, so loops among blockers are not checked")]
+    found = loops.loops_among(items)
+    if not found:
+        return [(OK, "no loop among the blockers of open tasks")]
+    return [(WARN, f"these tasks wait on each other for good: {' -> '.join(loop)}; take one blocker out")
+            for loop in found]
+
+
 def check_theme(name, local_dir):
     """The install's theme is present and whole; a missing one loads as Hive and a broken one shows Hive's part of
     what it lacks, so each is only a warning (theme.py)."""
@@ -193,6 +211,7 @@ def run_checks(config, local_dir, runner, github, live=False):
     for project in config.projects:
         if runner.reachable(project.machine):
             results += check_project(project, runner, github, live)
+    results += check_loops(config, github)
     return results
 
 

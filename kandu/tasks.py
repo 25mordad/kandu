@@ -10,7 +10,7 @@ import unicodedata
 from datetime import date
 from pathlib import Path
 
-from . import intake, sizing
+from . import intake, loops, sizing
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR, DEADLINE_FIELD, ConfigError, load_config
 from .github import (BLOCKED_BY, BY_HAND_DESCRIPTION, BY_HAND_LABEL, HTML_COMMENT, ISSUE_REFERENCE, GitHubError,
                      blockers_in)
@@ -126,6 +126,17 @@ def check_task(github, repo, title, body, local_dir, priority, kind, size, deadl
     check_not_large(size)
     check_size(body, size)
     check_text(github, repo, title, body, local_dir)
+    check_no_loop(github, repo, body)
+
+
+def check_no_loop(github, repo, body):
+    """A new task has no number yet, so only an open task that names an issue not made yet can wait on it: the chain
+    from its blockers is read to the end, and an issue on the way that cannot be read refuses it (`loops`)."""
+    blockers = [f"{other}#{number}" for other, number in blockers_in(body, repo)]
+    try:
+        loops.refuse_loop(github, "the new task", blockers, None)
+    except loops.LoopRefused as e:
+        raise TaskError(str(e)) from None
 
 
 # The whole user path a task made by the `kandu` command's `create_task` holds (DESIGN §13).

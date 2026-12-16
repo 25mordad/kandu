@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 
 from pathlib import Path
 
-from . import agents, clean, debt, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
+from . import agents, clean, debt, loops, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
 from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, load_config
 from .flights import Flights
 from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, branch_for, task_blockers, transient
@@ -2286,6 +2286,10 @@ class Supervisor:
         body = self.github.issue_text(item.repo, item.number)["body"]
         if (repo, int(number)) in blockers_in(body, item.repo):
             return f"it already waits on {on}"
+        try:
+            loops.refuse_loop(self.github, task, [on], task)
+        except loops.LoopRefused as e:
+            return str(e)
         self.github.edit_issue(item.repo, item.number, item.title, queen.with_blocker(body, item.repo, on))
         return None
 

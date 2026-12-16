@@ -10,7 +10,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import sizing
+from . import loops, sizing
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .github import BLOCKED_BY, GitHubError, blockers_in
 from .mirror import open_github
@@ -226,6 +226,12 @@ def _approve(config, github, store, key, local_dir, slices, seen):
     # A retry after a failure carries on after the slices that exist, and copies none of them.
     children = [e["task"] for e in all_events(store) if e["type"] == "slice_created" and e["parent"] == key]
     references = children[-1:] or [f"{repo}#{number}" for repo, number in blockers_in(item.body, item.repo)]
+    if not children:
+        # Its dependents will wait on the last slice, and the first slice on the task's blockers.
+        try:
+            loops.refuse_loop(github, f"the slices of {key}", references, key, f"the slices of {key}")
+        except loops.LoopRefused as e:
+            raise TaskError(f"approving the split: {e}") from None
     if github.repo_is_public(item.repo):  # before the first issue, not on the one that holds the word
         check_private("\n".join(f"{part['title']}\n{part['body']}" for part in slices), private_words(local_dir))
     if children:
