@@ -25,6 +25,7 @@ EVENT_FIELDS = {
     "supervisor_woke": (),
     "supervisor_slept": ("reason", "next_wake", "limit_ends"),
     "task_picked": TASK_FIELDS,
+    "task_placed": TASK_FIELDS + ("machine",),  # work started there, on a project with a fallback: the task stays there
     "phase_changed": TASK_FIELDS + ("phase",),
     "decision": TASK_FIELDS + ("decision", "reason"),
     "merge_held": TASK_FIELDS + ("head_sha", "blockers"),
