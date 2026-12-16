@@ -597,7 +597,7 @@ class CommandsTest(unittest.TestCase):
         setup = (COMMANDS / "kandu-setup.md").read_text(encoding="utf-8")
         add = (COMMANDS / "kandu-add.md").read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"^   \d+\. ", setup, re.MULTILINE)), 18)
-        self.assertEqual(len(re.findall(r"^   \d+\. ", add, re.MULTILINE)), 23)
+        self.assertEqual(len(re.findall(r"^   \d+\. ", add, re.MULTILINE)), 24)
         self.assertIn("own model for any role (`models`)", add)
         for command in (setup, add):
             self.assertIn("one_task_until_merged", command)
