@@ -4965,8 +4965,73 @@ class DeferCriterionTest(Base):
         self.cycle()
         prompt = self.runner.runs[1].prompt
         listed = prompt.split("## Tasks that wait on this one\n")[1].split("\n## ")[0]
-        self.assertEqual(listed.splitlines()[:3], [f"- {REPO}#2: Task 2", f"- {REPO}#3: Task 3", f"- {REPO}#4: Task 4"])
+        self.assertEqual(listed.splitlines()[:6], [f"- {REPO}#2: Task 2", "  1. Slice 2 works.",
+                                                   f"- {REPO}#3: Task 3", "  1. Slice 3 works.",
+                                                   f"- {REPO}#4: Task 4", "  1. The guide is written."])
+        self.assertEqual(listed.splitlines()[6], "  2. The guide links every form.")
         self.assertNotIn(f"{REPO}#5", listed)
+
+    def reviewed_with_a_deferral(self, on, *after, deferred_ns=(6,)):
+        """#1 is a slice with three tasks after it (#2, #3, #4); its first review judges criterion 6 (or each of
+        `deferred_ns`) `deferred` to `on`. `after` are the runs that follow that review."""
+        self.github.items = [i for i in self.github.items if i.number != 1]
+        del self.github.prs[(REPO, 1)]
+        self.github.add(1, body=chain_body(SIX))
+        self.config.projects[0].auto_merge = True
+        deferred = json.loads(six_report(SHA1))
+        for n in deferred_ns:
+            deferred["criteria"][n - 1] = {"criterion": SIX[n - 1], "result": "deferred", "to": on}
+        self.runner.steps = [self.worker_makes_pr(), json.dumps(deferred), *after]
+        self.cycle()
+        return review.reviews_on(self.github.prs[(REPO, 1)], ACCOUNT)
+
+    def test_the_whole_path_a_review_defers_a_criterion_to_the_task_that_builds_it_and_the_slice_merges(self):
+        reviews = self.reviewed_with_a_deferral(f"{REPO}#4", '{"result": "pass", "summary": "seen"}')
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST + [self.MOVED])
+        moved = self.events("criterion_moved")
+        self.assertEqual([(e["task"], e["on"], e["criterion"], e["by"]) for e in moved],
+                         [(KEY, f"{REPO}#4", SIX[5], "reviewer")])
+        self.assertEqual([(e["round"], e["blockers"], e["criteria_met"]) for e in self.events("review_finished")],
+                         [(1, 0, True)])  # the move does not send the head back to review
+        self.assertEqual(reviews[-1]["open"], [])
+        comment = self.github.prs[(REPO, 1)]["comments"][-1]["body"]
+        self.assertIn(f"- {SIX[5]}: deferred to {REPO}#4", comment)
+        self.assertEqual(self.github.merges, [SHA1])
+        self.assertEqual(self.github.status(1), "Done")
+        message = notify.message_for(moved[0], True)
+        self.assertEqual((message.kind, message.values), ("task_done", {"task": KEY, "on": f"{REPO}#4"}))
+
+    def test_one_review_may_defer_two_criteria_and_both_move(self):
+        reviews = self.reviewed_with_a_deferral(f"{REPO}#4", '{"result": "pass", "summary": "seen"}',
+                                                deferred_ns=(5, 6))
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:4])
+        self.assertEqual(sorted(sizing.criteria_list(self.body(4))[2:]),
+                         sorted(f"{c} (carried from #1)" for c in SIX[4:]))
+        self.assertEqual(sorted(e["criterion"] for e in self.events("criterion_moved")), sorted(SIX[4:]))
+        self.assertEqual([(e["blockers"], e["criteria_met"]) for e in self.events("review_finished")], [(0, True)])
+        self.assertEqual(reviews[-1]["open"], [])
+        self.assertEqual(self.github.merges, [SHA1])
+
+    def refused(self, on, why):
+        reviews = self.reviewed_with_a_deferral(on, lambda: '{"status": "blocked", "reason": "only #4 writes it"}')
+        self.assertEqual([(e["blockers"], e["criteria_met"]) for e in self.events("review_finished")], [(1, False)])
+        [blocker] = reviews[-1]["open"]
+        self.assertEqual((blocker["criterion"], blocker["blocker"]), (6, True))
+        self.assertIn(f"may not move to {on}: {why}", blocker["body"])
+        self.assertEqual(reviews[-1]["criteria"][5], {"criterion": SIX[5], "result": "not_met"})
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX)
+        self.assertEqual(self.events("criterion_move_started"), [])
+        self.assertEqual(self.github.merges, [])
+
+    def test_a_deferral_to_a_task_that_does_not_wait_on_this_one_is_a_blocker(self):
+        self.refused(f"{REPO}#5", f"{REPO}#5 does not wait on {KEY}")
+        self.assertEqual(sizing.criteria_list(self.body(5)), ["Unrelated."])
+
+    def test_a_deferral_to_a_closed_task_is_a_blocker(self):
+        self.github.open_issues.discard((REPO, 4))
+        self.refused(f"{REPO}#4", f"{REPO}#4 is closed")
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST)
 
     def test_the_whole_path_a_review_question_answered_with_a_move_through_the_command_merges(self):
         """#1 is slice one of three (#1, #2, #3), and #4 comes after the last slice. The review stops #1 on criterion 6

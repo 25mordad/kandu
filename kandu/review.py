@@ -12,7 +12,8 @@ REPORT_KEYS = {"head_sha", "summary", "criteria", "earlier", "findings", "checke
                "blast_radius", "brief", "user_brief", "wait_for_user"}
 FINDING_KEYS = {"n", "path", "line", "blocker", "body", "criterion"}
 DOORS = ("two-way", "one-way")
-CRITERION_RESULTS = ("met", "not_met", "not_shown")
+CRITERION_RESULTS = ("met", "not_met", "not_shown", "deferred")
+DONE = ("met", "deferred")  # a deferred criterion code accepted is no longer this task's to meet
 EARLIER_RESULTS = ("fixed", "not_fixed", "partly_fixed")
 REVIEW_MARKER = re.compile(r"<!-- kandu-review (\{.*?\}) -->", re.DOTALL)
 FIX_MARKER = re.compile(r"<!-- kandu-fix ([0-9a-f]+) -->")  # also on update rounds, before they got their own mark
@@ -27,7 +28,7 @@ REPORT_SCHEMA = {
     "properties": {
         "head_sha": _TEXT, "summary": _TEXT,
         "criteria": {"type": "array", "items": {"type": "object", "required": ["result"], "properties": {
-            "criterion": _TEXT, "result": {"enum": list(CRITERION_RESULTS)}}}},
+            "criterion": _TEXT, "result": {"enum": list(CRITERION_RESULTS)}, "to": _TEXT}}},
         "earlier": {"type": "array", "items": {"type": "object", "required": ["n", "result", "body"], "properties": {
             "n": {"type": "integer"}, "result": {"enum": list(EARLIER_RESULTS)}, "body": _TEXT}}},
         "findings": {"type": "array", "items": {
@@ -102,6 +103,8 @@ def validate_report(report, still_open, second=False):
         for criterion in report["criteria"]:
             if not isinstance(criterion, dict) or criterion.get("result") not in CRITERION_RESULTS:
                 raise ReportError("a criterion has no valid result")
+            if criterion["result"] == "deferred" and not (isinstance(criterion.get("to"), str) and criterion["to"]):
+                raise ReportError("a deferred criterion names no task in to")
         for finding in report["findings"]:
             _check_finding(finding)
     for item in report["earlier"]:
@@ -138,9 +141,30 @@ def hold_to_scope(report, criteria, changed):
     kept = [f for f in report["findings"] if _in_scope(f, report["criteria"], changed)]
     dropped = len(report["findings"]) - len(kept)
     report["findings"] = kept
-    if any(c["result"] != "met" for c in report["criteria"]) and not blockers(kept):
+    if not criteria_met(report["criteria"]) and not blockers(kept):
         raise ReportError("a criterion is not met, but no blocker says so")
     return dropped
+
+
+def criteria_met(criteria):
+    """True when every criterion is met or deferred to a later task."""
+    return all(c["result"] in DONE for c in criteria)
+
+
+def deferrals(report):
+    """Each criterion the report defers, as (its number, the task it goes to), in order."""
+    return [(n, c["to"]) for n, c in enumerate(report["criteria"], 1) if c["result"] == "deferred"]
+
+
+def refuse_deferral(report, n, why, number):
+    """Turns criterion `n`'s deferral, which code refused, into a criterion not met, with blocker `number` saying
+    why, as an unmet criterion has."""
+    criterion = report["criteria"][n - 1]
+    report["criteria"][n - 1] = {"criterion": criterion.get("criterion", ""), "result": "not_met"}
+    report["findings"].append({"n": number, "path": "", "line": None, "blocker": True, "criterion": n,
+                               "body": f"Criterion {n} may not move to {criterion['to']}: {why}. "
+                                       "It is not met here, so this task must meet it or a task that waits on "
+                                       "this one must take it."})
 
 
 def carry_over(report, previous, still_open):
@@ -197,7 +221,8 @@ def comment_for(report, round_number, findings, second=False, criteria_fp=None):
     # `>` only occurs inside JSON strings, so this keeps `-->` in a finding from ending the marker.
     marker = json.dumps(record, ensure_ascii=False).replace(">", "\\u003e")
     lines = [f"**Kandu review, round {round_number}** on `{report['head_sha']}`", "", report["brief"], ""]
-    lines += [f"- {c.get('criterion', '')}: {c['result']}" for c in report["criteria"]]
+    lines += [f"- {c.get('criterion', '')}: {c['result']}" + (f" to {c['to']}" if c["result"] == "deferred" else "")
+              for c in report["criteria"]]
     lines += [""] + ([_finding_line(f) for f in findings] or ["No findings."])
     lines += ["", *[f"- **Waits for you:** {q}" for q in report["wait_for_user"]]]
     lines += ["", f"Door: {report['door']}. Blast radius: {report['blast_radius']}", "",

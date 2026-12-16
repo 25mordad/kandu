@@ -81,7 +81,7 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Live check** | Seeing the result in the deployed software, not only in tests |
 | **Check** | A read-only run the queen sends to find one thing out about a task; the run is the checker |
 | **Drop ask** | The queen's question to the user to drop one task from another's `Blocked by`, with her reason; only the user's yes on the dashboard takes it out of the issue. Off until the user turns it on |
-| **Carried criterion** | An acceptance criterion the queen, or the user's answer to a review question, moved with `defer_criterion` from a task only a later task can finish to that later task's issue, marked `(carried from #n)` there |
+| **Carried criterion** | An acceptance criterion the queen, the reviewer's `deferred` judgment, or the user's answer to a review question, moved with `defer_criterion` from a task only a later task can finish to that later task's issue, marked `(carried from #n)` there |
 | **New criterion** | An acceptance criterion a slice has that its split task never had; the splitter gives its reason, and the proposal lists it apart |
 | **Loop guard** | The per-task limit on each of the queen's steps; past it the task stops for the user |
 | **Look** | The dashboard's appearance. The dashboard has one look, Classic new, on every address; a theme changes its words and picture, never the look. Avoid: template, skin |

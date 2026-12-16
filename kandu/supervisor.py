@@ -875,6 +875,10 @@ class Supervisor:
                          f"{len(stale)} results for findings no longer open: {[e.get('n') if isinstance(e, dict) else e for e in stale]}")
         if dropped:
             self._decide(task, "findings_dropped", f"{dropped} outside what this review may report")
+        if not to_fix:
+            moved = self._deferrals(task, report, criteria, reviews)
+            if moved:  # the criteria this round leaves on the issue, so the move sends the head to no new review
+                fingerprint = review.criteria_fingerprint([c for n, c in enumerate(criteria, 1) if n not in moved])
         findings = review.open_after(report, to_fix)
         self.github.comment_pr(task.repo, pr["number"],
                                review.comment_for(report, round_number, findings, second=bool(to_fix),
@@ -882,8 +886,30 @@ class Supervisor:
         self.store.record("review_finished", task=task.key, project=task.project.name, run_id=run_id,
                           round=round_number, head_sha=head, findings=len(findings),
                           blockers=len(review.blockers(findings)), door=report["door"],
-                          criteria_met=all(c["result"] == "met" for c in report["criteria"]),
+                          criteria_met=review.criteria_met(report["criteria"]),
                           wait_for_user=report["wait_for_user"], user_brief=report["user_brief"])
+
+    def _deferrals(self, task, report, criteria, reviews):
+        """Moves each criterion the reviewer judged `deferred` to the task it names, through the queen's own code
+        (`queen.check_move` and `queen.move_criterion`). A move code refuses, or one whose criterion changed on the
+        issue since the review read it, becomes a criterion not met with a blocker saying why. Every deferral is
+        checked before any moves, and they move last criterion first, since a move renumbers the criteria after it.
+        Returns the numbers of the criteria moved."""
+        allowed = []
+        for n, on in review.deferrals(report):
+            try:
+                text = queen.check_move(self.config.projects, self.github, task.key, on, n)
+                if n > len(criteria) or text != criteria[n - 1]:
+                    raise queen.MoveRefused("the issue's criteria changed during the review")
+            except queen.MoveRefused as e:
+                number = 1 + max([f["n"] for r in reviews for f in r["open"]] + [f["n"] for f in report["findings"]],
+                                 default=0)
+                review.refuse_deferral(report, n, str(e), number)
+                continue
+            allowed.append((n, on, text))
+        for n, on, text in sorted(allowed, reverse=True):
+            queen.move_criterion(self.store, self.github, task.project.name, task.key, on, n, text, {}, "reviewer")
+        return [n for n, _, _ in allowed]
 
     def _criteria(self, task):
         """The acceptance criteria of the task's issue. An issue that cannot be read ends this cycle's turn of the

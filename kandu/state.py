@@ -50,7 +50,7 @@ EVENT_FIELDS = {
     "blocker_rewritten": TASK_FIELDS + ("old", "new", "when"),
     "blocker_drop_asked": TASK_FIELDS + ("blocker", "reason"),
     "blocker_dropped": TASK_FIELDS + ("blocker",),
-    "criterion_move_started": TASK_FIELDS + ("on", "n", "criterion", "by"),  # by: "queen" or "user"
+    "criterion_move_started": TASK_FIELDS + ("on", "n", "criterion", "by"),  # by: "queen", "reviewer" or "user"
     "criterion_moved": TASK_FIELDS + ("on", "criterion", "by"),
     "split_declined": TASK_FIELDS,
     "task_held": TASK_FIELDS + ("areas", "reason"),

@@ -172,7 +172,7 @@ def message_for(event, queen=False):
     if kind == "blocker_rewritten" and event["when"] == "defined":  # one waiting before the split is no news
         return Message("task_done", "blocker_rewritten",
                        values={"task": event["task"], "old": event["old"], "new": event["new"]})
-    if kind == "criterion_moved" and event.get("by", "queen") == "queen":  # the user's own move is no news to them
+    if kind == "criterion_moved" and event.get("by", "queen") != "user":  # the user's own move is no news to them
         return Message("task_done", "criterion_moved", values={"task": event["task"], "on": event["on"]})
     if kind == "queen_decided" and event["action"] in ("ask_user", "drop_blocker"):
         return _task_message("needs_decision", "queen_asks", event, waits.decision())
