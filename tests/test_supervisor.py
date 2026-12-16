@@ -1156,6 +1156,58 @@ class QueenTest(Base):
                 self.assertIn(why, refused[0])
         self.assertIsNone(self.store.last_event("queen_approved"))
 
+    def test_a_second_refused_yes_to_the_same_head_stops_the_task_for_going_round(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed(blockers=1)
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertIn("a blocker is open", refused[0])
+        self.assertIsNotNone(self.store.last_event("queen_refused", task=f"{REPO}#1", head_sha=SHA1))
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        stop = self.store.last_event("loop_stopped", task=f"{REPO}#1")
+        self.assertEqual(stop["action"], "approve")
+        self.assertEqual(self.github.status(1), "Blocked")
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertIn("stopped for going round", refused[0])
+        self.assertEqual(len([e for e in queen.all_events(self.store) if e["type"] == "loop_stopped"]), 1)
+
+    def test_a_refused_yes_to_another_head_does_not_count_as_going_round(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed(blockers=1)
+        self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.github.open_pr(REPO, 1, SHA2)
+        self.reviewed(head=SHA2, blockers=1)
+        self.sup._carry_out([self.approve(SHA2)], queen.all_events(self.store))
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+
+    def test_a_repeated_yes_to_a_head_that_waits_for_the_user_does_not_stop_it(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()  # a one-way door: the user's yes is what it waits for
+        for _ in range(2):
+            refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+            self.assertEqual(refused, [f"approve of {REPO}#1: the user answers this project's one-way merges"])
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+
+    def test_her_steps_show_her_refused_yes_and_why(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed(blockers=1)
+        self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        steps = queen.steps_on(queen.all_events(self.store), [f"{REPO}#1"])[f"{REPO}#1"]
+        self.assertEqual(steps, [{"action": "approve", "head_sha": SHA1, "refused": "a blocker is open"}])
+
+    def test_her_yes_to_a_head_reviewed_before_the_criteria_changed_asks_for_a_retry(self):
+        self.answers_one_way()
+        self.github.items[0].body = "## Acceptance criteria\n- [ ] It stops\n"
+        self.github.open_pr(REPO, 1, SHA1)
+        self.store.record("review_finished", task=f"{REPO}#1", project="website", run_id="r", round=1,
+                          head_sha=SHA1, findings=1, blockers=1, door="two-way", criteria_met=False,
+                          wait_for_user=[], user_brief=None)
+        body = review.comment_for(json.loads(report(SHA1)), 1, [], criteria_fp=review.criteria_fingerprint(["It runs"]))
+        self.github.prs[(REPO, 1)]["comments"].append({"author": {"login": ACCOUNT}, "body": body})
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertIn("acceptance criteria changed since this head's review", refused[0])
+        self.assertIn("retry", refused[0])
+
     def test_her_yes_needs_a_review_of_that_head(self):
         self.github.open_pr(REPO, 1, SHA1)
         refused, _ = self.sup._carry_out([self.approve()], [])

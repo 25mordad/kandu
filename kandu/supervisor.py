@@ -57,6 +57,7 @@ ALREADY_MERGED = "already merged"
 STOPPED_BY_USER = "stopped by the user"
 CUT_OFF = "cycle time ran out while an agent was running"
 RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itself"
+USER_ANSWERS_ONE_WAY = "the user answers this project's one-way merges"  # why code refuses her yes to such a head
 WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
 WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
 WAITS_FOR_TEST_RUN = waits.TEST_RUN_BUSY
@@ -2369,9 +2370,11 @@ class Supervisor:
                     refused.append(f"accept_split of {task}: {why}")
                     continue
             if action == "approve":
-                why = self._queen_approve(project, item, task, decision)
+                why = queen.why_no_step(events, task, action, limit) or self._queen_approve(project, item, task,
+                                                                                            decision)
                 if why is not None:
                     refused.append(f"approve of {task}: {why}")
+                    self._approve_refused(project, item, task, decision["head_sha"], why, events)
                     continue
             self.store.record("queen_decided", task=task, project=project.name, action=action, note=note)
             events.append({"type": "queen_decided", "task": task, "action": action, "note": note})
@@ -2390,6 +2393,19 @@ class Supervisor:
             return f"she already approved this head, and Kandu tries the merge again by itself, next at " \
                    f"{retry['next_try']}"
         return None
+
+    def _approve_refused(self, project, item, task, head, why, events):
+        """Code refused her yes to this head. Her next look shows it among her steps. A second yes to the same head
+        refused for the same reason is her going round: the task stops, and the user hears of it once."""
+        if queen.waits_after_loop(events, task):
+            return
+        # A head that waits for the user's yes already waits for them: no stop moves it to `Blocked`.
+        again = why != USER_ANSWERS_ONE_WAY and queen.refused_before(events, task, head, why)
+        events.append(self.store.record("queen_refused", task=task, project=project.name, action="approve",
+                                        head_sha=head, reason=why))
+        if again:
+            self._loop_stop(project, item, task, "approve", f"her yes to head {head[:7]} was refused twice: {why}",
+                            events)
 
     def _loop_stop(self, project, item, task, action, why, events):
         """Past a step's limit she is going round: the task stops, and the user hears of it once."""
@@ -2500,14 +2516,23 @@ class Supervisor:
         head = decision["head_sha"]
         reviewed = self.store.last_event("review_finished", task=task, head_sha=head)
         why = queen.why_no_approval(pr, reviewed, head)
+        if why is not None and reviewed is not None and self._reviewed_old_criteria(item, pr):
+            return f"{why}, but the issue's acceptance criteria changed since this head's review: a retry " \
+                   f"reviews it again against them"
         if why is not None:
             return why
         if not self.store.project_setting(project, "queen_answers_one_way"):
             asked = [q for q in questions.open_questions(self.store) if q["task"] == task]
             if reviewed["door"] != "two-way" or reviewed["wait_for_user"] or asked:
-                return "the user answers this project's one-way merges"
+                return USER_ANSWERS_ONE_WAY
         self.store.record("queen_approved", task=task, project=project.name, head_sha=head, note=decision["note"])
         return None
+
+    def _reviewed_old_criteria(self, item, pr):
+        """True when the last review of this PR judged other acceptance criteria than its issue has now."""
+        reviews = review.reviews_on(pr, self.config.settings.github.account) if pr is not None else []
+        now = sizing.criteria_list(self.github.issue_text(item.repo, item.number)["body"])
+        return bool(reviews) and review.criteria_changed(reviews[-1], review.criteria_fingerprint(now))
 
     def _accept_split(self, project, task, decision):
         """Her yes to the proposal she read is the user's yes, with all of its checks: `split.approve` refuses a task
