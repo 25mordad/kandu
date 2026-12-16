@@ -24,7 +24,10 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Group** | The slices of one split task: chained by `Blocked by`, each with its own PR; built side by side, merged one after another |
 | **Reviewer** | A fresh agent that reviews a PR, knowing nothing of how it was built |
 | **Didban** | The control role, run from the machine the user sits at |
-| **Kandu command** | `bin/kandu <tool>`: Kandu's state for any outside system, one read-only tool a subcommand, as text or as JSON with `--json`; it calls what the dashboard and Kandu's commands already use and holds no logic of its own |
+| **Kandu command** | `bin/kandu <tool>`: Kandu's state for any outside system, and what Didban does, one tool a subcommand, as text or as JSON with `--json`; it calls what the dashboard and Kandu's commands already use and holds no logic of its own |
+| **Caller** | The outside system that calls a tool of the Kandu command, named by `--caller` (`cli` when none is given); the event log names it with each change it makes |
+| **Idempotency key** | The key a caller gives each call of a write tool of the Kandu command (`--key`): the same key and input give back the first result without acting again, and the same key with other input is refused |
+| **User path** | What a task made by the Kandu command's `create_task` must hold under `## User path`: its steps, what the user sees while it runs, input of real size and what happens on failure, with a criterion that the whole path is walked once with real input |
 | **Free flight** | A session the user opens on a task from the dashboard, with full access; Kandu's agents keep running beside it |
 | **Zanbourdar** | Persian for "beekeeper": a session the user opens beside Didban from the dashboard, with full access and tied to no task; it may change Kandu itself |
 | **Kanduban** | A session the user opens on one project from the dashboard, with full access, on the project's own machine in a worktree of its own; it works only in that project and brings its change in through a PR |

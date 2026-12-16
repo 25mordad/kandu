@@ -8,6 +8,7 @@ state/
   bazras.json             the project Bazras is looking at, only while it looks
   events/2026-10-30.jsonl what happened that day, one JSON event per line
   requests/<id>.json      what the user asked for; closed, it stays as an order, with `closed` and no map
+  tool-keys/<hash>.json   one idempotency key of a caller of the kandu command: its tool, a hash of its input, and its result
   didban/<session>.json   what one Didban session spent and did
   flights/<key>.json      a session opened from the dashboard: its link, with its tmux socket and prompt beside it
   flown/<session>.json    what one free flight, Zanbourdar or Kanduban session spent and did, after it ended
@@ -113,6 +114,7 @@ state/
 | `spec_created` | `task`, `project`: `task` is the spec issue |
 | `spec_named` | `task`, `project`, `spec`: the task was created as part of this spec |
 | `task_ordered` | `task`, `project`, `order`: the task was created for this order, a request by its id |
+| `tool_called` | `tool`, `caller`, `target`: a write tool of the `kandu` command changed something, for this caller; `target` is the order, task or project it changed |
 | `spec_closed` | `task`, `project`: the last task that names the spec closed, so the spec did too |
 | `deployed` | `task`, `project`, `run_id` |
 | `project_checked` | `project`, `passed`, `detail` |

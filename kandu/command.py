@@ -4,22 +4,27 @@
     bin/kandu tasks --project NAME   # readable text
     bin/kandu tasks --project NAME --json
 
-Each tool only reads, and holds no logic of its own: it calls what the dashboard or the existing command already
-uses, and reads Kandu's copy of GitHub and its own records, never GitHub itself. Its answer is short: ids, states,
+A read tool holds no logic of its own: it calls what the dashboard or the existing command already uses, and reads
+Kandu's copy of GitHub and its own records, never GitHub itself. A write tool calls what Didban's command calls,
+with an idempotency key (`--key`), and logs each change with the caller's name (`--caller`, `cli` by default);
+`create_task` only proposes until it is given its proposal's fingerprint. Its answer is short: ids, states,
 one line, links. No answer holds a token, a host, a path or another value of the private config: each one found is
 written `<REDACTED>` before it is printed.
 """
 import argparse
+import hashlib
 import json
+import re
 import sys
 import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-from . import brief, bazras, dashboard, debt, intake, privateterms, queen, questions, split, text, timer, waits
-from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
+from . import (brief, bazras, dashboard, debt, intake, priority, privateterms, queen, questions, sizing, split,
+               tasks as task_module, text, timer, waits)
+from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .github import GitHubError
-from .mirror import MIRROR_DIR, Mirror
+from .mirror import MIRROR_DIR, Mirror, open_github
 from .runner import DEFAULT_LOGS_DIR
 from .state import StateStore
 
@@ -48,7 +53,7 @@ class Install:
     """What every tool reads: the config, the event log, the copy, and the dashboard's own functions over them."""
 
     def __init__(self, local_dir=DEFAULT_LOCAL_DIR, store=None, mirror_dir=MIRROR_DIR, logs_dir=DEFAULT_LOGS_DIR,
-                 timers=None, dashboard_answers=None):
+                 timers=None, dashboard_answers=None, writer=None):
         self.local_dir = Path(local_dir)
         self.config = load_config(local_dir)
         self.store = store or StateStore()
@@ -56,6 +61,14 @@ class Install:
         self.api = dashboard.Api(self.config, self.store, self.github, logs_dir, local_dir=local_dir)
         self.timers = timers or timer.timers_on
         self.dashboard_answers = dashboard_answers or self._dashboard_answers
+        self._writer = writer or (lambda: open_github(self.config, mirror_dir, refresh=True))
+        self._writes = None
+
+    def writes(self):
+        """The copy a write tool changes GitHub through, read again first, as for any order of the user's."""
+        if self._writes is None:
+            self._writes = self._writer()
+        return self._writes
 
     def project(self, name):
         found = next((p for p in self.config.projects if p.name == name), None)
@@ -488,9 +501,177 @@ TOOLS = {
 }
 
 
+# Write tools: what Didban does, each change keyed and logged with the caller's name.
+
+CALLER = re.compile(r"[A-Za-z0-9][\w.-]{0,63}")
+KEY = re.compile(r"[\w.:-]{1,128}")
+NOT_INPUT = ("json", "local", "tool", "key", "caller")
+MODULE_ERRORS = (intake.IntakeError, questions.QuestionError, task_module.TaskError, brief.BriefError)
+
+
+def _input_of(args, stdin_text):
+    given = {name: value for name, value in sorted(vars(args).items()) if name not in NOT_INPUT}
+    given.update(tool=args.tool, stdin=stdin_text)
+    return hashlib.sha256(json.dumps(given, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def keyed(install, args, act):
+    """Runs `act(done, partial)` once for the caller's key. The same key and input give back the first result
+    without acting again, and the same key with other input is refused. `act` calls `done(result, target,
+    finished)` once it changed something; `finished=False` keeps a change half made, and the next call with
+    the key gets it as `partial` to finish. A call that changes nothing, such as a proposal, keeps nothing."""
+    store, caller = install.store, args.caller
+    digest = _input_of(args, args.stdin_text)
+    with store.tool_keys_lock():
+        kept = store.tool_key(caller, args.key)
+        if kept is not None and (kept["tool"] != args.tool or kept["input"] != digest):
+            raise ToolError(f"the key {args.key} was used for another call ({kept['tool']}, other input): "
+                            "a new call takes a new key")
+        if kept is not None and kept["finished"]:
+            return kept["result"]
+
+        def done(result, target, finished=True):
+            if store.tool_key(caller, args.key) is None:
+                store.record("tool_called", tool=args.tool, caller=caller, target=target)
+            store.write_tool_key(caller, args.key, {"tool": args.tool, "input": digest, "result": result,
+                                                    "finished": finished})
+            return result
+
+        try:
+            return act(done, kept and kept["result"])
+        except MODULE_ERRORS as e:
+            raise ToolError(str(e)) from None
+
+
+def _text_in(args):
+    return args.stdin_text
+
+
+def order_add(install, args):
+    def act(done, partial):
+        request_id = intake.add(install.store, _text_in(args))
+        return done({"id": request_id, "line": "saved"}, request_id)
+    return keyed(install, args, act)
+
+
+def order_map(install, args):
+    if args.project:
+        install.project(args.project)
+
+    def act(done, partial):
+        intake.save_map(install.store, args.id, _text_in(args), args.project)
+        saved = intake.find_order(install.store, args.id)["map"]
+        line = ", ".join(f"{len(saved[name])} {name}" for name in intake.MARKS.values())
+        return done({"id": args.id, "line": f"map saved: {line}"}, args.id)
+    return keyed(install, args, act)
+
+
+def order_close(install, args):
+    def act(done, partial):
+        intake.close(install.store, args.id)
+        return done({"id": args.id, "line": "closed: it stays an order, and its tasks can be followed"}, args.id)
+    return keyed(install, args, act)
+
+
+def create_task(install, args):
+    """Without --fingerprint it proposes; with the proposal's fingerprint it creates, with another it refuses."""
+    config, store = install.config, install.store
+
+    def act(done, partial):
+        github = install.writes()
+        if partial is not None:  # the issue exists from an earlier call with this key; only the board steps failed
+            task_module.place_existing(config, github, partial["project"], partial["url"], *partial["fields"])
+            return _sent(github, done({k: partial[k] for k in ("id", "url")}, partial["id"]))
+        task_module.check_user_path(_text_in(args), args.criterion)
+        body = task_module.task_body(_text_in(args), args.criterion, args.blocked_by)
+        size = args.size or sizing.smallest(len(args.criterion), 0, "two-way")
+        given = (args.title, body, install.local_dir, args.priority, args.kind, size, args.deadline)
+        proposal = task_module.propose_task(config, github, args.project, args.repo, *given, store, args.order)
+        seen = split.fingerprint(proposal)
+        if args.fingerprint is None:
+            return {"proposal": proposal, "fingerprint": seen}
+        if args.fingerprint != seen:
+            raise ToolError(f"the proposal is no longer the one with fingerprint {args.fingerprint}, so nothing "
+                            f"was created: read it again (now {seen}) and confirm that one")
+        fields = [args.priority, args.kind, size, args.deadline]
+
+        def created(url):
+            key = f"{proposal['repo']}#{int(url.rstrip().rsplit('/', 1)[1])}"
+            done({"id": key, "url": url, "project": proposal["project"], "fields": fields}, key, finished=False)
+
+        url = task_module.create_task(config, github, args.project, args.repo, args.title, body,
+                                      install.local_dir, args.priority, args.kind, size, args.deadline,
+                                      created=created, store=store, order=args.order)
+        key = f"{proposal['repo']}#{int(url.rstrip().rsplit('/', 1)[1])}"
+        return _sent(github, done({"id": key, "url": url}, key))
+    return keyed(install, args, act)
+
+
+def _sent(github, answer):
+    """The card's fields go to GitHub now, as for any task the user ordered; what still waits is said."""
+    waiting = task_module.send_now(github)
+    return {**answer, "note": one_line(waiting)} if waiting else answer
+
+
+def answer(install, args):
+    def act(done, partial):
+        questions.answer(install.store, args.task, args.question, _text_in(args), install.local_dir)
+        return done({"task": args.task, "question": args.question, "line": "answered: it is in the project's memory"},
+                    args.task)
+    return keyed(install, args, act)
+
+
+def raise_priority(install, args):
+    def act(done, partial):
+        line = priority.raise_task(install.config, install.writes(), install.store, args.task)
+        return done({"id": args.task, "line": line}, args.task)
+    return keyed(install, args, act)
+
+
+def promote_debt(install, args):
+    def act(done, partial):
+        debt.promote(install.config, install.writes(), args.task, args.title, _text_in(args), install.local_dir,
+                     args.priority, args.kind, args.size, args.deadline)
+        return done({"id": args.task, "line": f"refined and moved to {split.BACKLOG}"}, args.task)
+    return keyed(install, args, act)
+
+
+def brief_add(install, args):
+    install.project(args.project)
+
+    def act(done, partial):
+        brief.add(args.project, args.section, _text_in(args), install.local_dir)
+        return done({"project": args.project, "section": args.section, "line": "added to the brief"}, args.project)
+    return keyed(install, args, act)
+
+
+ON_STDIN = {"order_add": "the request's words", "order_map": "the decision map, one marked line each",
+            "create_task": "the task's body, with its `## User path`", "answer": "the answer",
+            "promote_debt": "the task's refined body", "brief_add": "the entry"}
+WRITE_TOOLS = {
+    "order_add": (order_add, "save a request, with its words on stdin; the id it gives is the order's"),
+    "order_map": (order_map, "save a request's decision map, on stdin, in place of the one before"),
+    "order_close": (order_close, "close a request once its tasks exist; it stays an order"),
+    "create_task": (create_task, "propose a task, then create it on its proposal's fingerprint, with the agent label"),
+    "answer": (answer, "answer a review's question, with the answer on stdin"),
+    "raise_priority": (raise_priority, "raise a task to High: it goes next, once the work in hand ends"),
+    "promote_debt": (promote_debt, "give a parked task its refined text, on stdin, and fields, and move it to Backlog"),
+    "brief_add": (brief_add, "add one line, on stdin, to a section of a project's brief"),
+}
+
+
 # Readable text, for a person.
 
 def _text(name, answer):
+    if name == "create_task" and "proposal" in answer:
+        proposal = answer["proposal"]
+        return [f"proposal for {proposal['project']} ({proposal['repo']}): {proposal['title']}",
+                *(f"{field}: {proposal[field]}" for field in ("priority", "kind", "size", "deadline", "order")
+                  if proposal[field]),
+                *(f"blocker rewritten: {line}" for line in proposal["rewritten"]),
+                proposal["body"], f"fingerprint: {answer['fingerprint']}"]
+    if name in WRITE_TOOLS:
+        return [" ".join(f"{value}" for key, value in answer.items() if key not in ("question",))]
     if name == "projects":
         return [f"{p['name']}: {', '.join(p['repos'])}; board {p['board'] or 'none'}"
                 + ("; paused" if p["paused"] else "") for p in answer["projects"]]
@@ -541,10 +722,53 @@ def _order_line(each):
             f"{counts['waiting']} waiting for a decision")
 
 
+def _write_parser(tools, name, said):
+    sub = tools.add_parser(name, help=said, description=said)
+    sub.add_argument("--json", action="store_true", help="print JSON instead of text")
+    sub.add_argument("--key", required=True,
+                     help="the idempotency key: the same key and input give the first result without acting again")
+    if name in ("order_map", "order_close"):
+        sub.add_argument("id", help="the request's id, as order_add or `requests` gives it")
+    if name == "order_map":
+        sub.add_argument("--project", help="the project the request belongs to")
+    if name == "create_task":
+        sub.add_argument("--project", required=True)
+        sub.add_argument("--repo", help="needed when the project has several repos")
+        sub.add_argument("--title", required=True)
+        sub.add_argument("--criterion", action="append", default=[], required=True,
+                         help="one acceptance criterion; give it once for each")
+        sub.add_argument("--priority", required=True, choices=BOARD_FIELDS["Priority"])
+        sub.add_argument("--kind", required=True, choices=BOARD_FIELDS["Kind"])
+        sub.add_argument("--size", choices=BOARD_FIELDS["Size"], help="by default the smallest its criteria fit")
+        sub.add_argument("--deadline", help="the date it must be done by, YYYY-MM-DD")
+        sub.add_argument("--blocked-by", action="append", default=[], metavar="ISSUE",
+                         help="a task this one waits for, as #12 or owner/repo#12; give it once for each")
+        sub.add_argument("--order", metavar="ID", help="the order this task is made for")
+        sub.add_argument("--fingerprint", help="the proposal's fingerprint: create the task it names")
+    if name == "answer":
+        sub.add_argument("task", help="OWNER/REPO#NUMBER")
+        sub.add_argument("question", help="the question's id, as `questions` gives it")
+    if name in ("raise_priority", "promote_debt"):
+        sub.add_argument("task", help="OWNER/REPO#NUMBER")
+    if name == "promote_debt":
+        sub.add_argument("--title", required=True)
+        sub.add_argument("--priority", required=True, choices=BOARD_FIELDS["Priority"])
+        sub.add_argument("--kind", required=True, choices=BOARD_FIELDS["Kind"])
+        sub.add_argument("--size", required=True, choices=BOARD_FIELDS["Size"])
+        sub.add_argument("--deadline", help="the date it must be done by, YYYY-MM-DD")
+    if name == "brief_add":
+        sub.add_argument("project")
+        sub.add_argument("section", choices=list(brief.SECTIONS))
+
+
 def parser():
-    made = argparse.ArgumentParser(prog="kandu", description="Kandu's state, read only: one tool a subcommand.")
+    made = argparse.ArgumentParser(prog="kandu", description="Kandu's state, and what Didban does: one tool a "
+                                                             "subcommand.")
     made.add_argument("--local", default=DEFAULT_LOCAL_DIR, help=argparse.SUPPRESS)
+    made.add_argument("--caller", default="cli", help="who calls, as the event log names each change (default: cli)")
     tools = made.add_subparsers(dest="tool", required=True, metavar="TOOL")
+    for name, (_, said) in WRITE_TOOLS.items():
+        _write_parser(tools, name, said)
     for name, (_, said) in TOOLS.items():
         sub = tools.add_parser(name, help=said, description=said)
         sub.add_argument("--json", action="store_true", help="print JSON instead of text")
@@ -565,15 +789,24 @@ def parser():
     return made
 
 
-def run(argv, install_for=Install, out=sys.stdout, err=sys.stderr):
+def run(argv, install_for=Install, out=sys.stdout, err=sys.stderr, stdin=None):
     args = parser().parse_args(argv)
+    if not CALLER.fullmatch(args.caller):
+        print("kandu: --caller is a name of letters, digits, '.', '_' and '-'", file=err)
+        return 1
+    if args.tool in WRITE_TOOLS:
+        if not KEY.fullmatch(args.key):
+            print("kandu: --key is up to 128 letters, digits, '.', '_', ':' and '-'", file=err)
+            return 1
+        args.stdin_text = (stdin or sys.stdin).read() if args.tool in ON_STDIN else ""
+    tool = (TOOLS.get(args.tool) or WRITE_TOOLS[args.tool])[0]
     try:
         install = install_for(args.local)
     except ConfigError as e:
         print(f"kandu: {len(e.problems)} problem(s) in config; run: python -m kandu.config", file=err)
         return 1
     try:
-        answer = redacted(TOOLS[args.tool][0](install, args), install.private_values())
+        answer = redacted(tool(install, args), install.private_values())
     except ToolError as e:
         print(f"kandu: {e}", file=err)
         return 1

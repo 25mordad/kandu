@@ -6,6 +6,7 @@ so nothing lands in the log through an extra field. Values are not inspected:
 a caller must never pass a prompt, command output or a secret in one.
 """
 import fcntl
+import hashlib
 import json
 import os
 import time
@@ -57,6 +58,7 @@ EVENT_FIELDS = {
     "spec_created": TASK_FIELDS,
     "spec_named": TASK_FIELDS + ("spec",),
     "task_ordered": TASK_FIELDS + ("order",),  # the task was created for this order: a request, by its id
+    "tool_called": ("tool", "caller", "target"),  # a write tool of the kandu command changed something, by a caller
     "spec_closed": TASK_FIELDS,
     "deployed": TASK_FIELDS + ("run_id",),
     "task_finished": TASK_FIELDS + ("outcome",),
@@ -193,6 +195,7 @@ class StateStore:
         self.settings_carried_file = self.root / "settings-carried"  # The one-time carry of CARRIED_SETTINGS ran.
         self.splits_dir = self.root / "splits"
         self.requests_dir = self.root / "requests"
+        self.tool_keys_dir = self.root / "tool-keys"  # Each write tool call's idempotency key, by caller.
         self.didban_dir = self.root / "didban"
         self.flights_dir = self.root / "flights"
         self.flown_dir = self.root / "flown"
@@ -557,6 +560,25 @@ class StateStore:
             return []
         paths = sorted(self.requests_dir.glob("*.json"), key=lambda p: p.stat().st_mtime)
         return [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+
+    @contextmanager
+    def tool_keys_lock(self):
+        """Two calls with one key must not both act: the second waits, then finds the first's result."""
+        self._make_dirs()
+        with open(self.root / "tool-keys.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            yield
+
+    def _tool_key_name(self, caller, key):
+        return hashlib.sha256(f"{caller}\0{key}".encode("utf-8")).hexdigest()[:32] + ".json"
+
+    def tool_key(self, caller, key):
+        """What a caller's earlier call with this key was given, or None. It is on disk, so it outlives a restart."""
+        path = self.tool_keys_dir / self._tool_key_name(caller, key)
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def write_tool_key(self, caller, key, kept):
+        self._write_private(self.tool_keys_dir, self._tool_key_name(caller, key), json.dumps(kept, ensure_ascii=False))
 
     def write_didban_session(self, summary):
         """A later report of the same session replaces the earlier one."""
