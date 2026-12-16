@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.4.0 - 2026-12-16
+
+### Features
+- Let the queen move a criterion only a later task can meet (#292)
+- Let the user's answer move a criterion to a later task (#294)
+- Make each slice criterion name where it comes from (#296)
+
+### Fixes
+- Refuse any blocker that would close a loop (#295)
+- Let the reviewer defer a criterion to a task that waits on this one (#297)
+- Bound review rounds: carry a review over a clean base merge, review a resolved merge alone, cap a PR's reviews (#298)
+
 ## 2.3.0 - 2026-12-16
 
 ### Features
