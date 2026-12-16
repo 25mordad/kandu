@@ -48,6 +48,10 @@ class ReportError(Exception):
     pass
 
 
+class Contradiction(ReportError):
+    """The report can be read, but its parts do not agree. Only the reviewer can say which one is wrong."""
+
+
 def parse_report(text):
     """Takes the reviewer's last message; returns the JSON object in it."""
     text = text.strip()
@@ -142,7 +146,7 @@ def hold_to_scope(report, criteria, changed):
     dropped = len(report["findings"]) - len(kept)
     report["findings"] = kept
     if not criteria_met(report["criteria"]) and not blockers(kept):
-        raise ReportError("a criterion is not met, but no blocker says so")
+        raise Contradiction("a criterion is not met, but no blocker says so")
     return dropped
 
 
