@@ -281,14 +281,17 @@ def _tests(tests):
 
 
 def reviewer_prompt(project, repo, number, pr, head_sha, language, companions, criteria, first_n, base,
-                    local_dir=DEFAULT_LOCAL_DIR, copy=None, reference=None, spec=None, tests=None):
-    """`tests` is the run before review: {"passed": bool, "output": the test command's output}."""
+                    local_dir=DEFAULT_LOCAL_DIR, copy=None, reference=None, spec=None, tests=None, waiting=()):
+    """`tests` is the run before review: {"passed": bool, "output": the test command's output}. `waiting` are the
+    board items of the open tasks that wait on this one, which could carry a criterion only they can meet."""
     facts = [*_pr_facts(repo, number, pr, head_sha, base, copy), f"- Language of `user_brief`: {language}",
              f"- Number new findings from {first_n}", *_project_facts(project)]
     parts = [_read("reviewer.md"), _read("turns.md"), "## This PR", *facts, *_memory(project, local_dir),
              *_spec(spec, REVIEWER_SPEC_RULE), *_tests(tests)]
     if criteria:
         parts += ["## Acceptance criteria", *[f"{i}. {text}" for i, text in enumerate(criteria, 1)]]
+    if waiting:
+        parts += ["## Tasks that wait on this one", *[f"- {i.repo}#{i.number}: {i.title}" for i in waiting]]
     if companions:
         parts += ["## Companion PRs", *[f"- {other}#{n}: {_how(other, n, copy)}" for other, n in companions]]
     parts += [reference] if reference else []

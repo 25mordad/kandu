@@ -71,6 +71,16 @@ class TemplatesTest(unittest.TestCase):
         self.assertEqual(queen.why_no_approval(pr, {"blockers": 1, "criteria_met": True}, "abc"), "a blocker is open")
         self.assertIsNone(queen.why_no_approval(pr, {"blockers": 0, "criteria_met": True}, "abc"))
 
+    def test_didban_proposes_a_move_and_makes_it_only_on_the_yes(self):
+        text = (PROMPTS / "didban.md").read_text(encoding="utf-8")
+        self.assertIn("python -m kandu.command defer_criterion TASK --criterion N --on LATER --question ID", text)
+        self.assertIn("ask for one yes. On that yes, run the same command again with `--fingerprint`", text)
+        self.assertIn("nothing moved and the question stays open", text)
+
+    def test_the_reviewer_names_the_task_that_could_carry_a_criterion(self):
+        text = (PROMPTS / "reviewer.md").read_text(encoding="utf-8")
+        self.assertIn('a criterion only a later task can meet, when one is under "Tasks that wait on this one"', text)
+
     def test_pr_template_states_the_blast_radius(self):
         self.assertEqual(headings(PROMPTS / "templates" / "pr.md"), ["Summary", "Evidence", "Blast radius"])
 

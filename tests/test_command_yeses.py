@@ -6,7 +6,7 @@ import io
 import json
 from copy import deepcopy
 
-from kandu import command, split
+from kandu import command, notify, questions, sizing, split
 from kandu.github import BoardItem
 from kandu.mirror import Mirror
 from kandu.state import StateStore
@@ -305,6 +305,128 @@ class ApproveMergeTest(YesBase):
         self.assertEqual(self.ok("approve_merge", REVIEWED, "--key", "m-1", "--fingerprint", seen), first)
         self.assertIn("was used for another call", self.refused("approve_merge", f"{REPO}#2", "--key", "m-1"))
         self.assertEqual((len(self.approvals()), len(self.calls_logged())), (1, 1))
+
+
+STUCK = f"{REPO}#11"  # slice 1 of 3 (#11, #20, #21); #22, the task after the last slice, writes the guide
+LATER = f"{REPO}#22"
+QUESTION = "Criterion 2 needs the guide #22 writes: may it move to #22?"
+
+
+class ChainRemote(BoardRemote):
+    """A split into three slices and the task after the last one, with #11 stopped by its review on an open PR."""
+
+    def __init__(self):
+        super().__init__()
+        self.items = [i for i in self.items if i.number != 11] + [
+            BoardItem(REPO, 11, "Export, part one", ISSUE.format(11), "Blocked", ["agent"], body(3), size="Small"),
+            BoardItem(REPO, 20, "Export, part two", ISSUE.format(20), "Backlog", ["agent"], waiting(11), size="Small"),
+            BoardItem(REPO, 21, "Export, part three", ISSUE.format(21), "Backlog", ["agent"], waiting(20),
+                      size="Small"),
+            BoardItem(REPO, 22, "Write the export guide", ISSUE.format(22), "Backlog", ["agent"], waiting(21),
+                      size="Small"),
+        ]
+
+    def read_repo(self, repo, since=None):
+        read = super().read_repo(repo, since)
+        stuck = {**deepcopy(self.pr), "number": 8, "title": "Export, part one", "url": f"https://github.com/{REPO}/pull/8",
+                 "body": "Closes #11", "headRefName": "kandu/11-export-part-one", "headRefOid": "fed"}
+        return {**read, "prs": [*read["prs"], stuck]}
+
+
+def waiting(number):
+    return body().replace("## Blocked by\nnone", f"## Blocked by\n- #{number}")
+
+
+class DeferCriterionTest(YesBase):
+    """The user's answer moves a criterion to a later task, through the queen's own move (#283)."""
+
+    def setUp(self):
+        super().setUp()
+        self.remote = ChainRemote()
+        seeded = Mirror(self.remote, self.mirror_dir, account="kandu-bot")
+        seeded.refresh_board(self.config.projects[0].board, max_age=0)
+        seeded.refresh_repo(REPO, max_age=0)
+        self.event("review_finished", task=11, run_id="r-1", round=2, head_sha="fed", findings=1, blockers=1,
+                   door="two-way", criteria_met=False, user_brief="", wait_for_user=[QUESTION])
+        self.question = questions.question_id(QUESTION)
+
+    def move(self, *more, criterion="2", on=LATER, key="d-1"):
+        return ("defer_criterion", STUCK, "--criterion", criterion, "--on", on, "--key", key, *more)
+
+    def criteria(self, number):
+        return sizing.criteria_list(self.card(number).body)
+
+    def moved(self):
+        return [e for day in self.store.days() for e in self.store.events(day) if e["type"] == "criterion_moved"]
+
+    def test_a_proposal_names_both_tasks_and_the_criterion_and_changes_nothing(self):
+        answer = self.ok(*self.move("--question", self.question), stdin="Merge now, #22 covers it.")
+        self.assertEqual(answer["proposal"], {
+            "task": STUCK, "task_title": "Export, part one", "on": LATER, "on_title": "Write the export guide",
+            "criterion": 2, "text": "criterion 1", "carried_as": "criterion 1 (carried from #11)",
+            "question": QUESTION})
+        self.assertEqual(answer["fingerprint"], split.fingerprint(answer["proposal"]))
+        self.assertEqual((self.criteria(11), self.criteria(22)), (["criterion 0", "criterion 1", "criterion 2"],
+                                                                   ["criterion 0"]))
+        self.assertEqual((self.moved(), self.calls_logged(), self.cycles), ([], [], []))
+        self.assertEqual(len(questions.open_questions(self.store)), 1)
+
+    def test_the_yes_moves_the_criterion_closes_the_question_and_sends_the_task_back_to_review(self):
+        made = self.confirm(*self.move("--question", self.question), stdin="Merge now, #22 covers it.",
+                            caller="planner")
+        self.assertEqual(self.criteria(11), ["criterion 0", "criterion 2"])
+        self.assertEqual(self.criteria(22), ["criterion 0", "criterion 1 (carried from #11)"])
+        self.assertEqual([(e["task"], e["on"], e["criterion"], e["by"]) for e in self.moved()],
+                         [(STUCK, LATER, "criterion 1", "user")])
+        self.assertEqual(questions.open_questions(self.store), [])
+        memory = (self.local / "memory" / f"{PROJECT}.md").read_text(encoding="utf-8")
+        self.assertIn(f"Decided on {STUCK}: {QUESTION} Answer: Merge now, #22 covers it.", memory)
+        self.assertEqual(self.card(11).status, "In review")
+        self.assertEqual((made["moved"], made["question_closed"], self.cycles), (True, True, [1]))
+        self.assertEqual([(e["tool"], e["caller"], e["target"]) for e in self.calls_logged()],
+                         [("defer_criterion", "planner", STUCK)])
+
+    def test_the_same_key_gives_the_first_result_and_moves_nothing_twice(self):
+        proposal = self.ok(*self.move())
+        first = self.ok(*self.move("--fingerprint", proposal["fingerprint"]))
+        self.assertEqual(self.ok(*self.move("--fingerprint", proposal["fingerprint"])), first)
+        self.assertEqual((len(self.moved()), len(self.calls_logged())), (1, 1))
+        self.assertEqual(self.criteria(22), ["criterion 0", "criterion 1 (carried from #11)"])
+
+    def test_a_stale_fingerprint_is_refused_and_moves_nothing(self):
+        seen = self.ok(*self.move("--question", self.question))["fingerprint"]
+        changed = body(3).replace("criterion 1", "criterion 1, reworded")
+        Mirror(self.remote, self.mirror_dir).edit_issue(REPO, 11, "Export, part one", changed)
+        err = self.refused(*self.move("--question", self.question, "--fingerprint", seen))
+        self.assertIn("no longer the one", err)
+        self.assertEqual(self.criteria(22), ["criterion 0"])
+        self.assertEqual((self.moved(), len(questions.open_questions(self.store))), ([], 1))
+
+    def test_it_refuses_what_the_queens_move_refuses_with_her_reason_and_leaves_the_question_open(self):
+        for on, criterion, why in ((STUCK, "2", f"{STUCK} is not another task"),
+                                   (f"{REPO}#12", "2", f"{REPO}#12 does not wait on {STUCK}"),
+                                   ("someone/else#4", "2", "someone/else#4 is in no registered project"),
+                                   (LATER, "9", "its issue has no criterion 9")):
+            err = self.refused(*self.move("--question", self.question, criterion=criterion, on=on))
+            self.assertIn(f"criterion {criterion} of {STUCK} cannot move to {on}: {why}", err)
+        self.assertEqual((self.criteria(11), self.criteria(22)), (["criterion 0", "criterion 1", "criterion 2"],
+                                                                   ["criterion 0"]))
+        self.assertEqual((self.moved(), len(questions.open_questions(self.store))), ([], 1))
+        self.assertEqual(self.card(11).status, "Blocked")
+
+    def test_a_question_that_is_not_open_is_refused(self):
+        err = self.refused(*self.move("--question", "000000"))
+        self.assertIn(f"{STUCK} has no open question 000000", err)
+        self.assertEqual(self.moved(), [])
+
+    def test_the_user_hears_no_message_of_their_own_move(self):
+        self.confirm(*self.move())
+        self.assertIsNone(notify.message_for(self.moved()[0], True))
+
+    def test_a_question_offers_the_move(self):
+        found = self.ok("decisions")["decisions"]
+        question = next(d for d in found if d["task"] == STUCK and d["id"].startswith("question:"))
+        self.assertIn("defer_criterion", [o["tool"] for o in question["options"]])
 
 
 if __name__ == "__main__":

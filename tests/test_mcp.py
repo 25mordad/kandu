@@ -63,6 +63,8 @@ CALLS = {
     "send_back": (["--key", "k1", ONE], {"key": "k1", "task": ONE}),
     "drop_blocker": (["--key", "k1", ONE, "--blocker", f"{REPO}#2"],
                      {"key": "k1", "task": ONE, "blocker": f"{REPO}#2"}),
+    "defer_criterion": (["--key", "k1", ONE, "--criterion", "2", "--on", ONE, "--question", "q1"],
+                        {"key": "k1", "task": ONE, "criterion": 2, "on": ONE, "question": "q1"}),
     "approve_merge": (["--key", "k1", ONE], {"key": "k1", "task": ONE}),
     "release": (["--key", "k1"], {"key": "k1"}),
     "remove_project": (["--key", "k1", "nowhere"], {"key": "k1", "project": "nowhere"}),

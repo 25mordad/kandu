@@ -16,8 +16,8 @@ that task again until the user has acted on it.
 """
 import re
 
-from .github import BLOCKED_BY, HTML_COMMENT, ISSUE_REFERENCE, blockers_in
-from .sizing import CRITERIA, CRITERION
+from .github import BLOCKED_BY, HTML_COMMENT, ISSUE_REFERENCE, GitHubError, blockers_in, task_blockers
+from .sizing import CRITERIA, CRITERION, criteria_list
 
 # A task that ended asks nothing. The rest can come back, as the queen or the user sends the task on.
 ENDED = ("merged", "replaced", "pr_closed", "issue_closed", "stopped_by_user", "deploy_failed", "live_check_failed",
@@ -32,6 +32,7 @@ NEEDS_A_LOOK = RETRYABLE + ("deploy_failed", "live_check_failed", "pr_closed")
 MOVED_ON = ("user_approved", "queen_approved", "task_picked", "task_finished", "user_resumed")
 USER_ACTED = ("task_picked", "user_approved", "question_answered", "user_resumed")  # after a loop stop, only the user moves it
 APPROVALS = ("user_approved", "queen_approved")
+STOPPED_IN, REVIEWED_AGAIN_IN = "Blocked", "In review"  # a moved criterion sends a stopped task back to review
 COULD_NOT_FINISH = "The queen could not finish this look"
 PROMPT_EVENTS = ("task_finished", "decision", "project_checked", "review_finished", "deployed", "run_finished",
                  "queen_step_done")
@@ -279,6 +280,105 @@ def pending_moves(events):
         return event["task"], event["on"], event["criterion"]
     return [e for i, e in enumerate(events) if e["type"] == "criterion_move_started"
             and not any(later["type"] == "criterion_moved" and move(later) == move(e) for later in events[i + 1:])]
+
+
+class MoveRefused(Exception):
+    """Why a criterion may not move: the queen reads it in her brief, the user in Didban or as the tool's error."""
+
+
+def check_move(projects, github, task, on, n):
+    """The text of criterion `n` of `task`, which may move to `on`; raises MoveRefused with why not. One check for
+    the queen's `defer_criterion` and the user's: `on` must be another open task of a registered project that waits
+    on `task`, directly or through others, and the issue must have criterion `n`."""
+    repo, _, number = on.partition("#")
+    if on == task or not repo or not number.isdigit():
+        raise MoveRefused(f"{on} is not another task")
+    if not any(repo in p.repos for p in projects):
+        raise MoveRefused(f"{on} is in no registered project")
+    try:
+        if not github.issue_is_open(repo, int(number)):
+            raise MoveRefused(f"{on} is closed")
+        if not waits_on(github, on, task):
+            raise MoveRefused(f"{on} does not wait on {task}")
+        criteria = criteria_list(github.issue_text(*_pair(task))["body"])
+    except GitHubError as e:
+        raise MoveRefused(f"an issue could not be read: {e}") from None
+    if type(n) is not int or not 1 <= n <= len(criteria):
+        raise MoveRefused(f"its issue has no criterion {n}")
+    return criteria[n - 1]
+
+
+def waits_on(github, key, task):
+    """True when `key` waits on `task`, directly or through other tasks, by its `## Blocked by` or GitHub's
+    relationships. An issue that cannot be read breaks the chain there."""
+    target, seen, todo = _pair(task), set(), [_pair(key)]
+    while todo:
+        pair = todo.pop()
+        if pair in seen:
+            continue
+        seen.add(pair)
+        try:
+            text = github.issue_text(*pair)
+        except GitHubError:
+            continue
+        blockers = blockers_in(text["body"], pair[0]) + [(b["repo"], int(b["number"]))
+                                                         for b in text.get("blocked_by") or ()]
+        if target in blockers:
+            return True
+        todo += blockers
+    return False
+
+
+def waiting_on(task, items):
+    """The board `items` of open tasks that wait on `task`, directly or through others, in board order: those that
+    could carry a criterion only a later task can meet."""
+    keys = {f"{i.repo}#{i.number}": i for i in items if i.status != "Done"}
+    waits = {key: {f"{r}#{n}" for r, n in task_blockers(i.body, i.repo, i.blocked_by)} for key, i in keys.items()}
+    found, todo = set(), [task]
+    while todo:
+        done = todo.pop()
+        for key, blockers in waits.items():
+            if done in blockers and key not in found and key != task:
+                found.add(key)
+                todo.append(key)
+    return [item for key, item in keys.items() if key in found]
+
+
+def move_criterion(store, github, project, task, on, n, text, items, by):
+    """Moves criterion `n`, reading `text`, from `task` to `on`, once `check_move` allowed it: the one code of the
+    queen's `defer_criterion` and the user's. The move is recorded before either issue is edited, so an edit that
+    fails is finished by the next cycle. Returns True when both edits are done."""
+    move = store.record("criterion_move_started", task=task, project=project, on=on, n=n, criterion=text, by=by)
+    return finish_move(store, github, move, items)
+
+
+def finish_move(store, github, move, items):
+    """Adds the criterion to the later task unless it already holds it, then takes it out of the task unless it is
+    already out, then records the move. A task its review stopped goes back to review on its head. An edit that
+    fails leaves the move for the next cycle and returns False.
+
+    `items` maps a task's key to its (project, board item)."""
+    task, on, text = move["task"], move["on"], move["criterion"]
+    repo, number = _pair(task)
+    other, other_number = _pair(on)
+    mark = carried(text, task, other)
+    try:
+        target = github.issue_text(other, other_number)
+        if mark not in criteria_list(target["body"]):
+            github.edit_issue(other, other_number, target["title"], with_criterion(target["body"], mark))
+        own = github.issue_text(repo, number)
+        if text in criteria_list(own["body"]):
+            github.edit_issue(repo, number, own["title"], without_criterion(own["body"], text))
+    except GitHubError:
+        return False  # the move stays pending, and the next cycle finishes it
+    store.record("criterion_moved", task=task, project=move["project"], on=on, criterion=text,
+                 by=move.get("by", "queen"))
+    if task in items:
+        project, item = items[task]
+        pr = github.find_pr(item.repo, item.number)
+        if item.status == STOPPED_IN and pr is not None and pr["state"] == "OPEN":
+            github.set_status(project.board, item.url, REVIEWED_AGAIN_IN)
+    return True
 
 
 def drop_asks(events):

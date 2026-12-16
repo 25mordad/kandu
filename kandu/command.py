@@ -8,7 +8,7 @@ A read tool holds no logic of its own: it calls what the dashboard or the existi
 Kandu's copy of GitHub and its own records, never GitHub itself. A write tool calls what Didban's command calls,
 with an idempotency key (`--key`), and logs each change with the caller's name (`--caller`, `cli` by default);
 `create_task`, the board's yeses (`split_approve`, `split_change`, `split_decline`, `release_held`, `send_back`,
-`drop_blocker`, `approve_merge`) and `release`, `remove_project`, `bug_report`, `close_upstream_issue` and `handoff` only propose
+`drop_blocker`, `defer_criterion`, `approve_merge`) and `release`, `remove_project`, `bug_report`, `close_upstream_issue` and `handoff` only propose
 until given their proposal's fingerprint; the release, the report and the upstream issue reach GitHub itself, as
 Didban's commands do. Its answer is short: ids, states,
 one line, links. No answer holds a token, a host, a path or another value of the private config: each one found is
@@ -361,7 +361,8 @@ def questions_(install, args):
 
 # Each kind of decision, and its options: what the user may say, and the tool that says it.
 OPTIONS = {
-    "question": [("answer the question in words", "answer")],
+    "question": [("answer the question in words", "answer"),
+                 ("move a criterion to a later task that waits on this one", "defer_criterion")],
     "merge": [("yes: merge the reviewed head", "approve_merge")],
     "split": [("approve the slices", "split_approve"), ("change the slices", "split_change"),
               ("decline the split", "split_decline")],
@@ -778,6 +779,58 @@ def drop_blocker(install, args):
     return confirmed(install, args, propose, act)
 
 
+def defer_criterion(install, args):
+    """The user's move of a criterion only a later task can meet, as an answer to a review's question: proposed with
+    both tasks and the criterion's text, done on the fingerprint through the queen's own code (`queen.check_move`,
+    `queen.move_criterion`), refused where hers is. The question it answers is then closed, and the task goes back
+    to review."""
+    config, store = install.config, install.store
+
+    def propose():
+        _pair(args.task)
+        github = install.writes()
+        try:
+            text = queen.check_move(config.projects, github, args.task, args.on, args.criterion)
+        except queen.MoveRefused as e:
+            raise ToolError(f"criterion {args.criterion} of {args.task} cannot move to {args.on}: {e}") from None
+        asked = None
+        if args.question is not None:
+            asked = next((q for q in questions.open_questions(store)
+                          if q["task"] == args.task and q["id"] == args.question), None)
+            if asked is None:
+                raise ToolError(f"{args.task} has no open question {args.question}")
+        return {"task": args.task, "task_title": github.issue_text(*_pair(args.task))["title"],
+                "on": args.on, "on_title": github.issue_text(*_pair(args.on))["title"],
+                "criterion": args.criterion, "text": text, "carried_as": queen.carried(text, args.task, _pair(args.on)[0]),
+                "question": asked and asked["question"]}
+
+    def act(proposal, done):
+        github = install.writes()
+        try:
+            project, item = split.find_item(config, github, args.task)
+            items, name = {args.task: (project, item)}, project.name
+        except task_module.TaskError:
+            items, name = {}, _project_of(install, args.task)
+        moved = queen.move_criterion(store, github, name, args.task, args.on, args.criterion, proposal["text"],
+                                     items, "user")
+        if args.question is not None:
+            said = _text_in(args).strip() or f"Move criterion {args.criterion} to {args.on}: {proposal['text']}"
+            questions.answer(store, args.task, args.question, said, install.local_dir)
+        line = (f"criterion {args.criterion} moved to {args.on}; {args.task} is reviewed again" if moved else
+                f"move of criterion {args.criterion} to {args.on} started; the next cycle finishes it")
+        return done({"id": args.task, "on": args.on, "criterion": proposal["text"], "moved": moved,
+                     "question_closed": args.question is not None, "line": line,
+                     "cycle_started": install.start_cycle()}, args.task)
+    return confirmed(install, args, propose, act)
+
+
+def _pair(key):
+    repo, _, number = key.partition("#")
+    if not repo or not number.isdigit():
+        raise ToolError(f"{key} is not a task: give it as owner/repo#12")
+    return repo, int(number)
+
+
 def approve_merge(install, args):
     """The merge yes, through the dashboard's own approval: the supervisor merges on its own rules, as after a click."""
     def propose():
@@ -880,6 +933,7 @@ def handoff_(install, args):
 
 ON_STDIN = {"order_add": "the request's words", "order_map": "the decision map, one marked line each",
             "create_task": "the task's body, with its `## User path`", "answer": "the answer",
+            "defer_criterion": "the user's answer, kept in the project's memory when a question is given",
             "promote_debt": "the task's refined body", "brief_add": "the entry",
             "split_change": "the slices, as JSON: a list of {title, body, size, files, door}",
             "bug_report": "the report's body", "handoff": "the job: what to do, why, and when it is done"}
@@ -898,6 +952,8 @@ WRITE_TOOLS = {
     "release_held": (release_held, "propose, then release a held task to be sized again"),
     "send_back": (send_back, "propose, then send a stopped task back to work, as the dashboard's button does"),
     "drop_blocker": (drop_blocker, "propose, then drop a blocker the queen asked to drop, as the dashboard's button does"),
+    "defer_criterion": (defer_criterion, "propose, then move a criterion only a later task can meet to that task, "
+                                         "as the queen's defer_criterion does, closing the question it answers"),
     "approve_merge": (approve_merge, "propose a task's reviewed head, then give it the merge yes, as the dashboard's "
                                      "approve button does"),
     "release": (release_, "propose Kandu's next version and changelog entry, then open the release PR on the private "
@@ -910,7 +966,8 @@ WRITE_TOOLS = {
                                                    "Done, then post it and close the issue"),
     "handoff": (handoff_, "propose a job, on stdin, for Zanbourdar or a project's Kanduban, then hand it over"),
 }
-YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker", "approve_merge")
+YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker", "defer_criterion",
+         "approve_merge")
 PROPOSING = (*YESES, "release", "remove_project", "bug_report", "close_upstream_issue", "handoff")
 
 
@@ -1016,6 +1073,10 @@ def _write_parser(tools, name, said):
     if name in YESES:
         sub.add_argument("task", help="OWNER/REPO#NUMBER")
         sub.add_argument("--fingerprint", help="the proposal's fingerprint: do what it names")
+    if name == "defer_criterion":
+        sub.add_argument("--criterion", type=int, required=True, help="the criterion's number in the task's issue")
+        sub.add_argument("--on", required=True, help="the later task that takes it, as owner/repo#12")
+        sub.add_argument("--question", help="the id of the review's question it answers, as `questions` gives it")
     if name == "drop_blocker":
         sub.add_argument("--blocker", required=True, help="the blocker the queen asked to drop, as owner/repo#12")
     if name == "brief_add":

@@ -88,6 +88,7 @@ Each proposes first, and acts only on its proposal's fingerprint. Each takes an 
 | `release_held` | `kandu release_held --key K OWNER/REPO#N [--fingerprint F]` | releases a held task to be sized again |
 | `send_back` | `kandu send_back --key K OWNER/REPO#N [--fingerprint F]` | sends a stopped task back to work, as the dashboard's button does |
 | `drop_blocker` | `kandu drop_blocker --key K OWNER/REPO#N --blocker OWNER/REPO#M [--fingerprint F]` | drops a blocker the queen asked to drop, as the dashboard's button does |
+| `defer_criterion` | `kandu defer_criterion --key K OWNER/REPO#N --criterion C --on OWNER/REPO#M [--question ID] [--fingerprint F]` | moves criterion C, which only a later task can meet, to that task, which must wait on this one; the proposal names both tasks and the criterion's text, it is refused where the queen's move is, and done through the same code. With `--question`, the answer in `stdin` closes that review question. The task is then reviewed again |
 | `approve_merge` | `kandu approve_merge --key K OWNER/REPO#N [--fingerprint F]` | the merge yes for the task's reviewed head, as the dashboard's approve button gives it; the supervisor then merges on its own rules |
 | `release` | `kandu release --key K [--repo OWNER/NAME] [--fingerprint F]` | Kandu's next version and changelog entry: opens the release PR on the private copy |
 | `remove_project` | `kandu remove_project --key K P [--without-memory-pr] [--fingerprint F]` | removes a project from Kandu; the proposal says what is removed and what stays |

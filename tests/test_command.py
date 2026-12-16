@@ -356,10 +356,12 @@ class OrderTest(Base):
         question = next(i for i in items if i["kind"] == "question")
         self.assertEqual({k: question[k] for k in ("task", "project", "line")},
                          {"task": f"{REPO}#2", "project": PROJECT, "line": "Which font?"})
-        self.assertEqual(question["options"], [{"option": "answer the question in words", "tool": "answer"}])
+        self.assertEqual(question["options"], [{"option": "answer the question in words", "tool": "answer"},
+                                               {"option": "move a criterion to a later task that waits on this one",
+                                                "tool": "defer_criterion"}])
         tools = {i["id"]: [o["tool"] for o in i["options"]] for i in items}
         self.assertEqual(tools, {
-            question["id"]: ["answer"],
+            question["id"]: ["answer", "defer_criterion"],
             f"merge:{REPO}#1": ["approve_merge"],
             f"split:{REPO}#2": ["split_approve", "split_change", "split_decline"],
             f"held:{REPO}#3": ["release_held"],
