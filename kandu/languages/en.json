@@ -800,6 +800,7 @@
   "pr_ready": "The PR of {task} is ready for your approval.",
   "task_done": "{task} is merged and done.",
   "split_made": "Kandu split {task} into smaller tasks by itself. Every slice can be undone.",
+  "criterion_moved": "The {{queen}} moved a criterion of {task} that only {on} can meet to {on}. {task} is reviewed again.",
   "queen_split": "The {{queen}} accepted the proposal to split {task} into {slices}.",
   "blocker_rewritten": "The new task {task} named {old} as a blocker. {old} was split, so it waits for its last slice {new} instead.",
   "backup_failed": "Kandu's daily backup failed. The previous copies are untouched. The details are on the dashboard.",

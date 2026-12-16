@@ -15,8 +15,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from kandu import agents, merge, notify, queen, questions, review, split, supervisor, tasks
-from kandu.config import Rules, load_config
+from kandu import agents, merge, notify, queen, questions, review, sizing, split, supervisor, tasks
+from kandu.config import NOTIFY_EVENTS, Rules, load_config
 from kandu.flights import Flights, task_key
 from kandu.notify import Notifier
 from kandu.github import BoardItem, GitHubError, is_breaking
@@ -4705,3 +4705,192 @@ class CriteriaChangedTest(Base):
         self.runner.steps = [six_report(SHA1)]
         self.cycle()
         self.assertEqual([e["head_sha"] for e in self.events("review_finished")], [SHA1, SHA1])
+
+
+def chain_body(criteria, blocker=None):
+    """An issue as the splitter writes one: its criteria, then the task it waits on, if any."""
+    return (f"## Goal\nSave forms.\n\n## Acceptance criteria\n" + "".join(f"- [ ] {c}\n" for c in criteria) +
+            f"\n## Blocked by\n{f'#{blocker}' if blocker else 'none'}\n")
+
+
+class MovedCriterionTextTest(unittest.TestCase):
+    """How a moved criterion reads in the task it moved to, and where it goes in that task's body (#282)."""
+
+    def test_a_body_with_no_criteria_section_gets_one_with_the_criterion(self):
+        body = queen.with_criterion("## Goal\nSave forms.\n", "The guide shows the form.")
+        self.assertTrue(body.startswith("## Goal\nSave forms.\n"))
+        self.assertEqual(sizing.criteria_list(body), ["The guide shows the form."])
+
+    def test_the_new_section_goes_before_blocked_by_and_keeps_it(self):
+        body = queen.with_criterion("## Goal\nSave forms.\n\n## Blocked by\n#3\n", "The guide shows the form.")
+        self.assertEqual(sizing.criteria_list(body), ["The guide shows the form."])
+        self.assertLess(body.index("## Acceptance criteria"), body.index("## Blocked by"))
+        self.assertTrue(body.endswith("## Blocked by\n#3\n"))
+
+    def test_a_last_criterion_with_no_newline_keeps_its_line(self):
+        body = queen.with_criterion("## Acceptance criteria\n- [ ] Forms save.", "The guide shows the form.")
+        self.assertEqual(sizing.criteria_list(body), ["Forms save.", "The guide shows the form."])
+
+    def test_a_criterion_carried_to_another_repo_names_the_whole_task(self):
+        self.assertEqual(queen.carried("The guide shows the form.", "acme/web#1", "acme/docs"),
+                         "The guide shows the form. (carried from acme/web#1)")
+        self.assertEqual(queen.carried("The guide shows the form.", "acme/web#1", "acme/web"),
+                         "The guide shows the form. (carried from #1)")
+
+
+class DeferCriterionTest(Base):
+    """The queen moves a criterion only a later task can meet to that task, and the task can merge (#282)."""
+    ON_SIX = BLOCKER | {"criterion": 6, "body": "The guide does not show the form: only #4 writes the guide."}
+    LAST = ["The guide is written.", "The guide links every form."]
+    MOVED = "The guide shows the form. (carried from #1)"
+
+    def setUp(self):
+        super().setUp()
+        self.config.settings.supervisor.queen_max_retries = 3
+        self.github.add(1, status="Blocked", body=chain_body(SIX))
+        for number in (2, 3):
+            self.github.add(number, status="Backlog", body=chain_body([f"Slice {number} works."], number - 1))
+        self.github.add(4, status="Backlog", body=chain_body(self.LAST, 3))
+        self.github.add(5, status="Backlog", body=chain_body(["Unrelated."]))
+        self.github.open_pr(REPO, 1, SHA1)
+        self.store.record("task_finished", task=KEY, project="website", outcome="blocked")
+
+    def body(self, number):
+        return next(i.body for i in self.github.items if i.number == number)
+
+    def defer(self, n=6, on=f"{REPO}#4", events=None):
+        decision = {"task": KEY, "action": "defer_criterion", "criterion": n, "on": on,
+                    "note": "Only the last slice writes the guide."}
+        return self.sup._carry_out([decision], queen.all_events(self.store) if events is None else events)[0]
+
+    def test_the_criterion_moves_to_the_later_task_marked_as_carried_and_the_task_goes_back_to_review(self):
+        self.assertEqual(self.defer(), [])
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST + [self.MOVED])
+        self.assertIn("## Blocked by\n#3", self.body(4))  # the rest of the target is as it was
+        moved = self.events("criterion_moved")
+        self.assertEqual([(e["task"], e["on"], e["criterion"]) for e in moved], [(KEY, f"{REPO}#4", SIX[5])])
+        self.assertEqual([e["action"] for e in self.events("queen_decided")], ["defer_criterion"])
+        self.assertEqual(self.github.status(1), "In review")
+
+    def test_a_task_that_waits_on_it_directly_may_take_the_criterion(self):
+        self.assertEqual(self.defer(on=f"{REPO}#2"), [])
+        self.assertIn("The guide shows the form. (carried from #1)", sizing.criteria_list(self.body(2)))
+
+    def test_a_task_that_waits_on_it_only_by_githubs_blocked_by_relationship_may_take_the_criterion(self):
+        unrelated = next(i for i in self.github.items if i.number == 5)
+        unrelated.blocked_by = [{"repo": REPO, "number": 1}]  # its body still says "## Blocked by\nnone"
+        self.assertEqual(self.defer(on=f"{REPO}#5"), [])
+        self.assertEqual(sizing.criteria_list(self.body(5)), ["Unrelated.", self.MOVED])
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+
+    def test_a_chain_broken_by_an_issue_that_cannot_be_read_is_refused(self):
+        read = self.github.issue_text
+
+        def fails_on_the_middle(repo, number):
+            if number == 3:
+                raise GitHubError("HTTP 502")
+            return read(repo, number)
+        self.github.issue_text = fails_on_the_middle
+        before = {n: self.body(n) for n in (1, 4)}
+        self.assertEqual(self.defer(events=[]), [f"defer_criterion of {KEY}: {REPO}#4 does not wait on {KEY}"])
+        self.assertEqual({n: self.body(n) for n in (1, 4)}, before)
+
+    def test_each_refusal_says_why_and_changes_neither_issue(self):
+        self.github.open_issues.discard((REPO, 3))
+        before = {n: self.body(n) for n in range(1, 6)}
+        for on, n, why in ((KEY, 6, f"{KEY} is not another task"),
+                           (f"{REPO}#3", 6, f"{REPO}#3 is closed"),
+                           ("someone/else#4", 6, "someone/else#4 is in no registered project"),
+                           (f"{REPO}#5", 6, f"{REPO}#5 does not wait on {KEY}"),
+                           (f"{REPO}#4", 7, "its issue has no criterion 7"),
+                           (f"{REPO}#4", 0, "its issue has no criterion 0")):
+            self.assertEqual(self.defer(n=n, on=on, events=[]), [f"defer_criterion of {KEY}: {why}"])
+        self.assertEqual({n: self.body(n) for n in range(1, 6)}, before)
+        self.assertEqual((self.events("criterion_moved"), self.events("queen_decided")), ([], []))
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def test_a_refused_move_is_in_her_brief(self):
+        self.config.settings.supervisor.queen = True
+        reply = {"brief": "Moved the guide.", "decisions": [
+            {"task": KEY, "action": "defer_criterion", "criterion": 6, "on": f"{REPO}#5", "note": "n"}]}
+        self.runner.steps = [json.dumps(reply)]
+        self.cycle()
+        brief = self.events("queen_finished")[-1]["brief"]
+        self.assertIn(f"Refused: defer_criterion of {KEY}: {REPO}#5 does not wait on {KEY}", brief)
+
+    def test_a_move_cut_off_after_its_first_edit_is_finished_by_the_next_cycle_and_never_moved_twice(self):
+        edit = self.github.edit_issue
+
+        def fails_on_the_task(repo, number, title, body):
+            if number == 1:
+                raise GitHubError("HTTP 502")
+            edit(repo, number, title, body)
+        self.github.edit_issue = fails_on_the_task
+        self.assertEqual(self.defer(), [])
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST + [self.MOVED])
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX)
+        self.assertEqual(self.events("criterion_moved"), [])
+        self.github.edit_issue = edit
+        self.cycle()
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST + [self.MOVED])
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+        self.assertEqual(len(self.events("criterion_moved")), 1)
+        self.cycle()
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST + [self.MOVED])
+        self.assertEqual(len(self.events("criterion_moved")), 1)
+
+    def test_a_move_whose_first_edit_failed_is_carried_out_by_the_next_cycle(self):
+        edit = self.github.edit_issue
+        self.github.edit_issue = mock.Mock(side_effect=GitHubError("HTTP 502"))
+        self.assertEqual(self.defer(), [])
+        self.assertEqual((sizing.criteria_list(self.body(1)), sizing.criteria_list(self.body(4))), (SIX, self.LAST))
+        self.github.edit_issue = edit
+        self.cycle()
+        self.assertEqual((sizing.criteria_list(self.body(1)), sizing.criteria_list(self.body(4))), (SIX[:5], self.LAST + [self.MOVED]))
+
+    def test_it_has_a_limit_per_task(self):
+        self.config.settings.supervisor.queen_max_retries = 1
+        self.assertEqual(self.defer(), [])
+        refused = self.defer(n=5)
+        self.assertEqual(refused, [f"defer_criterion of {KEY}: its 1 defer_criterion steps are used up"])
+        self.assertEqual(len(self.events("loop_stopped")), 1)
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+
+    def test_the_user_hears_of_the_move_when_that_event_is_on(self):
+        self.defer()
+        message = notify.message_for(self.events("criterion_moved")[0], True)
+        self.assertEqual((message.kind, message.text, message.values),
+                         ("task_done", "criterion_moved", {"task": KEY, "on": f"{REPO}#4"}))
+        self.assertIn(message.kind, NOTIFY_EVENTS)  # the user turns it on or off with the rest of its kind
+
+    def test_the_whole_path_a_slice_stopped_on_a_criterion_its_last_dependent_builds_merges(self):
+        """A chain of four: #1 holds the guide's criterion that only #4 builds. The second review stops #1 on it, the
+        queen moves it to #4, and #1 is reviewed again on the same head and merges."""
+        self.github.items = [i for i in self.github.items if i.number != 1]
+        del self.github.prs[(REPO, 1)]
+        self.github.add(1, body=chain_body(SIX))
+        self.config.projects[0].auto_merge = True
+        not_fixed = [{"n": 1, "result": "not_fixed", "body": "still"}]
+        self.runner.steps = [self.worker_makes_pr(), six_report(SHA1, unmet={6}, findings=[self.ON_SIX]),
+                             self.worker_pushes(SHA2), report(SHA2, earlier=not_fixed)]
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.config.settings.supervisor.queen = True
+        runs = len(self.runner.runs)
+        reply = {"brief": "Only #4 writes the guide, so its criterion moves there.", "decisions": [
+            {"task": KEY, "action": "defer_criterion", "criterion": 6, "on": f"{REPO}#4",
+             "note": "Only the last slice writes the guide."}]}
+        five = json.loads(six_report(SHA2)) | {"criteria": [{"criterion": c, "result": "met"} for c in SIX[:5]]}
+        self.runner.steps = [json.dumps(reply), json.dumps(five), '{"result": "pass", "summary": "seen"}',
+                             '{"brief": "#1 merged; #2 can start next.", "decisions": []}']  # her look after the merge
+        self.cycle()
+        self.assertEqual(self.runner.steps, [])
+        self.assertIn("The guide does not show the form", self.runner.runs[runs].prompt)  # she read the review
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+        self.assertEqual(sizing.criteria_list(self.body(4)), self.LAST + [self.MOVED])
+        self.assertEqual([(e["round"], e["head_sha"]) for e in self.events("review_finished")],
+                         [(1, SHA1), (2, SHA2), (3, SHA2)])
+        self.assertEqual(self.github.merges, [SHA2])
+        self.assertEqual(self.github.status(1), "Done")
+        self.assertEqual(len(self.events("criterion_moved")), 1)

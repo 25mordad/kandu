@@ -5,8 +5,8 @@ Code decides when she wakes, so a quiet cycle costs no tokens, and code checks
 each decision before it happens. She can release a task from Backlog, send a
 stopped task back, send a worker back to a PR with her own order, have a
 checker find something out, open a new task, make a merge wait for another,
-answer a merge's questions for one head, park a note, accept a split proposal where the
-project lets her, or ask the user, also to drop a blocker
+answer a merge's questions for one head, move a criterion only a later task can meet to
+that task, park a note, accept a split proposal where the project lets her, or ask the user, also to drop a blocker
 the task does not need: only the user's yes takes it out of the issue. She
 cannot merge, deploy or pass a lock: the merge gate still decides.
 
@@ -17,12 +17,13 @@ that task again until the user has acted on it.
 import re
 
 from .github import BLOCKED_BY, HTML_COMMENT, ISSUE_REFERENCE, blockers_in
+from .sizing import CRITERIA, CRITERION
 
 # A task that ended asks nothing. The rest can come back, as the queen or the user sends the task on.
 ENDED = ("merged", "replaced", "pr_closed", "issue_closed", "stopped_by_user", "deploy_failed", "live_check_failed",
          "closed_while_waiting")
 RETRYABLE = ("failed", "blocked", "needs_info", "sizing_failed")
-LIMITED = ("retry", "rework", "verify", "new_task", "block_on")  # each one this often per task
+LIMITED = ("retry", "rework", "verify", "new_task", "block_on", "defer_criterion")  # each one this often per task
 SENT_ON = ("rework", "verify")  # code carries these out when it next drives the task
 LARGE = "Large"
 HIGH = "High"
@@ -234,6 +235,50 @@ def without_blocker(body, repo, key):
         lines.append(line)
     text = "\n".join(lines) or "none"
     return BLOCKED_BY.sub(lambda _: f"## Blocked by\n{text}\n\n", body, count=1)
+
+
+def carried(text, task, repo):
+    """A criterion as it reads in the task it moved to: marked as carried from `task`, by `#n` within one repo."""
+    other, _, number = task.partition("#")
+    return f"{text} (carried from {f'#{number}' if other == repo else task})"
+
+
+def with_criterion(body, text):
+    """The issue's body with `text` added as the last of its acceptance criteria. Adds the section if it has none."""
+    body = body or ""
+    line = f"- [ ] {text}\n"
+    section = CRITERIA.search(body)
+    if section is None:
+        blocked = BLOCKED_BY.search(body)
+        at = blocked.start() if blocked else len(body)
+        head = body[:at].rstrip()
+        return f"{head}\n\n## Acceptance criteria\n{line}\n" + (body[at:] if blocked else "")
+    found = list(CRITERION.finditer(body, section.start(1), section.end(1)))
+    at = found[-1].end() + 1 if found else section.start(1) + 1
+    if at > len(body):
+        return f"{body}\n{line}"
+    return body[:at] + line + body[at:]
+
+
+def without_criterion(body, text):
+    """The issue's body with its first acceptance criterion that reads `text` taken out, the rest left in place."""
+    section = CRITERIA.search(body or "")
+    if section is None:
+        return body
+    for found in CRITERION.finditer(body, section.start(1), section.end(1)):
+        if found.group(1).strip() == text:
+            end = found.end() + 1 if body[found.end():found.end() + 1] == "\n" else found.end()
+            return body[:found.start()] + body[end:]
+    return body
+
+
+def pending_moves(events):
+    """Each criterion move code started and has not finished, oldest first: an edit that failed is finished by the
+    next cycle."""
+    def move(event):
+        return event["task"], event["on"], event["criterion"]
+    return [e for i, e in enumerate(events) if e["type"] == "criterion_move_started"
+            and not any(later["type"] == "criterion_moved" and move(later) == move(e) for later in events[i + 1:])]
 
 
 def drop_asks(events):

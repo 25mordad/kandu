@@ -3,6 +3,8 @@ import re
 import unittest
 from pathlib import Path
 
+from kandu import queen
+
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = ROOT / "prompts"
 
@@ -59,6 +61,15 @@ class TemplatesTest(unittest.TestCase):
         self.assertIn("`drop_blocker` asks the user to drop one blocker", text)
         self.assertIn("Use it only for a blocker the task does not need", text)
         self.assertIn('"action": "drop_blocker", "on": "owner/repo#5"', text)
+
+    def test_the_queen_approves_only_what_the_approval_code_takes(self):
+        text = (PROMPTS / "queen.md").read_text(encoding="utf-8")
+        self.assertIn("`approve` only a head with no open blocker", text)
+        self.assertIn("a blocker on a criterion only a later task can meet: `defer_criterion`", text)
+        self.assertIn('"action": "defer_criterion", "criterion": 6, "on": "owner/repo#9"', text)
+        pr = {"state": "OPEN", "headRefOid": "abc"}
+        self.assertEqual(queen.why_no_approval(pr, {"blockers": 1, "criteria_met": True}, "abc"), "a blocker is open")
+        self.assertIsNone(queen.why_no_approval(pr, {"blockers": 0, "criteria_met": True}, "abc"))
 
     def test_pr_template_states_the_blast_radius(self):
         self.assertEqual(headings(PROMPTS / "templates" / "pr.md"), ["Summary", "Evidence", "Blast radius"])

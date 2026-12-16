@@ -2213,6 +2213,11 @@ class Supervisor:
                 if why is not None:
                     refused.append(f"drop_blocker of {task}: {why}")
                     continue
+            if action == "defer_criterion":
+                why = self._defer_criterion(project, item, task, decision)
+                if why is not None:
+                    refused.append(f"defer_criterion of {task}: {why}")
+                    continue
             if action == "accept_split":
                 why = self._accept_split(project, task, decision)
                 if why is not None:
@@ -2314,6 +2319,81 @@ class Supervisor:
         events.append(self.store.record("blocker_drop_asked", task=task, project=project.name, blocker=blocker,
                                         reason=decision["note"]))
         return None
+
+    def _defer_criterion(self, project, item, task, decision):
+        """Her move of a criterion only a later task can meet: it leaves the task's acceptance criteria and is added to
+        the later task's, marked as carried from the task. Code checks the move first. Returns why not, or None.
+
+        The move is recorded before either issue is edited, so an edit that fails is finished by the next cycle."""
+        on, n = decision["on"], decision["criterion"]
+        repo, _, number = on.partition("#")
+        if on == task or not repo or not number.isdigit():
+            return f"{on} is not another task"
+        if not any(repo in p.repos for p in self.config.projects):
+            return f"{on} is in no registered project"
+        if not self._is_open(on):
+            return f"{on} is closed"
+        if not self._waits_on(on, task):
+            return f"{on} does not wait on {task}"
+        criteria = sizing.criteria_list(self.github.issue_text(item.repo, item.number)["body"])
+        if not 1 <= n <= len(criteria):
+            return f"its issue has no criterion {n}"
+        move = self.store.record("criterion_move_started", task=task, project=project.name, on=on, n=n,
+                                 criterion=criteria[n - 1])
+        self._finish_move(move, {task: (project, item)})
+        return None
+
+    def _waits_on(self, key, task):
+        """True when `key` waits on `task`, directly or through other tasks, by its `## Blocked by` or GitHub's
+        relationships."""
+        target, seen, todo = queen._pair(task), set(), [queen._pair(key)]
+        while todo:
+            pair = todo.pop()
+            if pair in seen:
+                continue
+            seen.add(pair)
+            try:
+                text = self.github.issue_text(*pair)
+            except GitHubError:
+                continue
+            blockers = blockers_in(text["body"], pair[0]) + [(b["repo"], int(b["number"]))
+                                                             for b in text.get("blocked_by") or ()]
+            if target in blockers:
+                return True
+            todo += blockers
+        return False
+
+    def _finish_moves(self):
+        """Finishes each criterion move an edit cut short. A move is never made twice: each edit checks first."""
+        moves = queen.pending_moves(queen.all_events(self.store))
+        if moves:
+            items = {f"{item.repo}#{item.number}": (project, item) for project, item in self._board_items()}
+            for move in moves:
+                self._finish_move(move, items)
+
+    def _finish_move(self, move, items):
+        """Adds the criterion to the later task unless it already holds it, then takes it out of the task unless it is
+        already out, then records the move. A task its review stopped goes back to review on its head. An edit that
+        fails leaves the move for the next cycle."""
+        task, on, text = move["task"], move["on"], move["criterion"]
+        repo, number = queen._pair(task)
+        other, other_number = queen._pair(on)
+        mark = queen.carried(text, task, other)
+        try:
+            target = self.github.issue_text(other, other_number)
+            if mark not in sizing.criteria_list(target["body"]):
+                self.github.edit_issue(other, other_number, target["title"], queen.with_criterion(target["body"], mark))
+            own = self.github.issue_text(repo, number)
+            if text in sizing.criteria_list(own["body"]):
+                self.github.edit_issue(repo, number, own["title"], queen.without_criterion(own["body"], text))
+        except GitHubError:
+            return  # the move stays pending, and the next cycle finishes it
+        self.store.record("criterion_moved", task=task, project=move["project"], on=on, criterion=text)
+        if task in items:
+            project, item = items[task]
+            pr = self.github.find_pr(item.repo, item.number)
+            if item.status == BLOCKED and pr is not None and pr["state"] == "OPEN":
+                self.github.set_status(project.board, item.url, IN_REVIEW)
 
     def _queen_approve(self, project, item, task, decision):
         """Her yes to one head answers its questions and its door, on a project whose switch lets it. While the switch
@@ -2548,6 +2628,7 @@ class Supervisor:
                 self._close_specs()
                 self._close_closed_cards()
                 self._end_closed_waiting()
+                self._finish_moves()
                 self._size_backlog()
                 self._watch_main()
                 self._tell_stuck_cards()

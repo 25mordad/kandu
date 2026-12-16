@@ -8,7 +8,7 @@ import json
 import re
 from pathlib import Path
 
-from . import reference, sizing
+from . import queen, reference, sizing
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR
 from .review import CODE_FENCE
 
@@ -24,7 +24,7 @@ KANDU_ONLY = ["Bash(git merge *)", "Bash(git pull *)", "Bash(git rebase *)", "Ba
               "Bash(gh pr edit *)", "Bash(gh pr merge *)"]
 LIVE_RESULTS = ("pass", "fail")
 QUEEN_ACTIONS = ("release", "retry", "rework", "verify", "new_task", "block_on", "approve", "ask_user", "park",
-                 "drop_blocker", "accept_split")
+                 "drop_blocker", "accept_split", "defer_criterion")
 CHECK_RESULTS = ("pass", "fail", "unclear")
 TEST_TAIL_CHARS = 4000  # how much of the end of a failed test run before review the reviewer's prompt holds
 NEW_TASK_FIELDS = ("title", "body", "priority", "kind", "size")
@@ -36,7 +36,7 @@ QUEEN_SCHEMA = {
         "decisions": {"type": "array", "items": {
             "type": "object", "required": ["task", "action", "note"], "additionalProperties": False, "properties": {
                 "task": {"type": "string"}, "action": {"enum": list(QUEEN_ACTIONS)}, "note": {"type": "string"},
-                "finding": {"type": "integer"}, "head_sha": {"type": "string"}, "on": {"type": "string"},
+                "finding": {"type": "integer"}, "criterion": {"type": "integer"}, "head_sha": {"type": "string"}, "on": {"type": "string"},
                 "blocks": {"type": "boolean"}, "proposal": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"},
                 **{name.lower(): {"enum": list(values)} for name, values in BOARD_FIELDS.items()}}}},
     },
@@ -353,7 +353,7 @@ def queen_prompt(events, projects, steps, step_limit, language, today, debts=(),
     `candidates` holds (task, issue text) of each task she may release; `stopped` holds, for each stopped or
     waiting task, its `task`, `issue` text, `pr` text or None, and `last_run`: what its last run ended with."""
     facts = [f"- Today: {today}", f"- Language of the brief: {language}",
-             f"- Each of {', '.join(f'`{a}`' for a in ('retry', 'rework', 'verify', 'new_task', 'block_on'))} "
+             f"- Each of {', '.join(f'`{a}`' for a in queen.LIMITED)} "
              f"may be taken {step_limit} times per task",
              f"- `drop_blocker` is {'on' if drop_blockers else 'off: code refuses it, so do not use it'}"]
     parts = [_read("queen.md"), "## This look", *facts, "## Projects", "```json",
@@ -433,6 +433,9 @@ def parse_queen_report(text):
             raise ReplyError("a block_on decision has no task it waits on")
         if decision["action"] == "drop_blocker" and not isinstance(decision.get("on"), str):
             raise ReplyError("a drop_blocker decision names no blocker")
+        if decision["action"] == "defer_criterion" and (type(decision.get("criterion")) is not int
+                                                        or not isinstance(decision.get("on"), str)):
+            raise ReplyError("a defer_criterion decision needs its criterion and the task it moves to in on")
         if decision["action"] == "accept_split" and not isinstance(decision.get("proposal"), str):
             raise ReplyError("an accept_split decision names no proposal")
         if decision["action"] == "new_task" and not all(isinstance(decision.get(name), str) and decision[name].strip()
