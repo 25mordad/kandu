@@ -46,6 +46,7 @@ state/
 |---|---|
 | `supervisor_woke` | none |
 | `supervisor_slept` | `reason`, `next_wake`, `limit_ends`: when the limit the sleep is for ends, as an ISO time: Claude's reset of the 5-hour or weekly usage, the start of the weekly pace's next day, or local midnight for the queen's daily token limit; `null` when the sleep is for no limit or its end is not known. Events written before it have no `limit_ends` |
+| `cycle_goes_on` | `reason`, `waiting`: the cycle's time ran out while the tasks in `waiting` (their keys) still had work, so the next cycle starts at once |
 | `queen_decided` | `task`, `project`, `action`, `note`; `bring_base: true` only on a `rework` that orders the base merged in first |
 | `notes_sized` | `task`, `project`, `run_id`, `head_sha`, `notes` |
 | `debt_reported` | `task`, `project`, `finding`, `title`, `body`, `size`, `reason` |

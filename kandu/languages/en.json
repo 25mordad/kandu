@@ -720,6 +720,8 @@
   "ins_supervisor_auto_revert_hint": "Must stay off: Kandu only reports breakage.",
   "ins_supervisor_unreachable_alert_hours": "Machine silent before you hear (hours)",
   "ins_supervisor_unreachable_alert_hours_hint": "A machine that has not answered this long while tasks wait for it: you hear once.",
+  "ins_supervisor_back_to_back": "Start the next cycle at once while work waits",
+  "ins_supervisor_back_to_back_hint": "On: a cycle whose time ran out while tasks it took up still have work starts the next one at once, not at the next wake, if it started at least one agent and no limit, stop or pause holds the work. Off by default.",
   "ins_bazras_at": "{{Bazras}}'s hour",
   "ins_bazras_at_hint": "When {{bazras}} looks at each project each day, HH:MM, unless the project sets its own hour.",
   "ins_upstream_enabled": "Check for updates",

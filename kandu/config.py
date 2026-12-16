@@ -140,6 +140,7 @@ class Supervisor:
     # A task's `Reference` into another registered project's repo reaches its runs as a read-only copy of the named
     # paths (DESIGN §9). Off until the user turns it on.
     reference_copy: bool = False
+    back_to_back: bool = False     # a cycle whose time ran out while work waits starts the next at once (DESIGN §6)
 
 
 @dataclass
@@ -1446,6 +1447,7 @@ INSTALL_SETTINGS = {
     "supervisor.auto_merge": ("bool", None),
     "supervisor.auto_revert": ("bool", None),
     "supervisor.unreachable_alert_hours": ("int", None),
+    "supervisor.back_to_back": ("bool", None),
     "bazras.at": ("clock", None),
     "upstream.enabled": ("bool", None),
     "upstream.remote": ("git", None),

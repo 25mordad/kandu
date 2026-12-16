@@ -24,6 +24,7 @@ TASK_FIELDS = ("task", "project")
 EVENT_FIELDS = {
     "supervisor_woke": (),
     "supervisor_slept": ("reason", "next_wake", "limit_ends"),
+    "cycle_goes_on": ("reason", "waiting"),  # the cycle's time ran out while work waits: the next one starts at once
     "task_picked": TASK_FIELDS,
     "phase_changed": TASK_FIELDS + ("phase",),
     "decision": TASK_FIELDS + ("decision", "reason"),
