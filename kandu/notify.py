@@ -54,6 +54,9 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "limit_queen_daily": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
           "main_green": DONE, "order_left_waiting": FOR_YOUR_INFO}  # Everything else stops work: STUCK.
 
+# With a daily digest on, what waits for the user while work goes on is not sent at once: the digest groups it (digest.py).
+FOR_THE_DIGEST = ("split", "drop_asked", "pr_held")
+DIGEST = "digest"  # the kind of the digest's own `notification_sent`
 
 
 def messages(language, theme=themes.DEFAULT, local_dir=None):
@@ -257,8 +260,9 @@ class Telegram:
 
 class Notifier:
     def __init__(self, store, adapter, events, language, queen=False, buttons=False, theme=themes.DEFAULT,
-                 local_dir=None, watched_repos=()):
+                 local_dir=None, watched_repos=(), digest=False):
         self.queen = queen
+        self.digest = digest  # a daily digest goes (`notify.digest_at`), so some messages wait for it
         # The repos of projects watched by another system (`watched_elsewhere`): their tasks' events stay in the
         # event log, which that system reads, and the user hears nothing of them from Kandu.
         self.watched_repos = frozenset(watched_repos)
@@ -311,7 +315,7 @@ class Notifier:
                               self.local_dir)
 
     def tell(self, message):
-        if message.kind not in self.events:
+        if message.kind not in self.events or (self.digest and message.text in FOR_THE_DIGEST):
             return
         with self._lock:
             try:
@@ -337,4 +341,5 @@ def notifier_for(settings, store, local_dir=None, projects=()):
     adapter = Telegram(notify.telegram.bot_token_env, notify.telegram.chat_id_env)
     return Notifier(store, adapter, notify.events, notify.language or settings.language, settings.supervisor.queen,
                     getattr(notify.telegram, "buttons", False), themes.chosen(settings.dashboard.theme, local_dir),
-                    local_dir, [repo for p in projects if p.watched_elsewhere for repo in p.repos])
+                    local_dir, [repo for p in projects if p.watched_elsewhere for repo in p.repos],
+                    digest=bool(getattr(notify, "digest_at", "")))

@@ -86,6 +86,8 @@ state/
 | `question_answered` | `task`, `project`, `head_sha`, `question`, `answer` |
 | `notification_sent` | `kind`, `key` |
 | `notification_failed` | `kind`, `key`, `reason` |
+| `digest_skipped` | `day`: nothing waited for the user at `notify.digest_at`, so no digest went that day. A digest that went is a `notification_sent` of kind `digest`, key `digest:<day>` |
+| `stop_kept` | `since`: the user keeps the stop that began then, so no digest goes only to show it |
 | `project_paused` | `project` |
 | `project_resumed` | `project` |
 | `machine_down` | `machine`, `since`: the machine stopped answering; an outage starts |

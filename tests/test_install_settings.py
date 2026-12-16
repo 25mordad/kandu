@@ -24,6 +24,7 @@ NODE = shutil.which("node")
 CHANGES = {
     "notify.language": ("fa", lambda s: s.notify.language),
     "notify.adapter": ("none", lambda s: s.notify.adapter),
+    "notify.digest_at": ("08:30", lambda s: s.notify.digest_at),
     "github.account": ("acme-org", lambda s: s.github.account),
     "github.sync_every_minutes": ("15", lambda s: s.github.sync_every_minutes),
     "claude.models.worker": ("claude-opus-5-5", lambda s: s.claude.models.get("worker")),
@@ -106,6 +107,12 @@ class ChangeTest(Base):
         self.assertEqual(models.get("live_check"), "claude-sonnet-5-5")
         self.assertNotIn("    splitter: claude-sonnet-5-5", self.file())
 
+    def test_an_empty_digest_hour_turns_the_digest_off(self):
+        self.assertEqual(self.change([("notify.digest_at", "08:30")])[0], 200)
+        self.assertEqual(load_config(self.local).settings.notify.digest_at, "08:30")
+        self.assertEqual(self.change([("notify.digest_at", "")])[0], 200)
+        self.assertEqual(load_config(self.local).settings.notify.digest_at, "")
+
     def test_only_the_changed_line_differs(self):
         before = self.file().splitlines()
         self.assertEqual(self.change([("supervisor.max_parallel_sizers", "2")])[0], 200)
@@ -142,6 +149,7 @@ class RefusedTest(Base):
         self.assert_refused([("dashboard.port", "99999")], "between 1 and 65535")
         self.assert_refused([("github.owners", "someone-else")], "is not in github.owners")
         self.assert_refused([("bazras.at", "7am")], "bazras.at")
+        self.assert_refused([("notify.digest_at", "8am")], "notify.digest_at")
         self.assert_refused([("upstream.enabled", "true")], "upstream.project")
         self.assert_refused([("agent_memory.max", "lots")], "agent_memory.max")
         self.assert_refused([("agent_memory.high", "8G")], "not be more than agent_memory.max")

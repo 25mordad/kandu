@@ -120,6 +120,7 @@ class Notify:
     telegram: Telegram | None = None
     events: list[str] = field(default_factory=lambda: list(NOTIFY_EVENTS))
     language: str | None = None    # the language of notifications only; without it, top-level `language`
+    digest_at: str = ""            # when the daily digest of what waits for the user goes, HH:MM here; empty: none goes
 
 
 @dataclass
@@ -485,6 +486,8 @@ def _check_settings(s, problems):
         problems.append("notify.telegram: required when notify.adapter is telegram")
     for event in s.notify.events:
         _check_one_of(event, NOTIFY_EVENTS, "notify.events", problems)
+    if s.notify.digest_at and not CLOCK.fullmatch(s.notify.digest_at):
+        problems.append(f"notify.digest_at: must be HH:MM, or empty for no digest, got {s.notify.digest_at!r}")
     if s.notify.language is not None:
         _check_language(s.notify.language, "notify.language", problems)
 
@@ -1434,6 +1437,7 @@ INSTALL_SETTINGS = {
     "dashboard.theme": ("theme", None),  # a theme present and whole (theme.py)
     "notify.language": ("language", None),  # the languages with a file (text.py)
     "notify.adapter": ("choice", ("telegram", "none")),
+    "notify.digest_at": ("clock_off", None),  # HH:MM, or empty: no daily digest
     "github.account": ("login", None),
     "github.owners": ("logins", None),
     "github.sync_every_minutes": ("int", None),
@@ -1520,7 +1524,9 @@ def _read_install_value(key, raw, problems, local_dir=DEFAULT_LOCAL_DIR):
         if "\n" in value:
             problems.append(f"{key}: must be one line")
         return value or None  # empty takes the line out: back to the default
-    patterns = {"login": GITHUB_LOGIN, "clock": CLOCK, "git": GIT_NAME, "address": BIND_ADDRESS}
+    if kind == "clock_off" and not value:
+        return ""  # an hour that may be left empty: the thing it times is off
+    patterns = {"login": GITHUB_LOGIN, "clock": CLOCK, "clock_off": CLOCK, "git": GIT_NAME, "address": BIND_ADDRESS}
     if not patterns[kind].fullmatch(value) or value.startswith("-"):
         problems.append(f"{key}: not a valid value: {value!r}")
     return value
