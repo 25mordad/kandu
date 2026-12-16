@@ -55,6 +55,7 @@ state/
 | `queen_step_done` | `task`, `project`, `action`, `decided`, `result`, `summary`, `head_sha`, `run_id` |
 | `queen_opened` | `task`, `project`, `url` |
 | `loop_stopped` | `task`, `project`, `action`, `reason` |
+| `queen_refused` | `task`, `project`, `action`, `head_sha`, `reason` |
 | `task_picked` | `task`, `project` |
 | `phase_changed` | `task`, `project`, `phase` |
 | `decision` | `task`, `project`, `decision`, `reason` |

@@ -907,6 +907,7 @@
   "queen_step_done": "قدم {{queen}} انجام شد",
   "queen_opened": "{{queen}} تسک تازه باز کرد",
   "loop_stopped": "{{queen}} دور خودش چرخید و تسک متوقف شد",
+  "queen_refused": "کندو تأیید {{queen}} را نپذیرفت",
   "queen's rework": "کار دوباره به دستور {{queen}}",
   "queen's check": "بررسی به دستور {{queen}}",
   "it is Done": "تسک تمام شده است",
