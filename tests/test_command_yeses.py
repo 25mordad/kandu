@@ -1,4 +1,4 @@
-"""The `kandu` command's tools for the board's yeses: splits, held tasks, send back and drop blocker.
+"""The `kandu` command's tools for the board's yeses: splits, held tasks, send back, drop blocker and the merge yes.
 
 Each proposes, then acts on its proposal's fingerprint, keyed and logged with the caller, as Didban or the
 dashboard's buttons do and refused where they refuse."""
@@ -239,6 +239,72 @@ class DropBlockerTest(YesBase):
         self.assertIn("no longer the one", self.refused("drop_blocker", WAITING, "--blocker", f"{REPO}#2",
                                                         "--key", "x-1", "--fingerprint", seen))
         self.assertIsNone(self.store.last_event("blocker_dropped", task=WAITING))
+
+
+
+REVIEWED = f"{REPO}#1"  # in In review, with PR #7 at head abc
+
+
+class ApproveMergeTest(YesBase):
+    def review(self, head="abc", blockers=0, criteria_met=True):
+        self.event("review_finished", run_id="r-1", round=1, head_sha=head, findings=0, blockers=blockers,
+                   door="two-way", criteria_met=criteria_met, user_brief="", wait_for_user=[])
+
+    def approvals(self):
+        return [e for day in self.store.days() for e in self.store.events(day) if e["type"] == "user_approved"]
+
+    def move_head(self, head):
+        self.remote.pr["headRefOid"] = head
+        Mirror(self.remote, self.mirror_dir).refresh_repo(REPO)
+
+    def test_a_proposal_names_the_reviewed_head_and_changes_nothing(self):
+        self.review()
+        answer = self.ok("approve_merge", REVIEWED, "--key", "m-1")
+        self.assertEqual((answer["proposal"]["task"], answer["proposal"]["pr"], answer["proposal"]["head"]),
+                         (REVIEWED, 7, "abc"))
+        self.assertTrue(answer["fingerprint"])
+        self.assertEqual((self.approvals(), self.cycles, self.calls_logged()), ([], [], []))
+
+    def test_confirm_approves_that_head_as_the_dashboards_button_does(self):
+        self.review()
+        made = self.confirm("approve_merge", REVIEWED, caller="planner")
+        self.assertEqual((made["id"], made["head"]), (REVIEWED, "abc"))
+        self.assertEqual([(e["task"], e["head_sha"]) for e in self.approvals()], [(REVIEWED, "abc")])
+        self.assertEqual(self.cycles, [1])
+        self.assertEqual([(e["tool"], e["caller"], e["target"]) for e in self.calls_logged()],
+                         [("approve_merge", "planner", REVIEWED)])
+
+    def test_what_the_dashboard_refuses_is_refused_with_its_reason(self):
+        seen = self.ok("approve_merge", REVIEWED, "--key", "m-1")["fingerprint"]
+        self.assertIn("this head has no review",
+                      self.refused("approve_merge", REVIEWED, "--key", "m-1", "--fingerprint", seen))
+        self.review(blockers=1)
+        seen = self.ok("approve_merge", REVIEWED, "--key", "m-2")["fingerprint"]
+        self.assertIn("a blocker is open",
+                      self.refused("approve_merge", REVIEWED, "--key", "m-2", "--fingerprint", seen))
+        seen = self.ok("approve_merge", f"{REPO}#2", "--key", "m-3")["fingerprint"]
+        self.assertIn("this task has no PR",
+                      self.refused("approve_merge", f"{REPO}#2", "--key", "m-3", "--fingerprint", seen))
+        self.assertEqual((self.approvals(), self.cycles, self.calls_logged()), ([], [], []))
+
+    def test_a_stale_fingerprint_or_a_moved_head_is_refused(self):
+        self.review()
+        seen = self.ok("approve_merge", REVIEWED, "--key", "m-1")["fingerprint"]
+        self.assertIn("no longer the one", self.refused("approve_merge", REVIEWED, "--key", "m-1",
+                                                        "--fingerprint", "0" * 64))
+        self.move_head("def")
+        self.review(head="def")
+        self.assertIn("no longer the one", self.refused("approve_merge", REVIEWED, "--key", "m-1",
+                                                        "--fingerprint", seen))
+        self.assertEqual((self.approvals(), self.cycles), ([], []))
+
+    def test_the_same_key_gives_the_first_result_and_other_input_is_refused(self):
+        self.review()
+        seen = self.ok("approve_merge", REVIEWED, "--key", "m-1")["fingerprint"]
+        first = self.ok("approve_merge", REVIEWED, "--key", "m-1", "--fingerprint", seen)
+        self.assertEqual(self.ok("approve_merge", REVIEWED, "--key", "m-1", "--fingerprint", seen), first)
+        self.assertIn("was used for another call", self.refused("approve_merge", f"{REPO}#2", "--key", "m-1"))
+        self.assertEqual((len(self.approvals()), len(self.calls_logged())), (1, 1))
 
 
 if __name__ == "__main__":

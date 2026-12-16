@@ -8,7 +8,7 @@ A read tool holds no logic of its own: it calls what the dashboard or the existi
 Kandu's copy of GitHub and its own records, never GitHub itself. A write tool calls what Didban's command calls,
 with an idempotency key (`--key`), and logs each change with the caller's name (`--caller`, `cli` by default);
 `create_task`, the board's yeses (`split_approve`, `split_change`, `split_decline`, `release_held`, `send_back`,
-`drop_blocker`) and `release`, `remove_project`, `bug_report`, `close_upstream_issue` and `handoff` only propose
+`drop_blocker`, `approve_merge`) and `release`, `remove_project`, `bug_report`, `close_upstream_issue` and `handoff` only propose
 until given their proposal's fingerprint; the release, the report and the upstream issue reach GitHub itself, as
 Didban's commands do. Its answer is short: ids, states,
 one line, links. No answer holds a token, a host, a path or another value of the private config: each one found is
@@ -778,6 +778,25 @@ def drop_blocker(install, args):
     return confirmed(install, args, propose, act)
 
 
+def approve_merge(install, args):
+    """The merge yes, through the dashboard's own approval: the supervisor merges on its own rules, as after a click."""
+    def propose():
+        seen = _dashboard(lambda: install.write_api().reviews({}, *_parts(args.task)))
+        pr = seen["pr"]
+        if pr is None:
+            return {"task": args.task, "pr": None}
+        return {"task": args.task, "pr": pr["number"], "url": pr["url"], "head": pr["head_sha"],
+                "approved": pr["approved"], "can_approve": pr["can_approve"], "why_not": pr["why_not"],
+                "holds": seen["holds"]}
+
+    def act(proposal, done):
+        approved = _dashboard(lambda: install.write_api().approve({"head": [proposal.get("head")]},
+                                                                  *_parts(args.task)))
+        return done({"id": args.task, "head": approved["approved"], "line": f"merge yes given to {approved['approved']}",
+                     "cycle_started": approved["cycle_started"]}, args.task)
+    return confirmed(install, args, propose, act)
+
+
 # The yeses of Kandu itself and of a project's removal, reports and hand-offs, proposed first as the board's are.
 
 def release_(install, args):
@@ -879,6 +898,8 @@ WRITE_TOOLS = {
     "release_held": (release_held, "propose, then release a held task to be sized again"),
     "send_back": (send_back, "propose, then send a stopped task back to work, as the dashboard's button does"),
     "drop_blocker": (drop_blocker, "propose, then drop a blocker the queen asked to drop, as the dashboard's button does"),
+    "approve_merge": (approve_merge, "propose a task's reviewed head, then give it the merge yes, as the dashboard's "
+                                     "approve button does"),
     "release": (release_, "propose Kandu's next version and changelog entry, then open the release PR on the private "
                           "copy"),
     "remove_project": (remove_project, "propose what a project's removal removes and what stays, then remove it from "
@@ -889,7 +910,7 @@ WRITE_TOOLS = {
                                                    "Done, then post it and close the issue"),
     "handoff": (handoff_, "propose a job, on stdin, for Zanbourdar or a project's Kanduban, then hand it over"),
 }
-YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker")
+YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker", "approve_merge")
 PROPOSING = (*YESES, "release", "remove_project", "bug_report", "close_upstream_issue", "handoff")
 
 
