@@ -243,9 +243,14 @@ class FakeRunner:
         self.heads_at_merge = {}
         self.failure_names = []  # what the failing test run's log names
         self.test_output = ""  # what every test run's log holds
+        self.before_command = None
+        self.stopped_all = False
 
     def test_failures(self, log_name):
         return list(self.failure_names)
+
+    def stop_all(self):
+        self.stopped_all = True
 
     def log_text(self, log_name):
         return self.test_output
@@ -647,7 +652,37 @@ class QueenStepsTest(Base):
         self.runner.steps = [self.reply_none()]
         self.cycle()
         self.assertIn("the pre-push hook failed on main", self.runner.runs[0].prompt)
-        self.assertIn('"stopped_for_a_loop": false', self.runner.runs[0].prompt)
+        self.assertIn('"stopped_for_a_loop":false', self.runner.runs[0].prompt)
+
+    def test_a_waiting_task_with_nothing_new_is_one_line_after_her_first_look_of_the_day(self):
+        stopped = [KEY, "acme-org/website#2"]
+        today = self.store.today()
+        look = {"type": "queen_finished", "ts": f"{today}T08:00:00+00:00"}
+        news = [{"type": "decision", "task": "acme-org/website#2"}]
+        self.assertEqual(queen.in_full([look], news, stopped, today), {"acme-org/website#2"})
+        self.assertEqual(queen.in_full([], news, stopped, today), set(stopped))  # never looked: all in full
+        yesterday = dict(look, ts="2000-01-01T08:00:00+00:00")
+        self.assertEqual(queen.in_full([yesterday], news, stopped, today), set(stopped))  # first look of the day
+        texts = agents._queen_texts([], [{"task": KEY, "last_note": "Waits for\nthe user."}])
+        self.assertIn(f"- {KEY}: your last note: Waits for the user.", texts)
+        self.assertNotIn("## Stopped and waiting tasks", texts)
+
+    def test_a_look_that_could_not_finish_read_no_texts(self):
+        today = self.store.today()
+        good = {"type": "queen_finished", "ts": f"{today}T08:00:00+00:00", "brief": "All fine."}
+        moved = {"type": "decision", "task": KEY}
+        failed = {"type": "queen_finished", "ts": f"{today}T09:00:00+00:00", "brief": f"{queen.COULD_NOT_FINISH}: x."}
+        self.assertEqual(queen.in_full([good, moved, failed], [], [KEY], today), {KEY})
+
+    def test_news_of_a_project_with_no_task_is_news_of_its_tasks(self):
+        today = self.store.today()
+        look = {"type": "queen_finished", "ts": f"{today}T08:00:00+00:00", "brief": "All fine."}
+        changed = {"type": "project_setting_changed", "project": "website", "setting": "s", "old": 1, "new": 2}
+        noise = {"type": "check_due", "project": "website"}
+        stopped = [KEY, "acme-org/other#1"]
+        owners = {KEY: "website", "acme-org/other#1": "other"}
+        self.assertEqual(queen.in_full([look], [changed], stopped, today, owners), {KEY})
+        self.assertEqual(queen.in_full([look], [noise], stopped, today, owners), set())
 
     def test_a_blocker_is_added_under_its_heading(self):
         self.assertEqual(queen.with_blocker("## Blocked by\nnone\n\n## Notes\nx", REPO, f"{REPO}#4"),
@@ -783,6 +818,7 @@ class PausedOnTheDashboardTest(Base):
 
     def test_it_gets_no_end_check(self):
         self.sup.merged["website"] = 2
+        self.store.record("check_due", project="website")
         self.sup._check_project = mock.Mock(return_value=[])
         self.store.pause_project("website")
         self.sup._end_checks()
@@ -1110,6 +1146,26 @@ class QueenTest(Base):
                 self.assertEqual(refused, [f"approve of {REPO}#1: the user answers this project's one-way merges"])
         self.assertIsNone(self.store.last_event("queen_approved"))
 
+    def test_her_yes_waits_for_the_users_answer_to_her_own_question_on_that_head(self):
+        self.answers_one_way()
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()
+        self.store.record("queen_decided", task=f"{REPO}#1", project="website", action="ask_user", note="Approve?")
+        refused, _ = self.sup._carry_out([self.approve()], [])
+        self.assertEqual(len(refused), 1)
+        self.assertIn("you asked the user about this head", refused[0])
+        self.assertIsNone(self.store.last_event("queen_approved"))
+        self.store.record("user_resumed", task=f"{REPO}#1", project="website", to="In review")
+        refused, _ = self.sup._carry_out([self.approve()], [])
+        self.assertEqual(refused, [])  # the user answered
+
+    def test_a_new_head_frees_her_yes_from_a_question_on_the_old_one(self):
+        events = [{"type": "review_finished", "task": "t", "head_sha": "a"},
+                  {"type": "queen_decided", "task": "t", "action": "ask_user", "ts": "x"},
+                  {"type": "review_finished", "task": "t", "head_sha": "b"}]
+        self.assertIsNone(queen.her_open_ask(events, "t", "b"))
+        self.assertIsNotNone(queen.her_open_ask(events[:2], "t", "a"))
+
     def test_while_it_is_off_her_yes_to_a_head_with_nothing_for_the_user_is_kept(self):
         self.github.open_pr(REPO, 1, SHA1)
         self.store.record("review_finished", task=f"{REPO}#1", project="website", run_id="r", round=1,
@@ -1424,7 +1480,7 @@ class QueenTest(Base):
         self.cycle()
         self.assertIsNone(self.runner.runs[0].allowed)
         self.assertEqual((self.runner.runs[1].allowed, self.runner.runs[1].denied),
-                         (["Read", agents.SHOW_RULE], ["Edit"]))
+                         (["Read", agents.SHOW_RULE], ["Edit", *agents.KANDU_FILES]))
 
 
 class QueenByHandTest(Base):
@@ -2406,6 +2462,82 @@ class FirstRunTest(Base):
         self.runner.steps = [self.worker_makes_pr(), report(SHA1)]
         self.cycle()
         self.assertEqual(self.github.status(1), "In review")
+
+    def test_a_run_cut_off_after_most_of_the_cycle_is_a_try(self):
+        def long_run():
+            self.clock[0] += timedelta(minutes=self.config.settings.supervisor.max_cycle_minutes + 1)
+            return AgentResult(stopped=True)
+        for _ in range(supervisor.INTERNAL_TRIES - 1):
+            self.clock[0] = NOW
+            self.runner.steps = [long_run]
+            self.assertEqual(self.cycle(), supervisor.CUT_OFF)
+            self.assertEqual(self.github.status(1), "In progress")
+        self.assertEqual(len(self.decisions("internal_error")), supervisor.INTERNAL_TRIES - 1)
+        self.clock[0] = NOW
+        self.runner.steps = [long_run]
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")  # the queen looks: the step does not fit in a cycle
+        self.assertIn("cut off", self.decisions("failed")[0]["reason"])
+        self.assertIn("3 of the last 3 tries were cut off; the step may not fit", self.decisions("failed")[0]["reason"])
+
+    def test_no_merge_deploy_or_test_starts_past_the_deadline(self):
+        self.sup.deadline = NOW
+        self.clock[0] = NOW + timedelta(seconds=1)
+        with self.assertRaises(supervisor.CycleStop):
+            self.sup._before_command()
+        self.sup.deadline = NOW + timedelta(minutes=5)
+        self.sup._before_command()  # time left: it may start, and systemd leaves it its whole timeout
+
+    def test_a_cycle_systemd_ends_is_logged_and_told(self):
+        notifier = mock.Mock()
+        self.sup.deadline = NOW
+        self.clock[0] = NOW + timedelta(seconds=supervisor.COMMAND_TIMEOUT_SECONDS + 60)
+        self.runner.stop_all = mock.Mock()
+        with mock.patch("kandu.supervisor.os._exit") as exit_:
+            supervisor._killed(self.sup, notifier)
+        self.assertEqual(self.events("supervisor_slept")[-1]["reason"], supervisor.KILLED)
+        notifier.crashed.assert_called_once_with()
+        self.runner.stop_all.assert_called_once_with()  # its runs live in scopes systemd's end does not reach
+        self.assertEqual(self.store.read_current()["supervisor"], "asleep")
+        exit_.assert_called_once()
+
+    def test_a_stop_or_a_shutdown_before_the_timeout_is_no_crash(self):
+        notifier = mock.Mock()
+        self.sup.deadline = NOW + timedelta(minutes=10)
+        self.runner.stop_all = mock.Mock()
+        with mock.patch("kandu.supervisor.os._exit"):
+            supervisor._killed(self.sup, notifier)
+        self.assertEqual(self.events("supervisor_slept")[-1]["reason"], supervisor.ENDED)
+        notifier.crashed.assert_not_called()
+        self.runner.stop_all.assert_called_once_with()
+
+    def test_the_runner_asks_before_each_command(self):
+        self.assertEqual(self.runner.before_command, self.sup._before_command)
+
+    def test_a_pr_that_changes_a_forbidden_area_never_merges(self):
+        from kandu import merge
+        pr = {"files": [{"path": "data/live.json"}, {"path": "src/a.py"}], "changedFiles": 2}
+        self.assertEqual(merge.forbidden_reasons(["data/", "notes.md"], pr), [merge.FORBIDDEN])
+        self.assertIn(merge.FORBIDDEN, supervisor.waits.MERGE_PROBLEMS)  # no yes answers it
+        self.assertEqual(merge.forbidden_reasons(["notes.md"], {"files": [{"path": "notes.md.bak"}]}), [])
+        self.assertEqual(merge.forbidden_reasons([], pr), [])
+        self.assertEqual(len(merge.forbidden_reasons(["data/"], {"files": [], "changedFiles": 120})), 1)
+
+    def test_a_run_cut_off_soon_after_it_started_is_no_try(self):
+        def short_run():
+            self.clock[0] += timedelta(minutes=2)
+            return AgentResult(stopped=True)
+        self.runner.steps = [short_run]
+        self.assertEqual(self.cycle(), supervisor.CUT_OFF)
+        self.assertEqual(self.decisions("internal_error"), [])
+
+    def test_no_agent_starts_in_the_last_minutes_of_the_cycle(self):
+        def late(*args, **kwargs):
+            self.clock[0] = NOW + timedelta(minutes=self.config.settings.supervisor.max_cycle_minutes - 3)
+            return "/work"
+        self.runner.prepare_worktree = late
+        self.assertEqual(self.cycle(), supervisor.TIME_UP)
+        self.assertEqual(self.runner.runs, [])
 
     def test_stopping_one_worker_blocks_its_task_and_the_cycle_goes_on(self):
         self.github.add(2)
@@ -3761,6 +3893,7 @@ class MergeTest(Base):
 
     def merged_twice(self):
         self.sup.merged["website"] = 2
+        self.store.record("check_due", project="website")
         self.sup._check_project = mock.Mock(return_value=["tests fail in o/r"])
 
     def test_a_machine_that_does_not_answer_gets_no_check(self):
@@ -3770,6 +3903,21 @@ class MergeTest(Base):
         self.sup._check_project.assert_not_called()
         self.assertEqual(self.events("project_checked"), [])
         self.assertEqual(self.events("check_skipped")[-1]["project"], "website")
+
+    def test_a_check_the_cycle_has_no_time_for_waits_for_the_next_cycle(self):
+        self.merged_twice()
+        self.sup.deadline = NOW
+        self.clock[0] = NOW + timedelta(seconds=1)
+        self.sup._end_checks()
+        self.sup._check_project.assert_not_called()
+        self.assertEqual(self.events("check_deferred")[-1]["project"], "website")
+        self.sup.merged.clear()  # the next cycle: no merge of its own
+        self.sup.deadline = self.clock[0] + timedelta(minutes=30)
+        self.sup._end_checks()
+        self.sup._check_project.assert_called_once()
+        self.assertEqual(len(self.events("project_checked")), 1)
+        self.sup._end_checks()  # done: no longer due
+        self.sup._check_project.assert_called_once()
 
     def test_a_connection_dropped_during_the_check_is_no_failure(self):
         self.merged_twice()

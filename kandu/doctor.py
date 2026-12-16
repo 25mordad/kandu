@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import loops, theme
@@ -18,6 +19,7 @@ from .install import DASHBOARD_UNIT, VENV_PYTHON, linger
 from .mirror import open_github
 from .privateterms import all_terms
 from .runner import Runner, RunnerError, repo_path
+from .state import StateStore
 from .timer import UNITS_DIR
 from .usage import UsageError, read_usage
 
@@ -25,6 +27,7 @@ REPO_DIR = Path(__file__).resolve().parent.parent
 REQUIRED_TOOLS = ("claude", "gh", "git")
 SESSION_TOOLS = ("tmux", "systemd-run")
 OK, WARN, FAIL = "ok", "warn", "FAIL"
+WAKE_SLACK = 1.5  # wakes further apart than this many intervals, as a median, are a warning
 OLD_COPY_SECONDS = 3600  # a board copy older than this is a warning: sync refreshes it every few minutes
 
 
@@ -193,6 +196,21 @@ def check_theme(name, local_dir):
     return WARN, f"theme: {name} is broken: {found['file']}: {found['detail']}. See docs/THEMES.md"
 
 
+def check_wakes(wakes, every_minutes):
+    """The real time between the supervisor's wakes over the last day, from their `ts`. A cycle longer than the
+    timer's interval skips a wake, so the cadence the user set is not the one Kandu keeps; this shows it."""
+    times = sorted(datetime.fromisoformat(ts) for ts in wakes)
+    gaps = sorted((later - earlier).total_seconds() / 60 for earlier, later in zip(times, times[1:]))
+    if not gaps:
+        return OK, "wakes: too few in the last day to measure"
+    median = gaps[len(gaps) // 2]
+    line = (f"wakes: every {median:.0f} minutes (median of the last day, longest {gaps[-1]:.0f}); "
+            f"the timer is set to {every_minutes}")
+    if median > WAKE_SLACK * every_minutes:
+        return WARN, f"{line}. Cycles run longer than the timer: lower max_cycle_minutes or raise wake_every_minutes"
+    return OK, line
+
+
 def run_checks(config, local_dir, runner, github, live=False):
     settings = config.settings
     results = check_tools()
@@ -212,6 +230,12 @@ def run_checks(config, local_dir, runner, github, live=False):
         if runner.reachable(project.machine):
             results += check_project(project, runner, github, live)
     results += check_loops(config, github)
+    store = StateStore()
+    days = store.days()[-2:]
+    since = datetime.now().astimezone() - timedelta(days=1)
+    wakes = [e["ts"] for day in days for e in store.events(day)
+             if e["type"] == "supervisor_woke" and datetime.fromisoformat(e["ts"]) >= since]
+    results.append(check_wakes(wakes, settings.supervisor.wake_every_minutes))
     return results
 
 

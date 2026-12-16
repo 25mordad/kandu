@@ -10,7 +10,9 @@ import contextlib
 import fcntl
 import json
 import secrets
+import os
 import shlex
+import signal
 import sys
 import threading
 import time
@@ -29,11 +31,11 @@ from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, bran
 from .mirror import open_github
 from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_LIMIT, TESTS_FAIL_IN, WEEKLY_LIMIT,
                      limit_of, notifier_for)
-from .runner import (DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork, ReferenceTooBig, Runner, RunnerError,
-                     Unreachable, final_result)
+from .runner import (COMMAND_TIMEOUT_SECONDS, DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork,
+                     ReferenceTooBig, Runner, RunnerError, Unreachable, final_result)
 from .state import EVENT_FIELDS, StateStore
 from .tasks import TaskError
-from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries
+from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries, reasons as tries_reasons
 from .usage import UsageError, over_limit, pace, read_usage
 
 BACKLOG, READY, IN_PROGRESS, IN_REVIEW = "Backlog", "Ready", "In progress", "In review"
@@ -56,6 +58,11 @@ RETRY_POLL_SECONDS = 5  # how often a wait for the next try looks for a stop or 
 ALREADY_MERGED = "already merged"
 STOPPED_BY_USER = "stopped by the user"
 CUT_OFF = "cycle time ran out while an agent was running"
+TIME_UP = "cycle time is up"
+KILLED = "systemd ended the cycle: it ran past its time"  # SIGTERM at the unit's TimeoutStartSec (timer.py)
+ENDED = "systemd ended the cycle: a stop or a shutdown"  # SIGTERM before the deadline
+CUT_OFF_COUNTS_AFTER = 0.5  # a run cut off after this share of the cycle is a try: the step may not fit in one cycle
+START_MARGIN_MINUTES = 10  # no agent starts with less of the cycle left: it would only be cut off
 RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itself"
 WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
 WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
@@ -272,6 +279,7 @@ class Supervisor:
         self.store = store
         self.github = github
         self.runner = runner
+        runner.before_command = self._before_command
         self.usage_reader = usage_reader
         self.local_dir = local_dir
         self.now = now or (lambda: datetime.now().astimezone())
@@ -451,7 +459,7 @@ class Supervisor:
     def _limit(self):
         """Returns which limit holds every agent back now, or None: the cycle's time or the usage."""
         if self.deadline is not None and self.now() >= self.deadline:
-            return "cycle time is up"
+            return TIME_UP
         if self.config.settings.claude.auth == "api_key":
             return None
         try:
@@ -477,6 +485,20 @@ class Supervisor:
             today = pace(self.config.settings.claude.limits, self.usage.week_resets, now)
             return today and today.next_step
         return None
+
+    def _too_late_to_start(self):
+        """True when so little of the cycle is left that a new agent would only be cut off at the deadline."""
+        if self.deadline is None:
+            return False
+        margin = min(START_MARGIN_MINUTES, self.config.settings.supervisor.max_cycle_minutes / 5)
+        return self.now() + timedelta(minutes=margin) >= self.deadline
+
+    def _before_command(self):
+        """A merge's tests, a deploy or a test run takes up to `COMMAND_TIMEOUT_SECONDS`, and systemd ends the cycle
+        that long after its deadline at most (`timer.py`). So none starts once the deadline has passed: one cut
+        off half done is worse than one the next cycle starts afresh."""
+        if self._hard_stop():
+            self._halt(TIME_UP)
 
     def _halt(self, reason):
         with self._lock:
@@ -649,12 +671,13 @@ class Supervisor:
     def _agent(self, task, role, cwd, prompt, tools, run_id, tokens=None, schema=None, resume=None):
         if self._stopping():
             raise CycleStop(STOPPED_BY_USER)  # not kept for the cycle: a resume lets the rest go on
-        reason = self._limit()
+        reason = self._limit() or (TIME_UP if self._too_late_to_start() else None)
         if reason is not None:
             self._halt(reason)
         if self._is_paused(task.project):
             raise CycleStop
         allowed, denied = tools
+        started = self.now()
         with self._lock:
             self.workers[task.key]["run_id"] = run_id
         self._snapshot("awake")
@@ -668,13 +691,31 @@ class Supervisor:
             stop_one.unlink()
             raise StoppedByUser(f"{role} run {run_id} was stopped by the user")
         if result.stopped:
-            self._halt(CUT_OFF)
+            self._cut_off(task, role, run_id, started)
         if result.is_error:
             reason = self._limit()  # A run cut off by a limit is not the task's fault.
             if reason is not None:
                 self._halt(reason)
             raise KanduTrouble(f"{role} run {run_id} ended with an error")
         return result
+
+    def _cut_off(self, task, role, run_id, started):
+        """A run the deadline killed. One that had most of the cycle is one of Kandu's own tries: the same step
+        started again from the start would only be cut off again, so after `INTERNAL_TRIES` the task stops for the
+        queen to look at, as any other trouble of Kandu's does. A run that started late is no try."""
+        minutes = (self.now() - started).total_seconds() / 60
+        if minutes < self.config.settings.supervisor.max_cycle_minutes * CUT_OFF_COUNTS_AFTER:
+            self._halt(CUT_OFF)
+        reason = f"{CUT_OFF}: {role} run {run_id} ran {minutes:.0f} minutes and was cut off"
+        earlier = tries_reasons(queen.all_events(self.store), task.key)
+        if len(earlier) + 1 >= INTERNAL_TRIES:
+            # The tries share one count with Kandu's other errors, so the reason says what each of them was.
+            cut = sum(r.startswith(CUT_OFF) for r in earlier) + 1
+            raise KanduTrouble(f"{reason}. {cut} of the last {len(earlier) + 1} tries were cut off"
+                               + ("; the step may not fit in one cycle" if cut == len(earlier) + 1 else
+                                  "; the others: " + "; ".join(r[:120] for r in earlier if not r.startswith(CUT_OFF))))
+        self._decide(task, "internal_error", reason)
+        self._halt(CUT_OFF)
 
     def _reply(self, task, role, cwd, tools, result, read, tokens=None, schema=None):
         """Returns `read(text)`. A reply it cannot read is asked for once more, in the same session: the work is
@@ -935,6 +976,7 @@ class Supervisor:
         own run on this head."""
         log = new_run_id(self.now())
         with self._test_locks[task.project.name]:  # waits its turn: the review cannot start without the result
+            self._before_command()
             code = self.runner.run_test(task.project, cwd, log)
         passed = code == 0
         self.store.record("tests_passed" if passed else "tests_failed", task=task.key, project=task.project.name,
@@ -1496,6 +1538,7 @@ class Supervisor:
             if worked:
                 self._decide(task, outcome, waits.REASONS_APART.join([waits.USER_DECIDES, *self._holds(task, pr)]))
             return False
+        self._before_command()
         self._pick(task)
         self._phase(task, "merge")
         with self._lock:
@@ -1673,6 +1716,7 @@ class Supervisor:
         run_id = new_run_id(self.now())
         self._phase(task, "deploy")
         with self._deploy_locks[project.name]:
+            self._before_command()
             base = self.github.default_branch(task.repo)
             cwd = self.runner.prepare_review(project, task.repo, "kandu/deploy", f"origin/{base}")
             code = self.runner.run_command(project, cwd, project.deploy.command, run_id, secrets=True, scoped=False)
@@ -1717,6 +1761,8 @@ class Supervisor:
                 return
         self._finish(task, DONE, "merged")
         self.merged[task.project.name] += 1
+        if self.merged[task.project.name] == END_CHECK_MERGES:
+            self.store.record("check_due", project=task.project.name)  # kept, so a cycle cut short loses no check
         try:
             # GitHub closes the issue from the PR's `Closes #N` only when the repo lets it, so Kandu does it too:
             # a blocker whose issue stays open holds every task after it (`open_blockers`).
@@ -1913,16 +1959,36 @@ class Supervisor:
                     problems.append(LIVE_DOWN)
         return problems
 
+    def _checks_due(self):
+        """The projects whose newest `check_due` is newer than their last `project_checked`: a check that a cycle ran
+        out of time for, or that systemd cut off, is still due in the next one. Read in one pass over the log."""
+        due = set()
+        for event in queen.all_events(self.store):
+            if event["type"] == "check_due":
+                due.add(event["project"])
+            elif event["type"] == "project_checked":
+                due.discard(event["project"])
+        return due
+
     def _end_checks(self):
-        """A machine that does not answer gets no check: a dropped connection says nothing of the project."""
+        """A machine that does not answer gets no check: a dropped connection says nothing of the project. Past the
+        deadline none starts, as systemd would end the cycle in the middle of its tests (`_before_command`): it is
+        recorded, and stays due for the next cycle."""
+        due = self._checks_due()
         for project in self.config.projects:
-            if self.merged[project.name] < END_CHECK_MERGES or self._is_paused(project) or self._stopping():
+            if project.name not in due or self._is_paused(project) or self._stopping():
+                continue
+            if self._hard_stop():
+                self.store.record("check_deferred", project=project.name)
                 continue
             if not self._reachable(project.machine):
                 self.store.record("check_skipped", project=project.name, machine=project.machine)
                 continue
             try:
                 problems = self._check_project(project)
+            except CycleStop:  # the deadline passed during it (`_before_command`)
+                self.store.record("check_deferred", project=project.name)
+                continue
             except Unreachable:
                 problems = None
             except (GitHubError, RunnerError) as e:
@@ -2182,12 +2248,16 @@ class Supervisor:
         tasks = sorted({e["task"] for e in news if e.get("task")} | {w["task"] for p in view for w in p["waiting"]})
         steps = {task: done for task, done in queen.steps_on(events, tasks).items() if done}
         stopped = queen.stopped_tasks(news, [w["task"] for p in view for w in p["waiting"]])
+        full = queen.in_full(before, news, stopped, self.store.today(),
+                             {w["task"]: p["project"] for p in view for w in p["waiting"]})
         prompt = agents.queen_prompt(queen.prompt_events(news), view, steps,
                                      settings.queen_max_retries, self.config.settings.language,
                                      self.store.today(), queen.unparked(events),
                                      settings.queen_drop_blockers,
                                      [(key, self._item_text(item.repo, item.number)) for key, (_, item) in zip(keys, backlog)],
-                                     [self._stopped_texts(key, events) for key in stopped])
+                                     [self._stopped_texts(key, events) if key in full
+                                      else {"task": key, "last_note": queen.last_note(events, key)}
+                                      for key in stopped])
         allowed, denied = agents.role_tools(self._rules("queen"))
         run_id = new_run_id(self.now())
         self.queen_run = run_id
@@ -2462,6 +2532,9 @@ class Supervisor:
         why = queen.why_no_approval(pr, reviewed, head)
         if why is not None:
             return why
+        asked = queen.her_open_ask(queen.all_events(self.store), task, head)
+        if asked is not None:
+            return f"you asked the user about this head at {asked['ts']}; only the user's answer settles it"
         if not self.store.project_setting(project, "queen_answers_one_way"):
             asked = [q for q in questions.open_questions(self.store) if q["task"] == task]
             if reviewed["door"] != "two-way" or reviewed["wait_for_user"] or asked:
@@ -2692,6 +2765,7 @@ class Supervisor:
             except (GitHubError, RunnerError) as e:
                 self.queen_trouble = type(e).__name__
             reason = self._work_through_board()
+            self._end_checks()  # also when nothing was ready: a check an earlier cycle ran out of time for
         self._tell_open_flights()
         self._clean(clean_since)
         self._watch_machines()
@@ -2736,7 +2810,6 @@ class Supervisor:
         if not tasks:
             return "waiting for a machine"
         self._schedule(tasks)
-        self._end_checks()
         return self.halt_reason or "tasks ran out"
 
     def dry_run(self):
@@ -2758,6 +2831,35 @@ def _locked_cycle(supervisor):
             print("supervisor: another cycle is running")
             return
         print(f"supervisor: {supervisor.cycle()}")
+
+
+KILLED_WAIT_SECONDS = 60  # what the end of a killed cycle may take before the process ends anyway
+
+
+def _killed(supervisor, notifier):
+    """systemd ends a cycle with SIGTERM, which no `except` sees: at the unit's timeout, or on a stop or a shutdown.
+    The cycle's end is still written, with which of the two it was, and the runs and commands still running are
+    ended: each is in a scope of its own, which systemd's end of the cycle does not reach. Only a timeout is told as
+    a crash, and the dashboard shows Kandu asleep. Then the process ends as SIGTERM would have ended it.
+
+    The work runs in a thread of its own, waited for at most `KILLED_WAIT_SECONDS`: the signal may come while this
+    thread holds a lock the notifier or the snapshot needs, and a wait for it here would never end."""
+    def finish():
+        ran_past = supervisor.deadline is not None and supervisor.now() >= supervisor.deadline + timedelta(
+            seconds=COMMAND_TIMEOUT_SECONDS)
+        reason = KILLED if ran_past else ENDED
+        supervisor.store.record("supervisor_slept", reason=reason, next_wake=None, limit_ends=None)
+        supervisor.runner.stop_all()
+        if ran_past and notifier is not None:
+            notifier.crashed()
+        supervisor._snapshot("asleep", reason)
+
+    try:
+        helper = threading.Thread(target=finish, daemon=True)
+        helper.start()
+        helper.join(KILLED_WAIT_SECONDS)
+    finally:
+        os._exit(128 + signal.SIGTERM)
 
 
 def main():
@@ -2789,6 +2891,7 @@ def main():
     notifier = notifier_for(config.settings, store, args.local, config.projects)
     if notifier is not None:
         store.listeners.append(notifier.on_event)
+    signal.signal(signal.SIGTERM, lambda signum, frame: _killed(supervisor, notifier))
     try:
         _locked_cycle(supervisor)
     except Exception:

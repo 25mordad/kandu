@@ -19,8 +19,10 @@ from .queen import COULD_NOT_FINISH
 TIMEOUT_SECONDS = 10
 QUIET_SLEEPS = ("nothing ready", "tasks ran out", "waiting for a machine", "cycle time is up",
                 "cycle time ran out while an agent was running",
-                "stopped while an agent was running")  # The last three: the next cycle resumes the task. The last
-# one is how a cycle that ran out of time ended before; the events of those days still hold it.
+                "stopped while an agent was running",
+                "systemd ended the cycle")  # The three before the last: the next cycle resumes the task; the third
+# is how a cycle that ran out of time ended before, and the events of those days still hold it. The last covers both
+# ways systemd ends a cycle; one that ran past its time is told as a crash instead (supervisor._killed).
 BOARDS_UNREADABLE = "could not read the boards"
 QUEEN_TROUBLE = "the queen could not look"
 LIMIT_SLEEPS = ("5-hour usage", "weekly usage", "the queen reached her daily token limit")

@@ -4,6 +4,7 @@ Everything goes through a shell script on the project's machine, local or over
 SSH, so both paths are the same code. To add isolation, replace this module's
 `Runner`: the supervisor only uses its public methods.
 """
+import contextlib
 import json
 import os
 import posixpath
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from . import ghmeter, mainred
 from .didban import remote_path
-from .state import usage_from_result
+from .state import StreamUsage, usage_from_result
 
 DEFAULT_LOGS_DIR = Path(__file__).resolve().parent.parent / "logs"
 GIT_TIMEOUT_SECONDS = 300
@@ -253,6 +254,29 @@ class Runner:
         self.hosts = {m.name: Host(m) for m in config.settings.machines}
         self.logs_dir = Path(logs_dir)
         self._repo_locks = defaultdict(threading.Lock)
+        # Called before each project command; the supervisor's raises once the cycle's deadline has passed, so a
+        # setup's test, or any command after one, does not start in the time systemd gives only to finish.
+        self.before_command = None
+        self._live = set()  # (machine, scope unit) of each run and command now running
+        self._live_lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _running(self, machine, unit):
+        with self._live_lock:
+            self._live.add((machine, unit))
+        try:
+            yield
+        finally:
+            with self._live_lock:
+                self._live.discard((machine, unit))
+
+    def stop_all(self):
+        """Ends the scope of every run and command still running. Each lives in a scope of its own, outside the
+        cycle's process, so a cycle that systemd ends would otherwise leave them running under the next one."""
+        with self._live_lock:
+            live = list(self._live)
+        for machine, unit in live:
+            self.hosts[machine].stop_scope(unit)
 
     def reachable(self, machine):
         host = self.hosts[machine]
@@ -535,6 +559,8 @@ class Runner:
         gets its own run temporary folder, removed when it ends. A deploy passes False: it may start what must
         keep running, so it gets neither.
         """
+        if self.before_command is not None:
+            self.before_command()
         host = self.hosts[project.machine]
         script = command
         if secrets and project.secrets_from:
@@ -548,7 +574,8 @@ class Runner:
             argv = Host.scoped(argv, unit)
         self.logs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(self.logs_dir / f"{log_name}.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as log:
+        with os.fdopen(fd, "w", encoding="utf-8") as log, \
+                (self._running(project.machine, unit) if unit else contextlib.nullcontext()):
             try:
                 code = subprocess.run(host.argv(argv, cwd), stdout=log, stderr=subprocess.STDOUT,
                                       timeout=COMMAND_TIMEOUT_SECONDS, env=child_env()).returncode
@@ -720,12 +747,15 @@ class Runner:
         threading.Thread(target=self._feed, args=(process, prompt), daemon=True).start()
         threading.Thread(target=self._watch, args=(process, should_stop, stopped), daemon=True).start()
         result = None
+        spent = StreamUsage()  # a killed run leaves no result; its tokens still count
+        started = time.monotonic()
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as log:
+            with os.fdopen(fd, "w", encoding="utf-8") as log, self._running(machine, unit):
                 for line in process.stdout:
                     log.write(line)
                     log.flush()
                     result = _last_result(line, result)
+                    spent.add(line)
             process.wait()
         finally:
             # Ends what the run left behind, and over SSH a stopped run's `claude` at once.
@@ -733,7 +763,8 @@ class Runner:
             if folder:
                 host.remove_run_folder(folder)
         if result is None:
-            return AgentResult(stopped=stopped.is_set())
+            return AgentResult(stopped=stopped.is_set(), models=spent.models(),
+                               duration_ms=int((time.monotonic() - started) * 1000))
         usage = usage_from_result(result)
         structured = result.get("structured_output")
         text = json.dumps(structured, ensure_ascii=False) if structured is not None else result.get("result") or ""

@@ -69,6 +69,8 @@ EVENT_FIELDS = {
     "card_stuck": TASK_FIELDS + ("reason",),  # a card the loop cannot drive: the user hears once
     "project_checked": ("project", "passed", "detail"),
     "check_skipped": ("project", "machine"),  # the machine did not answer, so the end check did not run
+    "check_due": ("project",),  # enough merges for an end check; it stays due until a `project_checked`
+    "check_deferred": ("project",),  # the cycle's time ran out before a due end check; the next cycle runs it
     "project_inspected": ("project", "run_id", "passed", "findings", "judged"),
     "inspect_changed": ("project", "enabled", "at"),
     "project_paused": ("project",),
@@ -174,6 +176,67 @@ def usage_from_result(result):
         "duration_ms": result.get("duration_ms", 0),
         "is_error": bool(result.get("is_error", False)),
     }
+
+
+OUTPUT_CHARS_PER_TOKEN = 1.4  # visible output characters per output token, thinking included; measured on Kandu's own runs
+
+
+class StreamUsage:
+    """A run's tokens from its `stream-json` lines, for a run that ends with no `result` event: one killed at the
+    cycle's deadline or by a stop. Without this a killed run's tokens would count as none.
+
+    Each assistant message carries its usage, and a message spread over several lines is counted once. Its input
+    and cache counts are exact. Its `output_tokens` is not: Claude Code writes the count from the message's start,
+    a handful of tokens, and never the final one. So the output is estimated from the text, tool input and thinking
+    the run wrote, at `OUTPUT_CHARS_PER_TOKEN`, and the larger of the two counts. Thinking is mostly not written out,
+    and the ratio takes it in. Checked on 187 runs that did end with a `result`: 9 in 10 estimates fell between 0.64
+    and 1.4 times the real count, and all of them together came 9% over it."""
+
+    def __init__(self):
+        self._messages = {}
+        self._chars = {}
+
+    def add(self, line):
+        try:
+            event = json.loads(line)
+        except (json.JSONDecodeError, TypeError):
+            return
+        if not isinstance(event, dict) or event.get("type") != "assistant":
+            return
+        message = event.get("message") or {}
+        usage = message.get("usage")
+        if not isinstance(usage, dict):
+            return
+        key = message.get("id") or f"line-{len(self._messages)}"
+        self._messages[key] = (message.get("model") or "unknown", usage)
+        self._chars[key] = self._chars.get(key, 0) + _written(message.get("content"))
+
+    def models(self):
+        models = {}
+        for key, (model, usage) in self._messages.items():
+            tokens = models.setdefault(model, {kind: 0 for kind in TOKEN_KINDS})
+            tokens["input"] += usage.get("input_tokens", 0)
+            tokens["output"] += max(usage.get("output_tokens", 0), round(self._chars[key] / OUTPUT_CHARS_PER_TOKEN))
+            tokens["cache_read"] += usage.get("cache_read_input_tokens", 0)
+            tokens["cache_creation"] += usage.get("cache_creation_input_tokens", 0)
+        return models
+
+
+def _written(content):
+    """The characters an assistant line wrote: its text, its thinking and its tool calls' input."""
+    if not isinstance(content, list):
+        return 0
+    chars = 0
+    for block in content:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "text":
+            chars += len(block.get("text") or "")
+        elif block.get("type") == "thinking":
+            chars += len(block.get("thinking") or "")
+        elif block.get("type") == "tool_use":
+            chars += len(json.dumps(block.get("input"), ensure_ascii=False))
+    return chars
 
 
 def _empty_tokens():

@@ -509,7 +509,7 @@ class FlightOnATaskTest(unittest.TestCase):
     def test_the_sync_closes_finished_sessions_after_it_sends_and_survives_an_error(self):
         from kandu.sync import sync
         order = []
-        mirror = SimpleNamespace(refresh=lambda config, max_age=0: [],
+        mirror = SimpleNamespace(refresh=lambda config, max_age=0, board_max_age=None: [],
                                  send=lambda: order.append("send") or (0, 0, 0))
         done = SimpleNamespace(close_finished=lambda: order.append("close") or ["t-1"])
         self.assertIn("closed 1 session(s)", sync(self.config, mirror, flights=done))
