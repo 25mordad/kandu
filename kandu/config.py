@@ -120,6 +120,8 @@ class Notify:
     telegram: Telegram | None = None
     events: list[str] = field(default_factory=lambda: list(NOTIFY_EVENTS))
     language: str | None = None    # the language of notifications only; without it, top-level `language`
+    digest_at: str = ""            # when the daily digest of what waits for the user goes, HH:MM here; empty: none goes
+    max_texts_per_day: int = 0     # with a digest: messages that wait on the user a day; past it the digest has them; 0: no cap
 
 
 @dataclass
@@ -517,6 +519,10 @@ def _check_settings(s, problems):
         problems.append("notify.telegram: required when notify.adapter is telegram")
     for event in s.notify.events:
         _check_one_of(event, NOTIFY_EVENTS, "notify.events", problems)
+    if s.notify.digest_at and not CLOCK.fullmatch(s.notify.digest_at):
+        problems.append(f"notify.digest_at: must be HH:MM, or empty for no digest, got {s.notify.digest_at!r}")
+    if s.notify.max_texts_per_day < 0:
+        problems.append(f"notify.max_texts_per_day: must be 0 or more, got {s.notify.max_texts_per_day}")
     if s.notify.language is not None:
         _check_language(s.notify.language, "notify.language", problems)
 

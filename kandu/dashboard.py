@@ -20,8 +20,8 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (add, archive, backup, base, bazras, clean, firstrun, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
-               tasks, text, theme, timer, tries, upstream, version, waits, watchlist)
+from . import (add, archive, backup, base, bazras, clean, digest, firstrun, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
+               tasks, text, theme, timer, tries, upstream, version, waiting, waits, watchlist)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, PLACE_FIELDS, install_setting_values, set_install_settings, project_field_values,
                      resume_in_config, set_project_fields, set_first_run, FIRST_RUN_LIMITS,
@@ -58,6 +58,7 @@ RUN_ID = re.compile(r"r-[\w-]+")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 MERGEABLE_COLUMNS = ("Ready", "In progress", "In review")  # the columns a cycle picks up
 DONE = "Done"
+WORKED_COLUMNS = ("Ready", "In progress", "In review")  # where Kandu starts or drives a task, so a stop holds it
 SENT_BACK_FROM = ("Blocked", "Needs info")  # the columns the user can send a task back to work from
 DONE_KEEP_DAYS = 5  # A finished task stays in the hive this long, so the recent work stays in sight.
 QUEUE_COLUMNS = (DONE, "Backlog", "Ready", "In progress", "In review", "Needs info", "Needs split", "Blocked", TECHNICAL_DEBT)
@@ -349,6 +350,7 @@ class Api:
         self.release_command = release or (lambda args: run_release(install_dir, args))
         self._release_lock = threading.Lock()  # one release at a time
         self.bot = telegram_bot.Bot(self, self._approve_from_telegram)  # it takes presses only once main() starts it
+        self.digest_adapter = None  # what sends the daily digest; None: Telegram, as the config names it
         self._config_stamp = config_stamp(local_dir)
         self._config_lock = threading.Lock()
         self._add_lock = threading.Lock()  # one change to the config files at a time
@@ -380,10 +382,14 @@ class Api:
     def state(self, query):
         limits = self.config.settings.claude.limits
         marks = self._open_marks(flower_marks(self.store))
+        waiting_now = self.waiting(marks)
+        stopped_since = self.store.stopped_since()
         tokens = self._project_tokens()
         return self.store.read_current() | {
             "timer_on": self.timer_on(),
-            "stop_requested": self.store.stop_file.exists(),
+            "stop_requested": stopped_since is not None,
+            "stop_kept": stopped_since is not None and self.store.stop_kept(stopped_since),
+            "digest_at": self.config.settings.notify.digest_at,  # empty: no daily digest goes
             "stopping": self.store.stopping(),  # bees still finishing their step after a stop
             "paused_projects": sorted(self._paused()),
             "paused_in_config": sorted(p.name for p in self.config.projects if p.paused),
@@ -402,7 +408,8 @@ class Api:
             "project_tokens": tokens,
             "queen": self._queen_report(),
             "flowers": marks,
-            "waits_for_you": self._waits_for_you(marks),
+            "waits_for_you": waiting.count(waiting_now),
+            "waiting": waiting_now,
             "bazras": {"running": self.store.read_bazras(),
                        "last": {p.name: bazras.last_look(p.name, self.local_dir) for p in bazras.inspected(self.config)}},
             "backup": self._backup(),
@@ -580,15 +587,69 @@ class Api:
                 if needs_open(mark) and task not in open_tasks else mark
                 for task, mark in marks.items()}
 
-    def _waits_for_you(self, marks):
-        """How many open tasks wait for the user: those the log marks as theirs, and each open by-hand task, once.
+    def _open_tasks(self):
+        """The tasks whose card is on a board, not in `Done`, and whose issue is not closed; None when the copy
+        cannot be read. From the copy, so it costs GitHub nothing."""
+        try:
+            return {f"{i.repo}#{i.number}" for b in self._boards() for i in self.github.board_items(b)
+                    if i.status != DONE and not i.closed_at}
+        except GitHubError:
+            return None
 
-        The by-hand ones come from the last queue read, so this costs GitHub nothing.
+    def waiting(self, marks=None):
+        """The waiting queue (waiting.py): everything that waits on the user's decision. The dashboard's waiting list
+        and the daily digest both read it, so they always agree.
+
+        From the local log, Kandu's copy and the last queue read, so it costs GitHub nothing. Only open tasks count;
+        an unreadable copy counts them all. The by-hand tasks come from the last queue read.
         """
-        tasks = {task for task, mark in marks.items() if mark["yours"]}
-        for columns in (self._queue or {}).get("projects", {}).values():
-            tasks |= {entry["task"] for column in columns.values() for entry in column if entry["yours"]}
-        return len(tasks)
+        marks = self._open_marks(flower_marks(self.store)) if marks is None else marks
+        events = queen.all_events(self.store)
+        found = {}  # the copy is read once, and only when something is to be checked against it
+
+        def is_open(task):
+            if "open" not in found:
+                found["open"] = self._open_tasks()
+            return found["open"] is None or task in found["open"]
+        by_repo = {repo: p.name for p in self.config.projects for repo in p.repos}
+        by_hand = [entry for columns in (self._queue or {}).get("projects", {}).values()
+                   for column in columns.values() for entry in column if entry["yours"]]
+        return waiting.queue(
+            marks, lambda task: by_repo.get(task.partition("#")[0]), self.config.settings.supervisor.queen,
+            queen_questions=[{"task": e["task"], "question": e["note"]} for e in queen.standing_questions(events)
+                             if is_open(e["task"])],
+            review_questions=[q for q in questions.open_questions(self.store, events) if is_open(q["task"])],
+            splits=[s for s in split.pending(self.store) if is_open(s["task"])],
+            drop_asks=self._drop_asks(), by_hand=by_hand,
+            requests=self.store.requests(), stop=self._standing_stop(by_repo), paused=self._paused())
+
+    def _standing_stop(self, by_repo):
+        """The stop that stands: since when, whether the owner keeps it, and the open agent tasks Kandu would work on,
+        outside a paused project; None for the tasks when the copy cannot be read. None while Kandu is not stopped."""
+        since = self.store.stopped_since()
+        if since is None:
+            return None
+        active = set(by_repo.values()) - self._paused()
+        try:
+            tasks = [f"{i.repo}#{i.number}" for b in self._boards() for i in self.github.board_items(b)
+                     if i.status in WORKED_COLUMNS and not i.by_hand and not i.closed_at and by_repo.get(i.repo) in active]
+        except GitHubError:
+            tasks = None
+        return {"since": since.isoformat(), "kept": self.store.stop_kept(since), "tasks": tasks}
+
+    def digest_tick(self, now=None):
+        """The dashboard's own clock: sends the daily digest of the waiting queue at `notify.digest_at` (digest.py).
+        Returns what happened, or None when nothing was due."""
+        self.refresh_config()
+        settings = self.config.settings
+        return digest.tick(self.store, settings.notify, self.waiting, self.digest_adapter,
+                           settings.notify.language or settings.language,
+                           theme.chosen(settings.dashboard.theme, self.local_dir), self.local_dir, now)
+
+    def waiting_list(self, query):
+        """The waiting queue, and how many tasks and requests it holds."""
+        items = self.waiting()
+        return {"count": waiting.count(items), "items": items}
 
     def _backup(self):
         """The backup's settings, its copies newest first, and how its last try ended."""
@@ -1430,6 +1491,12 @@ class Api:
         self.store.request_stop()
         return {"stop_requested": True}
 
+    def keep_stopped(self, query):
+        """The owner's answer to the digest's standing stop: it stays, and no digest goes only to show it."""
+        if not self.store.keep_stopped():
+            raise ApiError(409, "Kandu is not stopped")
+        return {"stop_requested": True, "stop_kept": True}
+
     def resume(self, query):
         self.store.stop_file.unlink(missing_ok=True)
         return {"stop_requested": False}
@@ -1989,6 +2056,7 @@ ROUTES = [
     ("POST", "/reviews/{owner}/{repo}/{number}/test-again", Api.test_again),
     ("GET", "/splits/{owner}/{repo}/{number}", Api.split),
     ("POST", "/splits/{owner}/{repo}/{number}/approve", Api.approve_split),
+    ("GET", "/waiting", Api.waiting_list),
     ("POST", "/drop-blockers", Api.change_drop_blockers),
     ("POST", "/reference-copy", Api.change_reference_copy),
     ("POST", "/notify", Api.change_notify),
@@ -2001,6 +2069,7 @@ ROUTES = [
     ("POST", "/weekly-pace", Api.change_weekly_pace),
     ("POST", "/drop-blockers/{owner}/{repo}/{number}", Api.drop_blocker),
     ("POST", "/stop", Api.stop),
+    ("POST", "/stop/keep", Api.keep_stopped),
     ("POST", "/resume", Api.resume),
     ("POST", "/limits", Api.change_limits),
     ("POST", "/parallel", Api.change_parallel),
@@ -2208,6 +2277,7 @@ def main():
     bind, port = config.settings.dashboard.bind, config.settings.dashboard.port
     ghmeter.sample_forever()  # the limit as GitHub sees it, beside the calls the meter counts
     upstream.tick_forever(api.upstream_tick)  # does nothing while `upstream.enabled` is off; reads releases daily
+    upstream.tick_forever(api.digest_tick, every=digest.TICK_SECONDS)  # the daily digest at `notify.digest_at`
     threading.Thread(target=api.bot.run_forever, daemon=True).start()  # Telegram's buttons; idle without a token
     server = ThreadingHTTPServer((bind, port), make_handler(api))
     print(f"dashboard: http://{bind}:{port}")

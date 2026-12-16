@@ -71,6 +71,12 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Chain** | Tasks ordered by `Blocked by`, each starting once the one before is done: the slices of a group, or a new task the user chained, on their yes, to an open task that changes the same code |
 | **Blocking task** | A task named under another task's `Blocked by`; its merge must come first. Avoid: blocker (that is a review finding), dependency |
 | **Loop of blocking tasks** | Open tasks that wait, through their `Blocked by` or GitHub's "blocked by" relationships, on themselves, so none can ever start. Code refuses any blocking task that would close one, and one already there makes code ask the user once to drop one blocking task of it; the doctor names it too. Not the loop guard |
+| **Waiting queue** | Everything that waits on the user's decision, in one list the dashboard and the daily digest both read; an item leaves it once answered |
+| **Blocking item** | An item of the waiting queue that work cannot go on without: a PR held only by the user's yes, the queen's question, a task stopped for a person. It is told at once |
+| **Daily digest** | One Telegram message a day at `notify.digest_at` with everything else that waits, grouped by project and kind, each group with Kandu's recommended answer; a standing stop is its first line; none on a day with nothing waiting |
+| **Daily cap** | `notify.max_texts_per_day`: with a digest, the most messages a day that wait on the user; past it they are held, and the next digest says how many |
+| **Standing stop** | A stop that has not been resumed. It makes a daily digest every day until the user presses Resume or Keep stopped; only Resume lifts it |
+| **Keep stopped** | The user's answer to a standing stop: it stays, and is one line in a digest that goes anyway (`stop_kept`) |
 | **Note** | A review finding that does not stop a merge. The splitter sizes it: a `Small`, `two-way` one is fixed in the same PR, and the queen parks any other in `Technical debt` |
 | **Second review** | The last review of a PR: it checks only the items the first review left for the worker, and reports nothing new |
 | **Open question** | Something a review met that the task never settled; it waits for the user's answer in Didban |

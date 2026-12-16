@@ -51,6 +51,8 @@ notify:
     chat_id_env: KANDU_TELEGRAM_CHAT_ID
     buttons: false               # optional; an Approve merge button under a PR that waits for your yes. Default: false
   language: en                 # optional; the language of notifications only, en | fa. Default: top-level language
+  digest_at: ""                # optional; "08:00" sends what can wait in one message a day at that hour here. Default: off
+  max_texts_per_day: 0         # optional; with a digest, the most messages a day that wait on you; the digest has the rest. Default: 0, no cap
   events:                      # optional; what is important enough to send. Default: all of these
     - supervisor_stopped
     - failure
