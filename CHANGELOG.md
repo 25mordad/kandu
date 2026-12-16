@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.5.1 - 2026-12-17
+
+**Update required:** this release fixes bugs in earlier versions.
+
+### Fixes
+- Fixes from a critical review: cut-off runs, cycle deadline, forbidden areas, queen and sync cost (#302)
+
 ## 2.5.0 - 2026-12-16
 
 ### Features
