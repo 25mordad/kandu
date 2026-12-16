@@ -25,7 +25,8 @@ from pathlib import Path
 from . import agents, clean, debt, loops, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
 from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, load_config
 from .flights import Flights
-from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, branch_for, task_blockers, transient
+from .github import (BLOCKER_MISSING, BLOCKER_PR_CLOSED, BREAKING_LABEL, TOKENS_LABEL, GitHubError, blocker_is_done,
+                     blocker_state, blockers_in, branch_for, task_blockers, transient)
 from .mirror import open_github
 from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_LIMIT, TESTS_FAIL_IN, WEEKLY_LIMIT,
                      limit_of, notifier_for)
@@ -60,6 +61,9 @@ RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itsel
 USER_ANSWERS_ONE_WAY = "the user answers this project's one-way merges"  # why code refuses her yes to such a head
 WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
 WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
+# Why code asks to drop a blocker that can never be done by itself.
+ENDLESS_BLOCKER = {BLOCKER_MISSING: "no issue or PR has this number, so the task would wait for ever",
+                   BLOCKER_PR_CLOSED: "it is a PR closed without a merge, so the task would wait for ever"}
 WAITS_FOR_TEST_RUN = waits.TEST_RUN_BUSY
 ROOT = Path(__file__).resolve().parent.parent
 UNREAD_PR_BODY = ("The worker pushed this branch, but Kandu could not read its last message, so this description "
@@ -192,10 +196,13 @@ def open_blockers(github, repo, issue, last_of=lambda key: None):
 
     `last_of(key)` names a split task's last slice, or None. A split blocker stands for its last slice: slices merge
     in order, so the last one closing means all are done, while the split task stays open until then.
+
+    A PR is done once it is merged. One closed without a merge, a number that is nothing and one that could not be
+    read now stay open here (`blocker_is_done`), so each holds this task alone.
     """
     keys = dict.fromkeys(last_of(key) or key for key in (f"{r}#{n}" for r, n in task_blockers(issue["body"], repo, issue.get("blocked_by"))))
     pairs = [key.rpartition("#") for key in keys]
-    return [f"{r}#{n}" for r, _, n in pairs if github.issue_is_open(r, int(n))]
+    return [f"{r}#{n}" for r, _, n in pairs if not blocker_is_done(github, r, int(n))]
 
 
 def waits_to_start(github, item, last_of=lambda key: None):
@@ -332,6 +339,33 @@ class Supervisor:
             last = self.store.last_event("decision", task=key)
             if last is None or (last["decision"], last["reason"]) != ("start_waits", reason):
                 self.store.record("decision", task=key, project=project.name, decision="start_waits", reason=reason)
+
+    def _ask_about_endless_blockers(self):
+        """A blocker that can never be done by itself, a PR closed without a merge or a number that is nothing, opens
+        the drop question once on each task at work or ready for it (`blocker_drop_asked`). Code drops nothing: the
+        user's yes does, and until then nothing more is asked. It costs no agent run, so it does not need
+        `queen_drop_blockers`.
+
+        A read that failed on its way to GitHub asks nothing: the next cycle looks again.
+        """
+        events = queen.all_events(self.store)
+        for project, item in self._board_items():
+            if item.status not in (READY, *RESUMED) or item.closed_at:
+                continue
+            key = f"{item.repo}#{item.number}"
+            for repo, number in task_blockers(item.body, item.repo, item.blocked_by):
+                blocker = f"{repo}#{number}"
+                if self._last_of(blocker) is not None or \
+                        queen.drop_answer(events, key, blocker) == "blocker_drop_asked":
+                    continue
+                try:
+                    reason = ENDLESS_BLOCKER.get(blocker_state(self.github, repo, number))
+                    pr = self.github.find_pr(item.repo, item.number) if reason else None
+                except GitHubError:
+                    continue
+                if reason is not None and (pr is None or pr["state"] != "MERGED"):  # a merged task waits for nothing
+                    self.store.record("blocker_drop_asked", task=key, project=project.name, blocker=blocker,
+                                      reason=reason)
 
     def _sent_on(self):
         """Tasks outside the working columns that the queen sent a worker or a checker to."""
@@ -2801,6 +2835,7 @@ class Supervisor:
                 self._watch_main()
                 self._tell_stuck_cards()
                 self._tell_start_waits()
+                self._ask_about_endless_blockers()
                 if self.queen_held is None:
                     self._queen()
             except (GitHubError, RunnerError) as e:

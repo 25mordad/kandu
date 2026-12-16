@@ -28,7 +28,7 @@ from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SE
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_pace_today, set_reference_copy, set_run_tmp, set_inspect, add_to_watch_list, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
-from .github import AGENT_LABEL, GitHubError, reachable_owners, task_blockers
+from .github import AGENT_LABEL, GitHubError, blocker_is_done, reachable_owners, task_blockers
 from . import telegram_bot
 from .usage import pace as pace_now
 from .mirror import FRESH_SECONDS, open_github
@@ -823,11 +823,8 @@ class Api:
             key = f"{repo}#{number}"
             last = tasks.last_slice(self.store, key) or key
             last_repo, _, last_number = last.rpartition("#")
-            try:
-                if not self.github.issue_is_open(last_repo, int(last_number)):
-                    continue
-            except GitHubError:
-                pass  # the copy does not know it: the merge gate cannot pass it either
+            if blocker_is_done(self.github, last_repo, int(last_number)):
+                continue
             split_ = self.store.last_event("task_split", task=key)
             slices = [{"task": child, "column": columns.get(child)} for child in (split_ or {}).get("children", [])]
             held.append({"task": key, "column": columns.get(key), "slices": slices})
