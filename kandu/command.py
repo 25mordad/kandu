@@ -7,8 +7,10 @@
 A read tool holds no logic of its own: it calls what the dashboard or the existing command already uses, and reads
 Kandu's copy of GitHub and its own records, never GitHub itself. A write tool calls what Didban's command calls,
 with an idempotency key (`--key`), and logs each change with the caller's name (`--caller`, `cli` by default);
-`create_task` and the board's yeses (`split_approve`, `split_change`, `split_decline`, `release_held`, `send_back`,
-`drop_blocker`) only propose until given their proposal's fingerprint. Its answer is short: ids, states,
+`create_task`, the board's yeses (`split_approve`, `split_change`, `split_decline`, `release_held`, `send_back`,
+`drop_blocker`) and `release`, `remove_project`, `bug_report`, `close_upstream_issue` and `handoff` only propose
+until given their proposal's fingerprint; the release, the report and the upstream issue reach GitHub itself, as
+Didban's commands do. Its answer is short: ids, states,
 one line, links. No answer holds a token, a host, a path or another value of the private config: each one found is
 written `<REDACTED>` before it is printed.
 """
@@ -18,13 +20,14 @@ import json
 import re
 import sys
 import urllib.request
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
-from . import (brief, bazras, dashboard, debt, intake, priority, privateterms, queen, questions, sizing, split,
-               tasks as task_module, text, timer, waits)
+from . import (brief, bazras, bug_report, dashboard, debt, handoff, intake, priority, privateterms, queen, questions,
+               release, remove, sizing, split, tasks as task_module, text, timer, upstream_issues, waits)
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR, ConfigError, load_config
-from .github import GitHubError
+from .flights import Flights
+from .github import GitHub, GitHubError
 from .mirror import MIRROR_DIR, Mirror, open_github
 from .runner import DEFAULT_LOGS_DIR
 from .state import StateStore
@@ -54,7 +57,8 @@ class Install:
     """What every tool reads: the config, the event log, the copy, and the dashboard's own functions over them."""
 
     def __init__(self, local_dir=DEFAULT_LOCAL_DIR, store=None, mirror_dir=MIRROR_DIR, logs_dir=DEFAULT_LOGS_DIR,
-                 timers=None, dashboard_answers=None, writer=None, start_cycle=None):
+                 timers=None, dashboard_answers=None, writer=None, start_cycle=None, remote=None, flights=None,
+                 install_dir=release.INSTALL_DIR):
         self.local_dir = Path(local_dir)
         self.logs_dir = logs_dir
         self.config = load_config(local_dir)
@@ -66,6 +70,14 @@ class Install:
         self._writer = writer or (lambda: open_github(self.config, mirror_dir, refresh=True))
         self._writes = None
         self.start_cycle = start_cycle or timer.start_cycle
+        self.remote = remote or GitHub  # GitHub itself, as Didban's release, report and upstream commands reach it
+        self._flights = flights or (lambda **how: Flights(self.config, self.store, self.logs_dir,
+                                                          local_dir=self.local_dir, **how))
+        self.install_dir = install_dir  # the install's git copy, whose remotes name the private copy and upstream
+
+    def flights(self, **how):
+        """The sessions, as Didban's commands reach them: to close a project's or hand a job to one."""
+        return self._flights(**how)
 
     def writes(self):
         """The copy a write tool changes GitHub through, read again first, as for any order of the user's."""
@@ -515,7 +527,8 @@ CALLER = re.compile(r"[A-Za-z0-9][\w.-]{0,63}")
 KEY = re.compile(r"[\w.:-]{1,128}")
 NOT_INPUT = ("json", "local", "tool", "key", "caller")
 MODULE_ERRORS = (intake.IntakeError, questions.QuestionError, task_module.TaskError, brief.BriefError,
-                 split.ReportError)
+                 split.ReportError, release.ReleaseError, remove.RemoveError, bug_report.Refused,
+                 upstream_issues.Refused, upstream_issues.ReadError, handoff.HandoffError)
 
 
 def _input_of(args, stdin_text):
@@ -765,10 +778,92 @@ def drop_blocker(install, args):
     return confirmed(install, args, propose, act)
 
 
+# The yeses of Kandu itself and of a project's removal, reports and hand-offs, proposed first as the board's are.
+
+def release_(install, args):
+    repo = args.repo or release.remote_repo(release.ORIGIN, install.install_dir)
+    if not repo:
+        raise ToolError(f"cannot tell the private copy from the {release.ORIGIN} remote; give --repo")
+
+    def propose():
+        release.check_target(repo, release.remote_repo(release.UPSTREAM, install.install_dir))
+        return {"repo": repo, **release.propose(install.remote(), repo, date.today())}
+
+    def act(proposal, done):
+        if not proposal["changes"]:
+            raise ToolError(f"no change since the last release ({proposal['version']}): nothing to release")
+        url = release.open_release(install.remote(), repo, proposal)
+        return done({"id": proposal["next"], "url": url, "line": f"release PR for {proposal['next']} opened"}, repo)
+    return confirmed(install, args, propose, act)
+
+
+def remove_project(install, args):
+    memory_pr = not args.without_memory_pr
+
+    def act(proposal, done):
+        github = install.writes()
+        try:
+            removed = remove.remove_project(args.project, install.store, install.flights(github=github),
+                                            install.local_dir, github=github, memory_pr=memory_pr)
+        except remove.MemoryPrError as e:
+            raise ToolError(f"{e}. To go on without that PR, propose again with --without-memory-pr") from None
+        return done({"id": args.project, "pr": removed["memory"]["pr"], "line": removed["memory"]["note"]},
+                    args.project)
+    return confirmed(install, args, lambda: remove.plan(args.project, install.store, install.local_dir, memory_pr),
+                     act)
+
+
+def bug_report_(install, args):
+    def propose():
+        title, body, terms, repo = bug_report.checked(args.title, _text_in(args),
+                                                      install.config.settings.upstream.remote, install.local_dir,
+                                                      install.install_dir)
+        return {"repo": repo, "title": title, "body": body, "private_terms_checked": len(terms)}
+
+    def act(proposal, done):
+        url = install.remote().create_bug_report(proposal["repo"], proposal["title"], proposal["body"])
+        return done({"url": url, "line": f"filed on {proposal['repo']}"}, url)
+    return confirmed(install, args, propose, act)
+
+
+def close_upstream_issue(install, args):
+    settings = install.config.settings.upstream
+    if not settings.issues:
+        raise ToolError("upstream.issues is off in kandu.yaml")
+
+    def propose():
+        repo = upstream_issues.upstream_repo(settings, install.install_dir)
+        return upstream_issues.close_proposal(install.remote(), install.writes(),
+                                              upstream_issues.own_project(install.config), repo, settings.branch,
+                                              args.number)
+
+    def act(proposal, done):
+        if not proposal["open"]:
+            raise ToolError(f"{proposal['issue']} is already closed; nothing was done")
+        repo = proposal["issue"].rsplit("#", 1)[0]
+        url = upstream_issues.send_close(install.remote(), repo, args.number, proposal["comment"])
+        return done({"id": proposal["issue"], "url": url, "line": "commented and closed"}, proposal["issue"])
+    return confirmed(install, args, propose, act)
+
+
+def handoff_(install, args):
+    project = install.project(args.project) if args.project else None
+
+    def propose():
+        handoff.job_message(_text_in(args), args.language)
+        return {"to": handoff.receiver(project), "language": args.language, "job": _text_in(args).strip()}
+
+    def act(proposal, done):
+        said = handoff.hand_job(install.flights(spawn=lambda work: work()), _text_in(args), args.language, project)
+        return done({"to": proposal["to"], "line": said}, args.project or "zanbourdar")
+    return confirmed(install, args, propose, act)
+
+
 ON_STDIN = {"order_add": "the request's words", "order_map": "the decision map, one marked line each",
             "create_task": "the task's body, with its `## User path`", "answer": "the answer",
             "promote_debt": "the task's refined body", "brief_add": "the entry",
-            "split_change": "the slices, as JSON: a list of {title, body, size, files, door}"}
+            "split_change": "the slices, as JSON: a list of {title, body, size, files, door}",
+            "bug_report": "the report's body", "handoff": "the job: what to do, why, and when it is done"}
 WRITE_TOOLS = {
     "order_add": (order_add, "save a request, with its words on stdin; the id it gives is the order's"),
     "order_map": (order_map, "save a request's decision map, on stdin, in place of the one before"),
@@ -784,8 +879,18 @@ WRITE_TOOLS = {
     "release_held": (release_held, "propose, then release a held task to be sized again"),
     "send_back": (send_back, "propose, then send a stopped task back to work, as the dashboard's button does"),
     "drop_blocker": (drop_blocker, "propose, then drop a blocker the queen asked to drop, as the dashboard's button does"),
+    "release": (release_, "propose Kandu's next version and changelog entry, then open the release PR on the private "
+                          "copy"),
+    "remove_project": (remove_project, "propose what a project's removal removes and what stays, then remove it from "
+                                       "Kandu"),
+    "bug_report": (bug_report_, "check and propose a bug report on Kandu, its body on stdin, then file it on the "
+                                "public repo"),
+    "close_upstream_issue": (close_upstream_issue, "propose the comment that closes an upstream issue whose task is "
+                                                   "Done, then post it and close the issue"),
+    "handoff": (handoff_, "propose a job, on stdin, for Zanbourdar or a project's Kanduban, then hand it over"),
 }
 YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker")
+PROPOSING = (*YESES, "release", "remove_project", "bug_report", "close_upstream_issue", "handoff")
 
 
 # Readable text, for a person.
@@ -798,7 +903,7 @@ def _text(name, answer):
                   if proposal[field]),
                 *(f"blocker rewritten: {line}" for line in proposal["rewritten"]),
                 proposal["body"], f"fingerprint: {answer['fingerprint']}"]
-    if name in YESES and "proposal" in answer:
+    if name in PROPOSING and "proposal" in answer:
         return [f"proposal: {json.dumps(answer['proposal'], ensure_ascii=False)}",
                 f"fingerprint: {answer['fingerprint']}"]
     if name in WRITE_TOOLS:
@@ -895,6 +1000,22 @@ def _write_parser(tools, name, said):
     if name == "brief_add":
         sub.add_argument("project")
         sub.add_argument("section", choices=list(brief.SECTIONS))
+    if name in PROPOSING and name not in YESES:
+        sub.add_argument("--fingerprint", help="the proposal's fingerprint: do what it names")
+    if name == "release":
+        sub.add_argument("--repo", help=f"owner/name of the private copy (default: the {release.ORIGIN} remote)")
+    if name == "remove_project":
+        sub.add_argument("project")
+        sub.add_argument("--without-memory-pr", action="store_true",
+                         help="remove it without the PR with its memory, once the user has decided to")
+    if name == "bug_report":
+        sub.add_argument("--title", required=True, help="the issue's title; its body is read from stdin")
+    if name == "close_upstream_issue":
+        sub.add_argument("number", type=int, help="the issue's number on the public repo")
+    if name == "handoff":
+        sub.add_argument("--project", help="the project whose Kanduban takes the job; without it, Zanbourdar")
+        sub.add_argument("--language", default="en", choices=tuple(text.languages()),
+                         help="the session's language if it is opened")
 
 
 def parser():

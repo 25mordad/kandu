@@ -38,21 +38,31 @@ def _text(text, what):
     return text
 
 
+def receiver(project):
+    """The name of the session that takes a job: Zanbourdar, or `project`'s Kanduban."""
+    return "Zanbourdar" if project is None else f"{project.name}'s Kanduban"
+
+
 def _target(flights, language, project, message):
     """The session's key, its name, and how to open it as the dashboard's button does."""
     if project is None:
-        return ZANBOURDAR, "Zanbourdar", lambda: flights.open_zanbourdar(language, first=message)
-    return (kanduban_key(project.name), f"{project.name}'s Kanduban",
+        return ZANBOURDAR, receiver(project), lambda: flights.open_zanbourdar(language, first=message)
+    return (kanduban_key(project.name), receiver(project),
             lambda: flights.open_kanduban(project, language, first=message))
+
+
+def job_message(text, language):
+    """The job as it is typed into the session, with its head; refuses an empty or long job or an unknown language."""
+    if language not in language_files.languages():
+        raise HandoffError(f"the language is one of: {', '.join(language_files.languages())}")
+    return f"{JOB_HEAD}\n\n{_text(text, 'job')}"
 
 
 def hand_job(flights, text, language, project=None, sleep=time.sleep, clock=time.time):
     """Delivers a job into Zanbourdar's session, or into `project`'s Kanduban, opening one first if none is open.
 
     Returns what it did."""
-    if language not in language_files.languages():
-        raise HandoffError(f"the language is one of: {', '.join(language_files.languages())}")
-    message = f"{JOB_HEAD}\n\n{_text(text, 'job')}"
+    message = job_message(text, language)
     key, name, open_it = _target(flights, language, project, message)
     deadline = clock() + WAIT_SECONDS + 30
     while True:
