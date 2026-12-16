@@ -353,6 +353,7 @@
   "mark_question": "{n} question",
   "no_steps": "Nothing has happened yet.",
   "proposed_slices": "Proposed slices · one PR each",
+  "new_criteria": "New criteria · the task never had them",
   "so_far_min": "{n} min",
   "split_waits": "The splitter proposes slices: accept them here, or change them in {{didban}}.",
   "step_blockers": "{n} blockers",

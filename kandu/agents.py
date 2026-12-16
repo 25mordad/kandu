@@ -61,11 +61,15 @@ LIVE_CHECK_SCHEMA = {
     "properties": {"result": {"enum": list(LIVE_RESULTS)}, "summary": _TEXT},
 }
 _FACTS = {"size": {"enum": list(sizing.ORDER)}, "files": {"type": "integer"}, "door": _TEXT}
+# Where a slice criterion comes from: a parent criterion's number, or none and the reason for a new one.
+_SOURCE = {"type": "object", "required": ["parent"],
+           "properties": {"parent": {"type": ["integer", "null"]}, "reason": _TEXT}}
 SPLIT_SCHEMA = {
     "type": "object", "required": ["size", "files", "door", "reason", "slices", "forbidden"],
     "properties": {**_FACTS, "reason": _TEXT, "forbidden": {"type": "array", "items": _TEXT},
-                   "slices": {"type": "array", "items": {"type": "object", "required": ["title", "body", *_FACTS],
-                                                         "properties": {**_FACTS, "title": _TEXT, "body": _TEXT}}},
+                   "slices": {"type": "array", "items": {"type": "object", "required": ["title", "body", "sources", *_FACTS],
+                                                         "properties": {**_FACTS, "title": _TEXT, "body": _TEXT,
+                                                                        "sources": {"type": "array", "items": _SOURCE}}}},
                    "user_text": {"type": ["object", "null"]}},
 }
 NOTES_SCHEMA = {

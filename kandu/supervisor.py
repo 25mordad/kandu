@@ -1737,7 +1737,8 @@ class Supervisor:
         slices = report.get("slices") or []
         if slices:
             self.store.write_split(task.key, {"title": task.title, "reason": report["reason"], "slices": slices,
-                                              "user_text": split.user_text(report)})
+                                              "user_text": split.user_text(report),
+                                              "new_criteria": split.new_criteria(slices)})
         self.github.set_field(task.project.board, task.url, "Size", report["size"])
         self.store.record("task_sized", task=task.key, project=task.project.name, run_id=run_id, size=report["size"],
                           files=report["files"], door=report["door"], criteria=sizing.criteria_in(item.body),
@@ -2045,7 +2046,8 @@ class Supervisor:
                 "splits": [{"task": proposal["task"], "title": proposal["title"], "reason": proposal["reason"],
                             "proposal": split.fingerprint(proposal),
                             "slices": [{"title": part["title"], "size": part["size"], "door": part["door"]}
-                                       for part in proposal["slices"]]}
+                                       for part in proposal["slices"]],
+                            "new_criteria": proposal.get("new_criteria", [])}
                            for owner, proposal in splits if owner is project],
             })
         return view

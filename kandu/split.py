@@ -74,6 +74,43 @@ def check_slices(slices):
             raise ReportError(f"{where}: {e}") from e
 
 
+def _source(item, parents):
+    """A slice criterion comes from a parent criterion, by its number, or is new and says why."""
+    if not isinstance(item, dict):
+        return False
+    parent = item.get("parent")
+    if parent is None:
+        return isinstance(item.get("reason"), str) and bool(item["reason"].strip())
+    return type(parent) is int and 1 <= parent <= parents
+
+
+def check_sources(slices, body):
+    """A split spreads only its parent's criteria: each slice criterion names the one it comes from, or is new with
+    its reason, and every parent criterion is in some slice."""
+    parents = sizing.criteria_in(body)
+    carried = set()
+    for number, part in enumerate(slices, 1):
+        sources, count = part.get("sources"), sizing.criteria_in(part["body"])
+        if not isinstance(sources, list) or len(sources) != count:
+            raise ReportError(f"slice {number}: one source for each of its {count} criteria")
+        for at, item in enumerate(sources, 1):
+            if not _source(item, parents):
+                raise ReportError(f"slice {number}: criterion {at} names no parent criterion from 1 to {parents}, "
+                                  "and no reason for a new one")
+            carried.add(item["parent"])
+    left_out = [str(n) for n in range(1, parents + 1) if n not in carried]
+    if left_out:
+        raise ReportError(f"report: parent criterion {', '.join(left_out)} is in no slice")
+
+
+def new_criteria(slices):
+    """The slice criteria the parent never had, each with its slice and its reason."""
+    return [{"slice": number, "title": part["title"], "criterion": text, "reason": item["reason"]}
+            for number, part in enumerate(slices, 1)
+            for text, item in zip(sizing.criteria_list(part["body"]), part.get("sources") or [])
+            if item.get("parent") is None]
+
+
 def check_forbidden(report, forbidden):
     """Returns the forbidden areas the task needs. The splitter may name only the project's own."""
     areas = report.get("forbidden")
@@ -96,6 +133,7 @@ def validate_report(report, body, forbidden=()):
         raise ReportError(f"report: says {report['size']}, the facts say {needed}")
     if report["size"] == sizing.LARGE:
         check_slices(report.get("slices"))
+        check_sources(report["slices"], body)
     elif report.get("slices"):
         raise ReportError("report: only a Large task is split")
 

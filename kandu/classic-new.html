@@ -2543,6 +2543,13 @@ function sheetView(task, s, queue, {review, info, proposal}) {
           steps: steps.map(stepOf), wait: wait || null, language: s.language};
 }
 
+// The criteria a split adds that its task never had, apart from the slices, each with the splitter's reason.
+function newCriteria(proposal) {
+  const added = proposal.new_criteria || [];
+  return added.length ? `<div class="sheet-box-head tone-amber">${t("new_criteria")}</div>${added.map(c =>
+    `<div><b>${num(c.slice)}. <span dir="auto">${esc(c.title)}</span></b>: <span dir="auto">${esc(c.criterion)}</span><div class="muted" dir="auto">${esc(c.reason)}</div></div>`).join("")}` : "";
+}
+
 function sheetBody(v) {
   const link = (url, label) => url ? `<a class="textlink" href="${esc(url)}" target="_blank" rel="noopener">${label} ↗</a>` : "";
   const phases = v.phases.map(p => `<div class="phase ${p.at}"><i class="hex"></i><span>${esc(p.label)}</span></div>`).join("");
@@ -2554,7 +2561,7 @@ function sheetBody(v) {
   const slices = v.proposal ? `<div class="sheet-box"><div class="sheet-box-head">${t("proposed_slices")}</div><div dir="auto">${esc(own?.reason || v.proposal.reason)}</div>
     ${v.proposal.slices.map((slice, i) => `<details class="round"><summary>${num(i + 1)}. <span dir="auto">${esc(own?.slices[i].title || slice.title)}</span></summary><div class="round-body">
     <div class="chips"><span class="chip">${esc(tr(slice.size))}</span><span class="chip">${num(slice.files)} ${t("files_touched")}</span><span class="chip">${esc(tr(slice.door))}</span></div>
-    <div class="slice-body" dir="auto">${esc(own?.slices[i].body || slice.body)}</div></div></details>`).join("")}<p class="muted">${t("split_decline_hint")}</p></div>` : "";
+    <div class="slice-body" dir="auto">${esc(own?.slices[i].body || slice.body)}</div></div></details>`).join("")}${newCriteria(v.proposal)}<p class="muted">${t("split_decline_hint")}</p></div>` : "";
   const counted = tokens => tokens.total - tokens.cache_read;  // as the daily limit counts them
   const cost = v.item?.column === "Done" && v.info?.cost ? `<div class="chips">${v.info.outcome ? `<span class="chip">${esc(tr(v.info.outcome))}</span>` : ""}<span class="chip">${t("cost_tokens")}: ${num(counted(v.info.cost.total))}</span></div>` : "";
   const r = v.review;

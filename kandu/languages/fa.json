@@ -353,6 +353,7 @@
   "mark_question": "{n} پرسش",
   "no_steps": "هنوز اتفاقی نیفتاده.",
   "proposed_slices": "تکه‌های پیشنهادی · هر کدام یک PR",
+  "new_criteria": "معیارهای تازه · در کار اصلی نبودند",
   "so_far_min": "{n} دقیقه",
   "split_waits": "{{splitter_bee}} پیشنهاد داده این تسک تکه شود: همین‌جا قبولش کن، یا در {{didban}} تغییرش بده.",
   "step_blockers": "{n} مانع",
