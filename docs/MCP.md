@@ -38,7 +38,7 @@ Each call is in Kandu's event log as `mcp_called`, with the caller's name, the t
 
 ## The tools
 
-Each tool is the same as its command, `bin/kandu TOOL … --json` on the brain. Run `bin/kandu TOOL --help` for its arguments. Answers are short: ids, states, one line, links. They never hold a whole page, a token, a secret or a value of the install's private config: each one found is written `<REDACTED>`.
+Each tool is the same as its command, `bin/kandu TOOL … --json` on the brain. Run `bin/kandu TOOL --help` for its arguments. Answers are short: ids, states, one line, links. They never hold a whole page, a token, a secret or a value of the install's private config: each one found is written `<REDACTED>`. An id given back as written, such as `<REDACTED>/site#3` where a repo's owner is a private value, is a good input to every tool, as long as it stands for one registered repo.
 
 ### Reading
 
@@ -51,8 +51,8 @@ Each tool is the same as its command, `bin/kandu TOOL … --json` on the brain. 
 | `health` | `kandu health` | the timers, the dashboard, whether Kandu is stopped, and the week's usage |
 | `brief` | `kandu brief P` | a project's brief, one item a line, and Bazras's reports not read yet |
 | `requests` | `kandu requests` | requests not yet tasks |
-| `splits` | `kandu splits` | split proposals that wait for the user |
-| `held` | `kandu held` | tasks held for a forbidden area |
+| `splits` | `kandu splits` | split proposals that wait for the user: each one's card is open in Needs split |
+| `held` | `kandu held` | tasks held for a forbidden area, while their card is open |
 | `debt` | `kandu debt` | tasks parked in Technical debt |
 | `questions` | `kandu questions` | open questions reviews left for the user |
 | `order` | `kandu order ID` | one order: its tasks with their column, status and why each is blocked, and its counts |
