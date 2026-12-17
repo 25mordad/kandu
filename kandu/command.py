@@ -135,6 +135,33 @@ def redacted(answer, values):
     return answer
 
 
+def unredacted(args, install):
+    """Gives back an id Kandu's own answer wrote with `<REDACTED>` in it, such as `<REDACTED>/site#3` when the
+    repo's owner is a private value: a caller can only pass on the ids it was given. Each written form stands for
+    one registered repo, or it is left as it is."""
+    values, forms = install.private_values(), {}
+    for project in install.config.projects + install.config.archived:
+        for repo in project.repos:
+            form = redacted(repo, values)
+            if form != repo:
+                forms.setdefault(form, set()).add(repo)
+    found = [(re.compile(re.escape(form) + r"(?![\w.-])"), repo) for form, (repo, *more) in
+             sorted(forms.items(), key=lambda pair: len(pair[0]), reverse=True) if not more]
+
+    def given_back(value):
+        if isinstance(value, list):
+            return [given_back(each) for each in value]
+        if not isinstance(value, str) or REDACTED not in value:
+            return value
+        for pattern, repo in found:
+            value = pattern.sub(lambda _: repo, value)
+        return value
+
+    for name, value in vars(args).items():
+        if name != "stdin_text":
+            setattr(args, name, given_back(value))
+
+
 def one_line(said):
     return " ".join(str(said or "").split())
 
@@ -338,13 +365,17 @@ def requests(install, args):
 
 
 def splits(install, args):
+    unread = set()
+    cards = _cards(install, unread)
     return {"items": [{"id": s["task"], "line": one_line(f"{s['title']} ({len(s['slices'])} slices)")}
-                      for s in split.pending(install.store)]}
+                      for s in _waiting_splits(install, cards, unread)]}
 
 
 def held(install, args):
+    unread = set()
+    cards = _cards(install, unread)
     return {"items": [{"id": h["task"], "line": one_line(f"needs {', '.join(h['areas'])} ({h['reason']})")}
-                      for h in split.holds(install.store)]}
+                      for h in _waiting_holds(install, cards, unread)]}
 
 
 def debt_(install, args):
@@ -375,8 +406,9 @@ BLOCKED_COLUMNS = (*STOPPED_COLUMNS, split.NEEDS_SPLIT)
 NOT_FINE = ("problem", "error", "stuck")
 
 
-def _cards(install):
-    """Each task on a registered board, by its id: its project and its card. A board the copy lacks is skipped."""
+def _cards(install, unread=None):
+    """Each task on a registered board, by its id: its project and its card. A board the copy lacks is skipped,
+    and its repos are added to `unread`, if given."""
     cards = {}
     for project in install.config.projects:
         if project.board is None:
@@ -384,6 +416,8 @@ def _cards(install):
         try:
             items = install.github.board_items(project.board)
         except GitHubError:
+            if unread is not None:
+                unread.update(project.repos)
             continue
         cards.update({f"{i.repo}#{i.number}": (project.name, i) for i in items if i.repo in project.repos})
     return cards
@@ -391,6 +425,28 @@ def _cards(install):
 
 def _ended(card):
     return card is not None and (card.status == dashboard.DONE or bool(card.closed_at))
+
+
+def _unknown(key, unread):
+    """True when the task's board could not be read: what waits on it is kept, never dropped on a guess."""
+    return key.partition("#")[0] in unread
+
+
+def _waiting_splits(install, cards, unread):
+    """The split proposals the user can still answer: each one's card is open in Needs split, as the dashboard and
+    `split_approve` require. A proposal whose issue was closed, or whose card left the board, waits for nobody."""
+    def open_in_needs_split(key):
+        card = (cards.get(key) or (None, None))[1]
+        return card is not None and card.status == split.NEEDS_SPLIT and not card.closed_at
+    return [s for s in split.pending(install.store) if open_in_needs_split(s["task"]) or _unknown(s["task"], unread)]
+
+
+def _waiting_holds(install, cards, unread):
+    """The held tasks the user can still release: each one's card is on its board and not ended."""
+    def open_on_board(key):
+        card = (cards.get(key) or (None, None))[1]
+        return card is not None and not _ended(card)
+    return [h for h in split.holds(install.store) if open_on_board(h["task"]) or _unknown(h["task"], unread)]
 
 
 def _project_of(install, key):
@@ -403,7 +459,7 @@ def _decision(kind, ident, task, project, line):
             "options": [{"option": said, "tool": tool} for said, tool in OPTIONS[kind]]}
 
 
-def _decisions(install, cards, marks, events):
+def _decisions(install, cards, marks, events, unread=frozenset()):
     """Every point that waits for the user, from the log, the state and the copy. One whose task ended is gone."""
     store, found = install.store, []
     for q in questions.open_questions(store, events):
@@ -412,11 +468,11 @@ def _decisions(install, cards, marks, events):
         status = mark.get("status") or {}
         if (status.get("wait") or {}).get("on") == waits.YES:
             found.append(_decision("merge", key, key, _project_of(install, key), status_line(status)))
-    for proposal in split.pending(store):
+    for proposal in _waiting_splits(install, cards, unread):
         key = proposal["task"]
         found.append(_decision("split", key, key, _project_of(install, key),
                                f"{proposal['title']} ({len(proposal['slices'])} slices)"))
-    for hold in split.holds(store):
+    for hold in _waiting_holds(install, cards, unread):
         found.append(_decision("held", hold["task"], hold["task"], hold["project"],
                                f"needs {', '.join(hold['areas'])} ({hold['reason']})"))
     for key, (project, card) in cards.items():
@@ -463,9 +519,10 @@ class _Follow:
     def __init__(self, install):
         self.install = install
         self.events = queen.all_events(install.store)
-        self.cards = _cards(install)
+        unread = set()
+        self.cards = _cards(install, unread)
         self.marks = install.api._open_marks(dashboard.flower_marks(install.store))
-        self.decisions = _decisions(install, self.cards, self.marks, self.events)
+        self.decisions = _decisions(install, self.cards, self.marks, self.events, unread)
         self.columns = {key: card.status for key, (_, card) in self.cards.items()}
 
     def order(self, found):
@@ -1151,6 +1208,7 @@ def run(argv, install_for=Install, out=sys.stdout, err=sys.stderr, stdin=None):
         print(f"kandu: {len(e.problems)} problem(s) in config; run: python -m kandu.config", file=err)
         return 1
     try:
+        unredacted(args, install)
         answer = redacted(tool(install, args), install.private_values())
     except ToolError as e:
         print(f"kandu: {e}", file=err)
