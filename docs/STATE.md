@@ -7,7 +7,8 @@ state/
   current.json            what is happening now
   bazras.json             the project Bazras is looking at, only while it looks
   events/2026-10-30.jsonl what happened that day, one JSON event per line
-  requests/<id>.json      what the user asked for; closed, it stays as an order, with `closed` and no map
+  requests/<id>.json      what the user asked for; closed, it stays as an order, with `closed` and no map. A reviewed
+                          order also holds `caller`, `owner: review`, its `stage` and its run's token, `run`
   tool-keys/<hash>.json   one idempotency key of a caller of the kandu command: its tool, a hash of its input, and its result
   didban/<session>.json   what one Didban session spent and did
   flights/<key>.json      a session opened from the dashboard: its link, with its tmux socket and prompt beside it

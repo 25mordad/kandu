@@ -145,7 +145,8 @@ class ProtocolTest(McpBase):
         self.assertIn("tools", start["capabilities"])
         self.assertEqual(start["serverInfo"]["name"], "kandu")
         tools = {t["name"]: t for t in answers[1]["result"]["tools"]}
-        self.assertEqual(set(tools), set(command.TOOLS) | set(command.WRITE_TOOLS))
+        self.assertEqual(set(tools), (set(command.TOOLS) | set(command.WRITE_TOOLS)) - set(command.REVIEW_TOOLS)
+                         - set(command.RUN_TOOLS))
         self.assertEqual(set(tools), set(CALLS))
         for name, each in tools.items():
             self.assertEqual(each["inputSchema"]["type"], "object", name)

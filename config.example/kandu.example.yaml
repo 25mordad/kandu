@@ -85,6 +85,8 @@ upstream:                      # optional; how far this install's main is from t
 mcp:                           # optional; the door for an outside system: `kandu mcp` over SSH (docs/MCP.md)
   enabled: false               # off until you turn it on, here or in the dashboard
   callers: []                  # one name per outside system, each with its own SSH key; e.g. [assistant]
+  # order_review: false        # true = an order from a caller is kept with its caller and a stage it reads with
+                               # `order_status`; only the order's own run sets that stage. Off by default
 
 supervisor:                    # optional; these are the defaults
   wake_every_minutes: 60

@@ -729,6 +729,8 @@
   "ins_group_mcp": "Outside systems (MCP)",
   "ins_mcp_enabled": "Serve the kandu tools over MCP",
   "ins_mcp_enabled_hint": "On: each caller named in mcp.callers can reach every kandu tool with its own SSH key, through `kandu mcp`. Off by default.",
+  "ins_mcp_order_review": "Keep each MCP order with its caller and a stage",
+  "ins_mcp_order_review_hint": "On: an order a caller places is saved with that caller and the stage reviewing, and only that caller reads its stage with order_status; only the order's own run sets its stage. Off by default.",
   "ins_dashboard_bind": "Dashboard address",
   "ins_dashboard_bind_hint": "The address the dashboard listens on; 127.0.0.1 keeps it on this machine.",
   "ins_dashboard_port": "Dashboard port",

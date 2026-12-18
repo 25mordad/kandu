@@ -119,6 +119,21 @@ One `criterion` must say that the whole path is walked once with real input. The
 
 An order is a request kept with its tasks. `order_add` gives its id; give it as `order` to each `create_task` made for it, and `order_close` it once its tasks exist. `order ID` then follows it: each task's column and state (done, in progress, blocked, or waiting for a decision), why a blocked one is blocked, and which decisions it waits for, with the counts of each. `orders` gives every open order with its counts. `decisions` lists every point that waits for the user, each with its options and the tool that answers it. `changes`, called again with the cursor it gave, gives only what happened since.
 
+## Orders under review
+
+With `mcp.order_review` on in the install (off by default), an order you place is kept with your caller's name and a stage. `order_add` then answers at once with the order's id, which starts with your caller's name, the stage `reviewing` and `check_after_seconds` (300). Poll it with `order_status`:
+
+| Tool | Command | What it does |
+|---|---|---|
+| `order_status` | `kandu order_status ID` | the order's one stage, for the caller that placed it alone; another caller is refused as for an order that does not exist |
+
+`order_status` answers with exactly one stage:
+- `reviewing`, with `check_after_seconds`: call again after that long.
+- `question`, with `questions`: a list of `{id, text}`, each with its own id.
+- `error`, with `line`, one line on what went wrong, and `fixed_by`: `call` when a call of yours can fix it, `owner` when it needs the install's owner.
+
+Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status` is not served either, so the tools are as they were.
+
 ## What is never offered
 
 - No tool merges, pushes, deploys or closes a task: Kandu does these by its own rules. `approve_merge` is the only way a caller reaches a merge.

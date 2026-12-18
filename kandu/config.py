@@ -181,6 +181,7 @@ class Mcp:
     authorized_keys line `kandu mcp key-line NAME` prints; Kandu writes no key anywhere itself."""
     enabled: bool = False
     callers: list[str] = field(default_factory=list)
+    order_review: bool = False  # on: an MCP order is kept with its caller and a stage, which only its own run sets
 
 
 @dataclass
@@ -1429,6 +1430,7 @@ INSTALL_SETTINGS = {
     "upstream.project": ("text", None),
     "upstream.release_fixes": ("bool", None),
     "mcp.enabled": ("bool", None),
+    "mcp.order_review": ("bool", None),
     "dashboard.bind": ("address", None),
     "dashboard.port": ("int", None),
 }

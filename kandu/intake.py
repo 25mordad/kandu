@@ -3,9 +3,16 @@
 Didban saves a request before it refines it, so a closed session loses nothing.
 It leaves this list when its tasks exist: from there the board keeps it. Closed, it stays an
 order by its id, and each task created for it names it (`task_ordered`), so the order can be followed.
+
+With `mcp.order_review` on, an order an MCP caller places is a reviewed order: kept with its caller, the owner
+`review`, a stage and the token of its own run. Only its caller reads its stage, and only its run, holding the
+token, sets the stage or writes the map.
 """
 import argparse
 import hashlib
+import hmac
+import re
+import secrets
 import sys
 from datetime import datetime, timezone
 
@@ -16,6 +23,16 @@ from .state import StateStore
 # A decision map (DESIGN §13): each line starts with one mark, and the stored map keeps a list a mark.
 MARKS = {"✅": "decided", "❓": "asked", "⏳": "later", "✂️": "out"}
 VARIATION = "\ufe0f"  # ✂️ is ✂ with it, and a mark may come with or without it.
+
+
+# A reviewed order's stages (DESIGN §13). Its run sets `question` or `error`; `reviewing` is where it starts.
+REVIEW = "review"  # the owner of a reviewed order: its review run, not Didban
+REVIEWING, QUESTION, ERROR = "reviewing", "question", "error"
+RUN_SETS = (QUESTION, ERROR)
+FIXED_BY = ("call", "owner")  # who can fix an error: a call of the caller, or only the owner
+FIRST_CHECK_SECONDS = 300
+QUESTION_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
+LINE_MAX = 300
 
 
 class IntakeError(Exception):
@@ -31,6 +48,82 @@ def add(store, text):
     if _find(store, request_id) is None:
         store.write_request({"id": request_id, "text": text})
     return request_id
+
+
+def add_reviewed(store, text, caller):
+    """A reviewed order: its id holds its caller, and the same words from the same caller give the same order."""
+    text = " ".join(text.split())
+    if not text:
+        raise IntakeError("a request needs text")
+    order_id = f"{caller}-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:6]}"
+    if find_order(store, order_id) is None:
+        store.write_request({"id": order_id, "text": text, "caller": caller, "owner": REVIEW,
+                             "stage": {"stage": REVIEWING}, "run": secrets.token_hex(16)})
+    return order_id
+
+
+def reviewed(order):
+    return bool(order) and order.get("owner") == REVIEW
+
+
+def callers_order(store, order_id, caller):
+    """The reviewed order this caller placed; another's, or one that is not there, is refused the same way."""
+    order = find_order(store, order_id)
+    if not reviewed(order) or order.get("caller") != caller:
+        raise IntakeError(f"{caller} has no order {order_id}")
+    return order
+
+
+def status(order):
+    """The order's one stage, as its caller reads it."""
+    stage = dict(order.get("stage") or {"stage": REVIEWING})
+    if stage["stage"] == REVIEWING:
+        stage["check_after_seconds"] = FIRST_CHECK_SECONDS
+    return {"id": order["id"], **stage}
+
+
+def check_run(order, run):
+    """Only the order's own run, holding its token, writes its stage and map."""
+    if reviewed(order) and not (run and hmac.compare_digest(str(run), order["run"])):
+        raise IntakeError(f"only order {order['id']}'s own run may write its stage and map")
+
+
+def check_stage(stage):
+    """The stage a run sets, as it must be: refused, saying why, in any other shape."""
+    if not isinstance(stage, dict) or stage.get("stage") not in RUN_SETS:
+        raise IntakeError(f"a stage is an object whose stage is {' or '.join(RUN_SETS)}")
+    if stage["stage"] == QUESTION:
+        if set(stage) != {"stage", "questions"}:
+            raise IntakeError("a question stage holds stage and questions, and nothing else")
+        asked = stage["questions"]
+        if not isinstance(asked, list) or not asked:
+            raise IntakeError("questions is a list of at least one question")
+        for each in asked:
+            if not isinstance(each, dict) or set(each) != {"id", "text"}:
+                raise IntakeError("each question holds id and text, and nothing else")
+            if not isinstance(each["id"], str) or not QUESTION_ID.fullmatch(each["id"]):
+                raise IntakeError("a question's id is up to 32 letters, digits, '_' and '-'")
+            if not isinstance(each["text"], str) or not each["text"].strip():
+                raise IntakeError(f"question {each['id']} has no text")
+        if len({each["id"] for each in asked}) != len(asked):
+            raise IntakeError("each question's id is given once")
+    else:
+        if set(stage) != {"stage", "line", "fixed_by"}:
+            raise IntakeError("an error stage holds stage, line and fixed_by, and nothing else")
+        line = stage["line"]
+        if not isinstance(line, str) or not line.strip() or "\n" in line or "\r" in line or len(line) > LINE_MAX:
+            raise IntakeError(f"an error's line is one line of text, up to {LINE_MAX} characters")
+        if stage["fixed_by"] not in FIXED_BY:
+            raise IntakeError(f"fixed_by is {' or '.join(FIXED_BY)}: whether a call can fix it or it needs the owner")
+    return stage
+
+
+def set_stage(store, order_id, stage, run):
+    order = find_order(store, order_id)
+    if not reviewed(order):
+        raise IntakeError(f"no reviewed order {order_id}")
+    check_run(order, run)
+    store.write_request({**order, "stage": check_stage(stage)})
 
 
 def _find(store, request_id):
@@ -62,9 +155,11 @@ def parse_map(text):
     return decision_map
 
 
-def save_map(store, request_id, text, project=None):
-    """Replaces the request's earlier map. A project, once named, stays with the request, so the dashboard can group it."""
+def save_map(store, request_id, text, project=None, run=None):
+    """Replaces the request's earlier map. A project, once named, stays with the request, so the dashboard can group it.
+    A reviewed order's map is written only by its own run."""
     request = _open(store, request_id)
+    check_run(request, run)
     decision_map = parse_map(text)
     store.write_request({**request, **({"project": project} if project else {}), "map": decision_map})
 
