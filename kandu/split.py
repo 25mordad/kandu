@@ -219,8 +219,14 @@ def release(store, key):
 
 
 def pending(store):
-    """Returns the proposals that wait for the user, oldest first."""
-    return [s for s in store.splits() if store.last_event("task_split", task=s["task"]) is None]
+    """Returns the proposals that wait for the user, oldest first.
+
+    The log is read once: Didban's start waits for this, and a read per proposal took seconds."""
+    proposals = store.splits()
+    if not proposals:
+        return []
+    split_tasks = {e.get("task") for day in store.days() for e in store.events(day) if e["type"] == "task_split"}
+    return [s for s in proposals if s["task"] not in split_tasks]
 
 
 def find_item(config, github, key):
