@@ -834,6 +834,20 @@ class UserTextTest(unittest.TestCase):
             self.assertIsNone(split.user_text(self.report(text)))
 
 
+class PendingReadsTheLogOnceTest(unittest.TestCase):
+    def test_many_proposals_read_each_day_of_the_log_once_and_a_split_one_is_not_waiting(self):
+        with _tempfile.TemporaryDirectory() as tmp:
+            store = StateStore(Path(tmp))
+            for n in range(1, 21):
+                store.write_split(f"o/r#{n}", {"parts": []})
+            store.record("task_split", task="o/r#3", project="p", children=["o/r#30"])
+            with mock.patch.object(store, "events", wraps=store.events) as events:
+                waiting = [s["task"] for s in split.pending(store)]
+            self.assertNotIn("o/r#3", waiting)
+            self.assertEqual(len(waiting), 19)
+            self.assertEqual(events.call_count, len(store.days()))
+
+
 if __name__ == "__main__":
     unittest.main()
 
