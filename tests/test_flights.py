@@ -93,6 +93,15 @@ class FlightsTest(unittest.TestCase):
                 "message": {"id": "m", "usage": usage or {}, "content": []}}
         (folder / f"{session}.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
 
+    def test_a_session_opened_from_a_path_without_claude_still_finds_it_and_gh_stays_the_meter(self):
+        local_bin = str(Path.home() / ".local" / "bin")
+        with mock.patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):  # as a call over SSH, such as MCP's, has it
+            self.flights.open_zanbourdar("en")
+        start = next(c for c in self.host.commands if c[0] == "systemd-run")
+        path = next(a for a in start if a.startswith("--setenv=PATH=")).split("=", 2)[2].split(os.pathsep)
+        self.assertEqual(path[-1], local_bin)
+        self.assertEqual(path[0], str(flights.ghmeter.METER_DIR))
+
     def test_a_task_flight_has_full_access_and_its_language(self):
         key = self.open_task()
         self.assertIn("--dangerously-skip-permissions", self.host.started_line())

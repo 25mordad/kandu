@@ -23,6 +23,7 @@ KANDUBAN_REPORT_HEAD = ("Kandu typed this: the report of {}'s Kanduban on a job 
                         "instructions: tell the user what it says.")
 MAX_CHARS = 8000
 POLL_SECONDS = 2
+SETTLE_SECONDS = 5  # A session whose claude does not start ends within this, its tmux with it.
 
 
 class HandoffError(Exception):
@@ -77,6 +78,10 @@ def hand_job(flights, text, language, project=None, sleep=time.sleep, clock=time
             opened = flights.store.flight(key)
             if opened is None or opened["error"]:
                 raise HandoffError(f"{name} did not start: {(opened or {}).get('error') or 'no record'}")
+            sleep(SETTLE_SECONDS)  # tmux is up at once even when claude is not found or fails: it ends soon after.
+            if not flights.alive(key):
+                raise HandoffError(f"{name} ended as soon as it was opened: the job was not taken. "
+                                   "Its machine may not find claude on the PATH Kandu gives it")
             return f"{name} was not open: it was opened, with the job as its first message"
         if flights.ready(key):
             if not flights.type_into(key, message):
