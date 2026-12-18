@@ -24,8 +24,8 @@ import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 
-from . import (brief, bazras, bug_report, dashboard, debt, handoff, intake, priority, privateterms, queen, questions,
-               release, remove, sizing, split, tasks as task_module, text, timer, upstream_issues, waits)
+from . import (brief, bazras, bug_report, dashboard, debt, handoff, intake, order_review, priority, privateterms, queen,
+               questions, release, remove, sizing, split, tasks as task_module, text, timer, upstream_issues, waits)
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .flights import Flights
 from .github import GitHub, GitHubError
@@ -59,7 +59,7 @@ class Install:
 
     def __init__(self, local_dir=DEFAULT_LOCAL_DIR, store=None, mirror_dir=MIRROR_DIR, logs_dir=DEFAULT_LOGS_DIR,
                  timers=None, dashboard_answers=None, writer=None, start_cycle=None, remote=None, flights=None,
-                 install_dir=release.INSTALL_DIR):
+                 install_dir=release.INSTALL_DIR, start_review=None):
         self.local_dir = Path(local_dir)
         self.logs_dir = logs_dir
         self.config = load_config(local_dir)
@@ -75,6 +75,8 @@ class Install:
         self._flights = flights or (lambda **how: Flights(self.config, self.store, self.logs_dir,
                                                           local_dir=self.local_dir, **how))
         self.install_dir = install_dir  # the install's git copy, whose remotes name the private copy and upstream
+        # How an order's review run starts: detached, so `order_add` answers at once (kandu/order_review.py).
+        self.start_review = start_review or (lambda order_id: order_review.detach(order_id, self.local_dir))
 
     def flights(self, **how):
         """The sessions, as Didban's commands reach them: to close a project's or hand a job to one."""
@@ -599,7 +601,7 @@ KEY = re.compile(r"[\w.:-]{1,128}")
 NOT_INPUT = ("json", "local", "tool", "key", "caller")
 MODULE_ERRORS = (intake.IntakeError, questions.QuestionError, task_module.TaskError, brief.BriefError,
                  split.ReportError, release.ReleaseError, remove.RemoveError, bug_report.Refused,
-                 upstream_issues.Refused, upstream_issues.ReadError, handoff.HandoffError)
+                 upstream_issues.Refused, upstream_issues.ReadError, handoff.HandoffError, intake.InReviewRun)
 
 
 def _input_of(args, stdin_text):
@@ -649,7 +651,9 @@ def _reviews_orders_of(install, caller):
 def order_add(install, args):
     def act(done, partial):
         if _reviews_orders_of(install, args.caller):
-            order_id = intake.add_reviewed(install.store, _text_in(args), args.caller)
+            order_id, new = intake.add_reviewed(install.store, _text_in(args), args.caller)
+            if new:
+                order_review.start(install.store, order_id, install.start_review)
             return done(intake.status(intake.find_order(install.store, order_id)), order_id)
         request_id = intake.add(install.store, _text_in(args))
         return done({"id": request_id, "line": "saved"}, request_id)
@@ -1067,7 +1071,10 @@ WRITE_TOOLS = {
 }
 REVIEW_TOOLS = ("order_status",)  # served over the MCP only while mcp.order_review is on
 RUN_TOOLS = ("order_stage",)  # called by an order's own run on the brain, never served over the MCP
-RUN_TOKEN = "KANDU_ORDER_RUN"  # the environment variable that holds an order run's token
+RUN_TOKEN = intake.RUN_TOKEN  # the environment variable that holds an order run's token
+# The paths that skip an order's review: refused in code to its review run, and to anything it starts (DESIGN §13).
+REVIEW_RUN_REFUSED = {"create_task": "create a task", "handoff": "hand over a job",
+                      "remove_project": "remove a project", "release": "release Kandu", "bug_report": "report a bug"}
 YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker", "defer_criterion",
          "approve_merge")
 PROPOSING = (*YESES, "release", "remove_project", "bug_report", "close_upstream_issue", "handoff")
@@ -1255,6 +1262,10 @@ def run(argv, install_for=Install, out=sys.stdout, err=sys.stderr, stdin=None):
             return 1
         args.stdin_text = (stdin or sys.stdin).read() if args.tool in ON_STDIN else ""
     tool = (TOOLS.get(args.tool) or WRITE_TOOLS[args.tool])[0]
+    if args.tool in REVIEW_RUN_REFUSED and intake.in_review_run():
+        print(f"kandu: an order's review run may not {REVIEW_RUN_REFUSED[args.tool]}: "
+              "it only reads and checks its order", file=err)
+        return 1
     try:
         install = install_for(args.local)
     except ConfigError as e:

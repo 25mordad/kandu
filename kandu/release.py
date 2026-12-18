@@ -19,6 +19,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
+from . import intake
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .github import GitHub, GitHubError
 
@@ -129,6 +130,7 @@ def propose(github, repo, day):
 
 def open_release(github, repo, proposal):
     """Opens the release PR on `repo`, from a new branch at the head that was proposed. Returns its URL."""
+    intake.refuse_in_review_run("release Kandu")
     nxt = proposal["next"]
     changelog = with_entry(github.file_at(repo, CHANGELOG_PATH, proposal["head"]), proposal["entry"])
     body = (f"## Summary\nKandu {proposal['version']} → {nxt}. Merging sets `{VERSION_PATH}` to `{nxt}` and adds this "
@@ -208,6 +210,7 @@ def ask(question):
 
 
 def main(argv=None, github=None, remotes=remote_repo, pull=pull_install):
+    intake.hold_in_review_run("release Kandu", "release")
     parser = argparse.ArgumentParser(description="Propose Kandu's next version and changelog entry from what was "
                                                  "merged, and on a yes open the release PR on the private copy.")
     parser.add_argument("--repo", help=f"owner/name of the private copy (default: the {ORIGIN} remote)")

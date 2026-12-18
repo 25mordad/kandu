@@ -709,7 +709,7 @@ class Runner:
             pass
 
     def run_agent(self, machine, cwd, prompt, allowed, denied, run_id, should_stop, model=None, tokens=None,
-                  schema=None, resume=None, tools=WORK_TOOLS, persist=True):
+                  schema=None, resume=None, tools=WORK_TOOLS, persist=True, env=None):
         """Runs one `claude` process to its end; `should_stop` is polled while it runs.
 
         The run is in its own scope (`Host.scoped`): when it ends, or is
@@ -722,7 +722,8 @@ class Runner:
         reply to that JSON Schema, and the text is the object it returns.
         With `resume`, the prompt goes to that earlier session in `cwd`.
         `tools` are the only built-in tools the run has (`LEAN_ENV` says what else it goes without). With
-        `persist` false, the session is not saved, for a run that is never resumed.
+        `persist` false, the session is not saved, for a run that is never resumed. `env` adds variables to the
+        run's environment, on top of `child_env`, for a run on the brain's machine, which is local.
         """
         # With no allow list the run may do everything; the deny list still holds.
         mode = ["--permission-mode", "bypassPermissions"] if allowed is None else \
@@ -748,7 +749,8 @@ class Runner:
         if folder:
             command = Host.in_run_folder(command, folder, claude=True)
         process = subprocess.Popen(host.argv(Host.scoped(command, unit), cwd), stdin=subprocess.PIPE,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=child_env(run_id))
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                   env={**child_env(run_id), **(env or {})})
         stopped = threading.Event()
         threading.Thread(target=self._feed, args=(process, prompt), daemon=True).start()
         threading.Thread(target=self._watch, args=(process, should_stop, stopped), daemon=True).start()

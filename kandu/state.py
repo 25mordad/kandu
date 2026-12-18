@@ -63,6 +63,8 @@ EVENT_FIELDS = {
     "task_ordered": TASK_FIELDS + ("order",),  # the task was created for this order: a request, by its id
     "tool_called": ("tool", "caller", "target"),  # a write tool of the kandu command changed something, by a caller
     "mcp_called": ("tool", "caller", "outcome"),  # a caller called a tool through `kandu mcp`: ok or refused
+    "order_review_started": ("order", "caller", "run_id"),  # a reviewed order's own run started
+    "order_review_ended": ("order", "run_id", "stage", "reason"),  # it set its stage, or Kandu set error, and why
     "spec_closed": TASK_FIELDS,
     "deployed": TASK_FIELDS + ("run_id",),
     "task_finished": TASK_FIELDS + ("outcome",),
@@ -151,7 +153,7 @@ def is_project_setting(setting, value):
     return any(value == allowed and type(value) is type(allowed) for allowed in PROJECT_SETTINGS.get(setting, ()))
 
 
-NO_TASK_ROLES = ("supervisor", "queen", "bazras")
+NO_TASK_ROLES = ("supervisor", "queen", "bazras", "order_review")
 # The usage view counts their runs as Kandu itself: sizing (the splitter's) names a task but is not its work.
 KANDU_ROLES = ("supervisor", "queen", "bazras", "splitter")
 TOKEN_KINDS = ("input", "output", "cache_read", "cache_creation")

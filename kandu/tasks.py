@@ -323,6 +323,7 @@ def create_spec(config, github, project_name, repo, title, body, local_dir, stor
     """Creates a spec issue and returns its URL. It holds a request of several tasks and is never work itself:
     it has no `agent` label, no fields and no card, so it is never sized and never reaches the queen.
     """
+    intake.refuse_in_review_run("create a task")
     project, repo = find_project(config, project_name, repo)
     check_spec_body(body)
     check_text(github, repo, title, body, local_dir)
@@ -349,6 +350,7 @@ def create_task(config, github, project_name, repo, title, body, local_dir, prio
     `breaking` marks a breaking change: the issue gets the `breaking` label, and so does its PR.
     `order` is the id of the request the task is made for, open or closed; it needs `store`, which records it.
     """
+    intake.refuse_in_review_run("create a task")
     project, repo = find_project(config, project_name, repo)
     check_order(store, order)
     rewrites = []
@@ -461,6 +463,7 @@ def tell_rewrite(old, new):
 
 
 def main():
+    intake.hold_in_review_run("create a task", "tasks")
     parser = argparse.ArgumentParser(description="Put a task on a board.")
     parser.add_argument("--project")
     parser.add_argument("--repo", help="needed when the project has several repos")

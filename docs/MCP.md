@@ -132,6 +132,8 @@ With `mcp.order_review` on in the install (off by default), an order you place i
 - `question`, with `questions`: a list of `{id, text}`, each with its own id.
 - `error`, with `line`, one line on what went wrong, and `fixed_by`: `call` when a call of yours can fix it, `owner` when it needs the install's owner.
 
+Each new order starts its own review run on the brain at once, which reads and checks it and sets its stage. A run that sets none, or runs past 20 minutes, leaves the order in `error`, and so does an order placed while the owner has Kandu stopped; each of these needs the owner (`fixed_by` `owner`). The run can create no task: a task comes only from your yes.
+
 Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status` is not served either, so the tools are as they were.
 
 ## What is never offered

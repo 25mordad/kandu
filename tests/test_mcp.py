@@ -93,6 +93,7 @@ def message(ident, method, params=None):
 class McpBase(WriteBase):
     def setUp(self):
         super().setUp()
+        self.reviews_started = []  # the orders whose review run `order_add` started; none runs here
         self.turn_on([CALLER])
 
     def turn_on(self, callers, enabled=True):
@@ -106,7 +107,8 @@ class McpBase(WriteBase):
         return command.Install(local, store=store or self.store, mirror_dir=self.mirror_dir,
                                timers=lambda: self.timers, dashboard_answers=lambda: True, writer=self.writer,
                                remote=Unreachable, install_dir=self.root,
-                               flights=lambda **how: Unreachable(), start_cycle=lambda: None)
+                               flights=lambda **how: Unreachable(), start_cycle=lambda: None,
+                               start_review=self.reviews_started.append)
 
     def serve(self, *messages, caller=CALLER):
         """Pipes the messages into `kandu mcp --caller NAME`, one a line. Gives its exit code, its answers and stderr."""

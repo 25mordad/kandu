@@ -1048,6 +1048,8 @@
   "task_ordered": "تسک برای سفارشش ساخته شد",
   "tool_called": "یک ابزار فرمان kandu چیزی را برای فراخواننده‌اش تغییر داد",
   "mcp_called": "یک فراخواننده از راه MCP ابزاری از kandu را صدا زد",
+  "order_review_started": "بررسی یک سفارش MCP آغاز شد",
+  "order_review_ended": "بررسی یک سفارش MCP با مرحله‌اش پایان یافت",
   "spec_closed": "سند درخواست بسته شد",
   "spec_not_closed": "سند درخواست بسته نشد",
   "queen": "{{queen}}",

@@ -11,7 +11,7 @@ import sys
 import time
 
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
-from . import text as language_files
+from . import intake, text as language_files
 from .flights import DIDBAN, WAIT_SECONDS, ZANBOURDAR, Flights, KandubanError, kanduban_key
 from .state import StateStore
 
@@ -63,6 +63,7 @@ def hand_job(flights, text, language, project=None, sleep=time.sleep, clock=time
     """Delivers a job into Zanbourdar's session, or into `project`'s Kanduban, opening one first if none is open.
 
     Returns what it did."""
+    intake.refuse_in_review_run("hand over a job")
     message = job_message(text, language)
     key, name, open_it = _target(flights, language, project, message)
     deadline = clock() + WAIT_SECONDS + 30
@@ -127,6 +128,8 @@ def main():
     parser.add_argument("--language", default="en", choices=tuple(language_files.languages()), help="the session's language if it is opened")
     parser.add_argument("--local", default=DEFAULT_LOCAL_DIR, help="config directory (default: local/)")
     args = parser.parse_args()
+    if args.command == "job":
+        intake.hold_in_review_run("hand over a job", "handoff")
     store = StateStore()
     if args.command == "take":
         for line in take_reports(store):

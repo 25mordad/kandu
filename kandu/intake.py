@@ -11,6 +11,7 @@ token, sets the stage or writes the map.
 import argparse
 import hashlib
 import hmac
+import os
 import re
 import secrets
 import sys
@@ -33,6 +34,7 @@ FIXED_BY = ("call", "owner")  # who can fix an error: a call of the caller, or o
 FIRST_CHECK_SECONDS = 300
 QUESTION_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 LINE_MAX = 300
+RUN_TOKEN = "KANDU_ORDER_RUN"  # the environment variable that holds an order run's token
 
 
 class IntakeError(Exception):
@@ -51,15 +53,41 @@ def add(store, text):
 
 
 def add_reviewed(store, text, caller):
-    """A reviewed order: its id holds its caller, and the same words from the same caller give the same order."""
+    """A reviewed order: its id holds its caller, and the same words from the same caller give the same order.
+    Returns its id, and whether this call saved it, so its review run starts once."""
     text = " ".join(text.split())
     if not text:
         raise IntakeError("a request needs text")
     order_id = f"{caller}-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:6]}"
-    if find_order(store, order_id) is None:
-        store.write_request({"id": order_id, "text": text, "caller": caller, "owner": REVIEW,
-                             "stage": {"stage": REVIEWING}, "run": secrets.token_hex(16)})
-    return order_id
+    if find_order(store, order_id) is not None:
+        return order_id, False
+    store.write_request({"id": order_id, "text": text, "caller": caller, "owner": REVIEW,
+                         "stage": {"stage": REVIEWING}, "run": secrets.token_hex(16)})
+    return order_id, True
+
+
+class InReviewRun(Exception):
+    """A path that skips the review, called from an order's review run."""
+
+
+def in_review_run(environ=None):
+    """Whether this process is an order's review run, or one it started: its environment holds the run's token."""
+    return bool((os.environ if environ is None else environ).get(RUN_TOKEN))
+
+
+def refuse_in_review_run(what):
+    """Code's hold on the paths that skip the review: an order's review run never does `what` (DESIGN §13)."""
+    if in_review_run():
+        raise InReviewRun(f"an order's review run may not {what}: it only reads and checks its order")
+
+
+def hold_in_review_run(what, name):
+    """A module's command line ends here, saying why, when an order's review run calls it."""
+    try:
+        refuse_in_review_run(what)
+    except InReviewRun as e:
+        print(f"{name}: {e}", file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 def reviewed(order):
