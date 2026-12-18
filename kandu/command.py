@@ -24,7 +24,8 @@ import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 
-from . import (brief, bazras, bug_report, dashboard, debt, handoff, intake, order_review, priority, privateterms, queen,
+from . import (brief, bazras, bug_report, dashboard, debt, handoff, intake, order_final, order_review, priority,
+               privateterms, queen,
                questions, release, remove, sizing, split, tasks as task_module, text, timer, upstream_issues, waits)
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR, ConfigError, load_config
 from .flights import Flights
@@ -596,7 +597,9 @@ TOOLS = {
     "orders": (orders, "the open orders, each with how many of its tasks are done, in progress, blocked or waiting"),
     "decisions": (decisions, "every point that waits for the user, each with its task, options and the tool that answers"),
     "order_status": (order_status, "one of your orders' stage: reviewing, with when to check again, question, with "
-                                   "each question's id, or error, with what went wrong and who can fix it"),
+                                   "each question's id, error, with what went wrong and who can fix it, final, "
+                                   "with the whole text it would create and its fingerprint, or done, with the "
+                                   "issues created"),
 }
 
 
@@ -607,7 +610,8 @@ KEY = re.compile(r"[\w.:-]{1,128}")
 NOT_INPUT = ("json", "local", "tool", "key", "caller")
 MODULE_ERRORS = (intake.IntakeError, questions.QuestionError, task_module.TaskError, brief.BriefError,
                  split.ReportError, release.ReleaseError, remove.RemoveError, bug_report.Refused,
-                 upstream_issues.Refused, upstream_issues.ReadError, handoff.HandoffError, intake.InReviewRun)
+                 upstream_issues.Refused, upstream_issues.ReadError, handoff.HandoffError, intake.InReviewRun,
+                 order_final.Refused)
 
 
 def _input_of(args, stdin_text):
@@ -679,6 +683,20 @@ def order_reply(install, args):
     return keyed(install, args, act)
 
 
+def order_approve(install, args):
+    """The caller's yes to its order's final text, by its fingerprint: the spec and tasks are created in order, and
+    the order is `done` (DESIGN §13). A retry finishes what a failure left, and makes no issue twice."""
+    if not install.config.settings.mcp.order_review:
+        raise ToolError("mcp.order_review is off in kandu.yaml: orders have no final text to say yes to")
+
+    def act(done, partial):
+        github = install.writes()
+        stage = order_final.approve(install.config, github, install.store, install.local_dir, args.id, args.caller,
+                                    args.fingerprint)
+        return _sent(github, done(stage, args.id))
+    return keyed(install, args, act)
+
+
 def _run():
     """The token of the order's run that calls, from its environment: a caller over the MCP cannot set it."""
     return os.environ.get(RUN_TOKEN)
@@ -690,8 +708,11 @@ def order_stage(install, args):
     except json.JSONDecodeError as e:
         raise ToolError(f"the stage on stdin is not JSON: {e}") from None
 
+    def check_final(final):  # a final text is checked now, as `create_task` would check each of its parts
+        return order_final.check(install.config, install.writes(), install.store, install.local_dir, args.id, final)
+
     def act(done, partial):
-        intake.set_stage(install.store, args.id, stage, _run())
+        intake.set_stage(install.store, args.id, stage, _run(), check_final)
         return done({"id": args.id, "stage": stage["stage"], "line": f"stage set: {stage['stage']}"}, args.id)
     return keyed(install, args, act)
 
@@ -1051,8 +1072,10 @@ def handoff_(install, args):
 
 
 ON_STDIN = {"order_add": "the request's words", "order_map": "the decision map, one marked line each",
-            "order_stage": "the stage, as JSON: {stage: question, questions: [{id, text}]} or "
-                           "{stage: error, line, fixed_by: call or owner}",
+            "order_stage": "the stage, as JSON: {stage: question, questions: [{id, text}]}, "
+                           "{stage: error, line, fixed_by: call or owner} or {stage: final, project, spec: {title, "
+                           "body} or null, tasks: [{title, body, criteria, priority, kind, size, deadline, by_hand, "
+                           "tokens, breaking, blocked_by}]}",
             "order_reply": "your answers to the order's questions, each with its question's id",
             "create_task": "the task's body, with its `## User path`", "answer": "the answer",
             "defer_criterion": "the user's answer, kept in the project's memory when a question is given",
@@ -1066,6 +1089,8 @@ WRITE_TOOLS = {
     "order_stage": (order_stage, "set a reviewed order's stage, on stdin; only the order's own run may"),
     "order_reply": (order_reply, "answer your order's questions, on stdin, while it is in stage question; its "
                                  "review goes on, and the answer says when to check again"),
+    "order_approve": (order_approve, "say yes to your order's final text, by its fingerprint: its spec and tasks are "
+                                     "created in order, and the order is done, listing them"),
     "create_task": (create_task, "propose a task, then create it on its proposal's fingerprint, with the agent label"),
     "answer": (answer, "answer a review's question, with the answer on stdin"),
     "raise_priority": (raise_priority, "raise a task to High: it goes next, once the work in hand ends"),
@@ -1091,12 +1116,14 @@ WRITE_TOOLS = {
                                                    "Done, then post it and close the issue"),
     "handoff": (handoff_, "propose a job, on stdin, for Zanbourdar or a project's Kanduban, then hand it over"),
 }
-REVIEW_TOOLS = ("order_status", "order_reply")  # served over the MCP only while mcp.order_review is on
+# Served over the MCP only while mcp.order_review is on.
+REVIEW_TOOLS = ("order_status", "order_reply", "order_approve")
 RUN_TOOLS = ("order_stage",)  # called by an order's own run on the brain, never served over the MCP
 RUN_TOKEN = intake.RUN_TOKEN  # the environment variable that holds an order run's token
 # The paths that skip an order's review: refused in code to its review run, and to anything it starts (DESIGN §13).
 REVIEW_RUN_REFUSED = {"create_task": "create a task", "handoff": "hand over a job",
-                      "remove_project": "remove a project", "release": "release Kandu", "bug_report": "report a bug"}
+                      "remove_project": "remove a project", "release": "release Kandu", "bug_report": "report a bug",
+                      "order_approve": "say yes to an order"}
 YESES = ("split_approve", "split_change", "split_decline", "release_held", "send_back", "drop_blocker", "defer_criterion",
          "approve_merge")
 PROPOSING = (*YESES, "release", "remove_project", "bug_report", "close_upstream_issue", "handoff")
@@ -1155,6 +1182,20 @@ def _text(name, answer):
             return [f"{answer['id']}: question"] + [f"{q['id']}: {q['text']}" for q in answer["questions"]]
         if answer["stage"] == intake.ERROR:
             return [f"{answer['id']}: error, fixed by the {answer['fixed_by']}: {answer['line']}"]
+        if answer["stage"] == intake.FINAL:
+            return [f"{answer['id']}: final, for {answer['project']}",
+                    *([f"spec: {answer['spec']['title']}"
+                       + (f" (repo: {answer['spec']['repo']})" if answer["spec"].get("repo") else ""),
+                       answer["spec"]["body"]] if answer["spec"] else []),
+                    *(line for place, t in enumerate(answer["tasks"], 1) for line in (
+                        f"task @{place}: {t['title']}",
+                        ", ".join(f"{f}: {t[f]}" for f in ("repo", "priority", "kind", "size", "deadline", "by_hand",
+                                                          "tokens", "breaking") if t[f] is not None),
+                        *(f"criterion: {c}" for c in t["criteria"]),
+                        f"blocked by: {', '.join(t['blocked_by']) or 'none'}", t["body"])),
+                    f"fingerprint: {answer['fingerprint']}"]
+        if answer["stage"] == intake.DONE:
+            return [f"{answer['id']}: done"] + [f"{i['id']} {i['title']}: {i['url']}" for i in answer["issues"]]
         return [f"{answer['id']}: {answer['stage']}; check again after {answer['check_after_seconds']} seconds"]
     if name == "decisions":
         return [f"{d['id']} ({d['project'] or '-'}): {d['line']} -> "
@@ -1178,10 +1219,12 @@ def _write_parser(tools, name, said):
     sub.add_argument("--json", action="store_true", help="print JSON instead of text")
     sub.add_argument("--key", required=True,
                      help="the idempotency key: the same key and input give the first result without acting again")
-    if name in ("order_map", "order_close", "order_stage", "order_reply"):
+    if name in ("order_map", "order_close", "order_stage", "order_reply", "order_approve"):
         sub.add_argument("id", help="the request's id, as order_add or `requests` gives it")
     if name == "order_map":
         sub.add_argument("--project", help="the project the request belongs to")
+    if name == "order_approve":
+        sub.add_argument("--fingerprint", required=True, help="the final text's fingerprint, as order_status gave it")
     if name == "create_task":
         sub.add_argument("--project", required=True)
         sub.add_argument("--repo", help="needed when the project has several repos")

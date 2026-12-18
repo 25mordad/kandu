@@ -66,6 +66,8 @@ EVENT_FIELDS = {
     "order_review_started": ("order", "caller", "run_id"),  # a reviewed order's own run started
     "order_review_ended": ("order", "run_id", "stage", "reason"),  # it set its stage, or Kandu set error, and why
     "order_replied": ("order", "caller"),  # its caller answered its questions, and its run goes on
+    "order_approved": ("order", "caller", "fingerprint"),  # its caller said yes to this version of its final text
+    "order_done": ("order", "caller", "issues"),  # every issue of its final text exists, and the order closed
     "spec_closed": TASK_FIELDS,
     "deployed": TASK_FIELDS + ("run_id",),
     "task_finished": TASK_FIELDS + ("outcome",),

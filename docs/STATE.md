@@ -10,7 +10,9 @@ state/
   requests/<id>.json      what the user asked for; closed, it stays as an order, with `closed` and no map. A reviewed
                           order also holds `caller`, `owner: review`, its `stage` and its run's token, `run`; once
                           its run ended, the `session` a reply resumes; once replied to, `replies` (how many) and,
-                          until its run takes them, the caller's answers, `reply`
+                          until its run takes them, the caller's answers, `reply`; once its caller said yes,
+                          `approved` (the final text's fingerprint) and `created`, each issue made for it so far
+                          (`place`, 0 the spec, `id`, `url`, `title`, `placed` once on the board)
   tool-keys/<hash>.json   one idempotency key of a caller of the kandu command: its tool, a hash of its input, and its result
   didban/<session>.json   what one Didban session spent and did
   flights/<key>.json      a session opened from the dashboard: its link, with its tmux socket and prompt beside it
@@ -120,6 +122,8 @@ state/
 | `tool_called` | `tool`, `caller`, `target`: a write tool of the `kandu` command changed something, for this caller; `target` is the order, task or project it changed |
 | `order_review_started` | `order`, `caller`, `run_id`: a reviewed order's review run started |
 | `order_review_ended` | `order`, `run_id`, `stage`, `reason`: the order's stage once its review run ended, or once Kandu refused to start one (`run_id` null); `reason` says why Kandu set `error`, else null |
+| `order_approved` | `order`, `caller`, `fingerprint`: the caller said yes to this version of its order's final text |
+| `order_done` | `order`, `caller`, `issues`: every issue of the order's final text exists, and the order closed with stage `done` |
 | `order_replied` | `order`, `caller`: the caller answered its order's questions with `order_reply`, and the order's review run goes on; with the next `order_review_ended` of a run, it times a reply's step for `check_after_seconds` |
 | `mcp_called` | `tool`, `caller`, `outcome`: a caller called a tool through `kandu mcp`; `outcome` is `ok` or `refused`, and `tool` is `unknown` for a name that is no tool. What the call sent is never written |
 | `spec_closed` | `task`, `project`: the last task that names the spec closed, so the spec did too |

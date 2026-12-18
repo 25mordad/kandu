@@ -11,6 +11,7 @@ token, sets the stage or writes the map.
 import argparse
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -26,11 +27,13 @@ MARKS = {"✅": "decided", "❓": "asked", "⏳": "later", "✂️": "out"}
 VARIATION = "\ufe0f"  # ✂️ is ✂ with it, and a mark may come with or without it.
 
 
-# A reviewed order's stages (DESIGN §13). Its run sets `question` or `error`; `reviewing` is where it starts, and
-# where a reply sends it back.
+# A reviewed order's stages (DESIGN §13). Its run sets `question`, `error` or `final`; `reviewing` is where it starts,
+# and where a reply sends it back; `done` is set in code, once every issue of the caller's yes exists.
 REVIEW = "review"  # the owner of a reviewed order: its review run, not Didban
-REVIEWING, QUESTION, ERROR = "reviewing", "question", "error"
-RUN_SETS = (QUESTION, ERROR)
+REVIEWING, QUESTION, ERROR, FINAL, DONE = "reviewing", "question", "error", "final", "done"
+RUN_SETS = (QUESTION, ERROR, FINAL)
+FINAL_PARTS = {"stage", "project", "spec", "tasks"}  # `spec` may be left out; `order_final.check` checks the rest
+APPROVED = "approved"  # set on an order at its caller's yes: the fingerprint of the final text the yes was to
 FIXED_BY = ("call", "owner")  # who can fix an error: a call of the caller, or only the owner
 FIRST_CHECK_SECONDS = 300
 QUESTION_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
@@ -115,7 +118,14 @@ def status(order, check_after=FIRST_CHECK_SECONDS):
         stage = {"stage": REVIEWING}
     if stage["stage"] == REVIEWING:
         stage["check_after_seconds"] = check_after
+    if stage["stage"] == FINAL:
+        stage["fingerprint"] = fingerprint(order["stage"])
     return {"id": order["id"], **stage}
+
+
+def fingerprint(final):
+    """Names one version of an order's final text, so the caller's yes reaches only the version it read."""
+    return hashlib.sha256(json.dumps(final, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
 
 def accept_reply(store, order_id, caller, answers):
@@ -149,7 +159,12 @@ def check_stage(stage):
     """The stage a run sets, as it must be: refused, saying why, in any other shape."""
     if not isinstance(stage, dict) or stage.get("stage") not in RUN_SETS:
         raise IntakeError(f"a stage is an object whose stage is {' or '.join(RUN_SETS)}")
-    if stage["stage"] == QUESTION:
+    if stage["stage"] == FINAL:
+        if not set(stage) <= FINAL_PARTS or not {"stage", "project", "tasks"} <= set(stage):
+            raise IntakeError("a final stage holds stage, project, tasks and, when it has one, spec; nothing else")
+        if not isinstance(stage["tasks"], list) or not stage["tasks"]:
+            raise IntakeError("tasks is a list of at least one task")
+    elif stage["stage"] == QUESTION:
         if set(stage) != {"stage", "questions"}:
             raise IntakeError("a question stage holds stage and questions, and nothing else")
         asked = stage["questions"]
@@ -175,12 +190,21 @@ def check_stage(stage):
     return stage
 
 
-def set_stage(store, order_id, stage, run):
+def set_stage(store, order_id, stage, run, check_final=None):
+    """The stage its run sets. A final text is checked further by `check_final(stage)`, which gives it back as kept
+    (`order_final.check`). Once the caller said yes to a final text, the stage is no run's to change."""
     order = find_order(store, order_id)
     if not reviewed(order):
         raise IntakeError(f"no reviewed order {order_id}")
     check_run(order, run)
-    store.write_request({**order, "stage": check_stage(stage)})
+    if order.get(APPROVED):
+        raise IntakeError(f"the caller said yes to order {order_id}'s final text: its stage is no run's to change")
+    stage = check_stage(stage)
+    if stage["stage"] == FINAL:
+        if check_final is None:
+            raise IntakeError("a final text is set only through `kandu order_stage`, which checks it")
+        stage = check_final(stage)
+    store.write_request({**find_order(store, order_id), "stage": stage})
 
 
 def _find(store, request_id):
