@@ -54,6 +54,12 @@ KEPT_NOT_WORKTREE = "it is not a worktree of this copy"
 KEPT_CHECKED_OUT = "it is checked out in a folder that stays"
 
 
+def ending_with_local_bin(path):
+    """PATH with ~/.local/bin last if it is not on it, so claude is found and what comes first, such as gh's meter, stays first."""
+    local_bin = str(Path.home() / ".local" / "bin")
+    return path if local_bin in path.split(os.pathsep) else f"{path}{os.pathsep}{local_bin}"
+
+
 class RunnerError(Exception):
     pass
 
