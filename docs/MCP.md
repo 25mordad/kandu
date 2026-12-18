@@ -126,6 +126,7 @@ With `mcp.order_review` on in the install (off by default), an order you place i
 | Tool | Command | What it does |
 |---|---|---|
 | `order_status` | `kandu order_status ID` | the order's one stage, for the caller that placed it alone; another caller is refused as for an order that does not exist |
+| `order_reply` | `kandu order_reply --key K ID` | answers the order's questions, your answers in `stdin`, each with its question's id; taken only while the order is in stage `question` |
 
 `order_status` answers with exactly one stage:
 - `reviewing`, with `check_after_seconds`: call again after that long.
@@ -134,7 +135,9 @@ With `mcp.order_review` on in the install (off by default), an order you place i
 
 Each new order starts its own review run on the brain at once, which reads and checks it and sets its stage. A run that sets none, or runs past 20 minutes, leaves the order in `error`, and so does an order placed while the owner has Kandu stopped; each of these needs the owner (`fixed_by` `owner`). The run can create no task: a task comes only from your yes.
 
-Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status` is not served either, so the tools are as they were.
+Answer an order in stage `question` with `order_reply`. Its review run goes on from where it stopped, with your answers marked as yours, and the order goes back to `reviewing`; the answer gives `check_after_seconds`, the median time a reply took to be reviewed in past orders, never under 60, or 300 before any. A reply in another stage is refused and names the stage; one for another caller's order is refused as for an order that does not exist. Sent again with the same `key`, a reply reaches the run once and gives back the same answer. The resumed run is held to the same rules as the first: 20 minutes, a stage it must report, and Kandu's hard stop.
+
+Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status` and `order_reply` are not served either, so the tools are as they were.
 
 ## What is never offered
 

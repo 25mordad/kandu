@@ -28,7 +28,7 @@ class FakeRun:
     def run_agent(self, machine, cwd, prompt, allowed, denied, run_id, should_stop, model=None, tokens=None,
                   schema=None, resume=None, tools=None, persist=True, env=None):
         self.given = {"machine": machine, "prompt": prompt, "allowed": allowed, "denied": denied, "env": env,
-                      "should_stop": should_stop, "tools": tools}
+                      "should_stop": should_stop, "tools": tools, "resume": resume}
         if self.act is not None:
             with mock.patch.dict(os.environ, env or {}):
                 self.act(self)

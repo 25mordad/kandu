@@ -26,7 +26,8 @@ MARKS = {"✅": "decided", "❓": "asked", "⏳": "later", "✂️": "out"}
 VARIATION = "\ufe0f"  # ✂️ is ✂ with it, and a mark may come with or without it.
 
 
-# A reviewed order's stages (DESIGN §13). Its run sets `question` or `error`; `reviewing` is where it starts.
+# A reviewed order's stages (DESIGN §13). Its run sets `question` or `error`; `reviewing` is where it starts, and
+# where a reply sends it back.
 REVIEW = "review"  # the owner of a reviewed order: its review run, not Didban
 REVIEWING, QUESTION, ERROR = "reviewing", "question", "error"
 RUN_SETS = (QUESTION, ERROR)
@@ -94,6 +95,10 @@ def reviewed(order):
     return bool(order) and order.get("owner") == REVIEW
 
 
+# Set on an order while its review run goes on, from its start until its session is saved (`order_review.review`).
+RUNNING = "running"
+
+
 def callers_order(store, order_id, caller):
     """The reviewed order this caller placed; another's, or one that is not there, is refused the same way."""
     order = find_order(store, order_id)
@@ -102,12 +107,36 @@ def callers_order(store, order_id, caller):
     return order
 
 
-def status(order):
-    """The order's one stage, as its caller reads it."""
+def status(order, check_after=FIRST_CHECK_SECONDS):
+    """The order's one stage, as its caller reads it; `reviewing` says when to check again. While its review run
+    is still going, the order is `reviewing`, whatever stage the run has set so far."""
     stage = dict(order.get("stage") or {"stage": REVIEWING})
+    if order.get(RUNNING):
+        stage = {"stage": REVIEWING}
     if stage["stage"] == REVIEWING:
-        stage["check_after_seconds"] = FIRST_CHECK_SECONDS
+        stage["check_after_seconds"] = check_after
     return {"id": order["id"], **stage}
+
+
+def accept_reply(store, order_id, caller, answers):
+    """The caller's answers to its order's questions: taken only from its own caller, only in stage `question`.
+    The order goes back to `reviewing`, holding the answers for its run to resume with. While the run that asked
+    is still going, a reply is refused: that run has not yet saved the session the answers resume."""
+    order = callers_order(store, order_id, caller)
+    stage = order["stage"]["stage"]
+    if order.get(RUNNING):
+        raise IntakeError(f"order {order_id} is under review: check order_status again before replying")
+    if stage != QUESTION:
+        raise IntakeError(f"order {order_id} is in stage {stage}: a reply is taken only in stage {QUESTION}")
+    if not answers.strip():
+        raise IntakeError("a reply needs the answers, on stdin")
+    store.write_request({**order, "stage": {"stage": REVIEWING}, "reply": answers,
+                         "replies": order.get("replies", 0) + 1})
+
+
+def replied(order):
+    """Whether the caller has answered this order's questions at least once."""
+    return bool(order.get("replies"))
 
 
 def check_run(order, run):

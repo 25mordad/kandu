@@ -1050,6 +1050,7 @@
   "mcp_called": "یک فراخواننده از راه MCP ابزاری از kandu را صدا زد",
   "order_review_started": "بررسی یک سفارش MCP آغاز شد",
   "order_review_ended": "بررسی یک سفارش MCP با مرحله‌اش پایان یافت",
+  "order_replied": "فراخوانندهٔ یک سفارش MCP به پرسش‌هایش پاسخ داد",
   "spec_closed": "سند درخواست بسته شد",
   "spec_not_closed": "سند درخواست بسته نشد",
   "queen": "{{queen}}",

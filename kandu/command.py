@@ -544,9 +544,15 @@ def order_status(install, args):
     if not install.config.settings.mcp.order_review:
         raise ToolError("mcp.order_review is off in kandu.yaml: orders have no stage")
     try:
-        return intake.status(intake.callers_order(install.store, args.id, args.caller))
+        found = intake.callers_order(install.store, args.id, args.caller)
     except intake.IntakeError as e:
         raise ToolError(str(e)) from None
+    return _status(install, found)
+
+
+def _status(install, found):
+    """An order's stage; after a reply, when to check again comes from past replies (`order_review.check_after`)."""
+    return intake.status(found, *([order_review.check_after(install.store)] if intake.replied(found) else []))
 
 
 def order(install, args):
@@ -657,6 +663,19 @@ def order_add(install, args):
             return done(intake.status(intake.find_order(install.store, order_id)), order_id)
         request_id = intake.add(install.store, _text_in(args))
         return done({"id": request_id, "line": "saved"}, request_id)
+    return keyed(install, args, act)
+
+
+def order_reply(install, args):
+    """The caller's answers to its order's questions, on stdin: its own run goes on with them (DESIGN §13)."""
+    if not install.config.settings.mcp.order_review:
+        raise ToolError("mcp.order_review is off in kandu.yaml: orders have no questions to reply to")
+
+    def act(done, partial):
+        intake.accept_reply(install.store, args.id, args.caller, _text_in(args))
+        install.store.record("order_replied", order=args.id, caller=args.caller)
+        order_review.start(install.store, args.id, install.start_review)
+        return done(_status(install, intake.find_order(install.store, args.id)), args.id)
     return keyed(install, args, act)
 
 
@@ -1034,6 +1053,7 @@ def handoff_(install, args):
 ON_STDIN = {"order_add": "the request's words", "order_map": "the decision map, one marked line each",
             "order_stage": "the stage, as JSON: {stage: question, questions: [{id, text}]} or "
                            "{stage: error, line, fixed_by: call or owner}",
+            "order_reply": "your answers to the order's questions, each with its question's id",
             "create_task": "the task's body, with its `## User path`", "answer": "the answer",
             "defer_criterion": "the user's answer, kept in the project's memory when a question is given",
             "promote_debt": "the task's refined body", "brief_add": "the entry",
@@ -1044,6 +1064,8 @@ WRITE_TOOLS = {
     "order_map": (order_map, "save a request's decision map, on stdin, in place of the one before"),
     "order_close": (order_close, "close a request once its tasks exist; it stays an order"),
     "order_stage": (order_stage, "set a reviewed order's stage, on stdin; only the order's own run may"),
+    "order_reply": (order_reply, "answer your order's questions, on stdin, while it is in stage question; its "
+                                 "review goes on, and the answer says when to check again"),
     "create_task": (create_task, "propose a task, then create it on its proposal's fingerprint, with the agent label"),
     "answer": (answer, "answer a review's question, with the answer on stdin"),
     "raise_priority": (raise_priority, "raise a task to High: it goes next, once the work in hand ends"),
@@ -1069,7 +1091,7 @@ WRITE_TOOLS = {
                                                    "Done, then post it and close the issue"),
     "handoff": (handoff_, "propose a job, on stdin, for Zanbourdar or a project's Kanduban, then hand it over"),
 }
-REVIEW_TOOLS = ("order_status",)  # served over the MCP only while mcp.order_review is on
+REVIEW_TOOLS = ("order_status", "order_reply")  # served over the MCP only while mcp.order_review is on
 RUN_TOOLS = ("order_stage",)  # called by an order's own run on the brain, never served over the MCP
 RUN_TOKEN = intake.RUN_TOKEN  # the environment variable that holds an order run's token
 # The paths that skip an order's review: refused in code to its review run, and to anything it starts (DESIGN §13).
@@ -1156,7 +1178,7 @@ def _write_parser(tools, name, said):
     sub.add_argument("--json", action="store_true", help="print JSON instead of text")
     sub.add_argument("--key", required=True,
                      help="the idempotency key: the same key and input give the first result without acting again")
-    if name in ("order_map", "order_close", "order_stage"):
+    if name in ("order_map", "order_close", "order_stage", "order_reply"):
         sub.add_argument("id", help="the request's id, as order_add or `requests` gives it")
     if name == "order_map":
         sub.add_argument("--project", help="the project the request belongs to")

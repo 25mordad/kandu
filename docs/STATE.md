@@ -8,7 +8,9 @@ state/
   bazras.json             the project Bazras is looking at, only while it looks
   events/2026-10-30.jsonl what happened that day, one JSON event per line
   requests/<id>.json      what the user asked for; closed, it stays as an order, with `closed` and no map. A reviewed
-                          order also holds `caller`, `owner: review`, its `stage` and its run's token, `run`
+                          order also holds `caller`, `owner: review`, its `stage` and its run's token, `run`; once
+                          its run ended, the `session` a reply resumes; once replied to, `replies` (how many) and,
+                          until its run takes them, the caller's answers, `reply`
   tool-keys/<hash>.json   one idempotency key of a caller of the kandu command: its tool, a hash of its input, and its result
   didban/<session>.json   what one Didban session spent and did
   flights/<key>.json      a session opened from the dashboard: its link, with its tmux socket and prompt beside it
@@ -118,6 +120,7 @@ state/
 | `tool_called` | `tool`, `caller`, `target`: a write tool of the `kandu` command changed something, for this caller; `target` is the order, task or project it changed |
 | `order_review_started` | `order`, `caller`, `run_id`: a reviewed order's review run started |
 | `order_review_ended` | `order`, `run_id`, `stage`, `reason`: the order's stage once its review run ended, or once Kandu refused to start one (`run_id` null); `reason` says why Kandu set `error`, else null |
+| `order_replied` | `order`, `caller`: the caller answered its order's questions with `order_reply`, and the order's review run goes on; with the next `order_review_ended` of a run, it times a reply's step for `check_after_seconds` |
 | `mcp_called` | `tool`, `caller`, `outcome`: a caller called a tool through `kandu mcp`; `outcome` is `ok` or `refused`, and `tool` is `unknown` for a name that is no tool. What the call sent is never written |
 | `spec_closed` | `task`, `project`: the last task that names the spec closed, so the spec did too |
 | `deployed` | `task`, `project`, `run_id` |
