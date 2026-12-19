@@ -581,6 +581,8 @@ def decisions(install, args):
     if args.project:
         install.project(args.project)
     found = _Follow(install).decisions
+    if _reviews_orders_of(install, args.caller):  # an option no tool it is served can answer is not shown to it
+        found = [{**d, "options": [o for o in d["options"] if o["tool"] not in UNREVIEWED_TOOLS]} for d in found]
     return {"decisions": [d for d in found if not args.project or d["project"] == args.project]}
 
 
@@ -1135,6 +1137,9 @@ WRITE_TOOLS = {
 }
 # Served over the MCP only while mcp.order_review is on.
 REVIEW_TOOLS = ("order_status", "order_reply", "order_approve", "order_withdraw")
+# The paths that make a task, hand over a job or change a split with no review: not served over the MCP while
+# mcp.order_review is on, so the review is the only way an order becomes tasks; the CLI on the brain keeps them.
+UNREVIEWED_TOOLS = ("create_task", "handoff", "promote_debt", "split_change", "order_map", "order_close")
 RUN_TOOLS = ("order_stage",)  # called by an order's own run on the brain, never served over the MCP
 RUN_TOKEN = intake.RUN_TOKEN  # the environment variable that holds an order run's token
 # The paths that skip an order's review: refused in code to its review run, and to anything it starts (DESIGN §13).

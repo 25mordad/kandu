@@ -59,9 +59,21 @@ def _schema(action):
 
 
 def served(name, order_review=False):
-    """Whether the MCP serves this tool: never a tool only an order's own run calls, and the order review's own
-    tools only while `mcp.order_review` is on, so with it off the MCP is as it was."""
-    return name not in command.RUN_TOOLS and (order_review or name not in command.REVIEW_TOOLS)
+    """Whether the MCP serves this tool: never a tool only an order's own run calls, the order review's own tools
+    only while `mcp.order_review` is on, and the tools that skip review only while it is off, so with it off the MCP
+    is as it was."""
+    if name in command.RUN_TOOLS:
+        return False
+    if order_review:
+        return name not in command.UNREVIEWED_TOOLS
+    return name not in command.REVIEW_TOOLS
+
+
+def closed(name):
+    """The refusal of a tool that skips review, while `mcp.order_review` is on: it names the order tools instead."""
+    return (f"{name} is not served while orders are reviewed: the review is the only way an order becomes tasks. "
+            "Place it with order_add, follow it with order_status, answer with order_reply, say yes with "
+            "order_approve, or take it back with order_withdraw")
 
 
 def tool_list(order_review=False):
@@ -129,6 +141,7 @@ class Server:
         self.caller, self.local_dir = caller, str(local_dir)
         self.install_for = install_for
         self.store = store or install_for(local_dir).store  # the event log the tools themselves write to
+        self.order_review = order_review
         self.tools = {tool["name"]: tool for tool in tool_list(order_review)}
 
     def call(self, name, given):
@@ -155,6 +168,9 @@ class Server:
 
     def _call_tool(self, params):
         name, given = params.get("name"), params.get("arguments") or {}
+        if self.order_review and name in command.UNREVIEWED_TOOLS:
+            self._log(name, "refused")
+            return {"content": [{"type": "text", "text": closed(name)}], "isError": True}
         if name not in self.tools:
             self._log(UNKNOWN, "refused")
             raise RpcError(INVALID_PARAMS, "no such tool; tools/list gives them")

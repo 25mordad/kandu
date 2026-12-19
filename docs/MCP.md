@@ -148,6 +148,12 @@ While the switch is on, `orders` gives you your own open orders alone, oldest fi
 
 Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status`, `order_reply`, `order_approve` and `order_withdraw` are not served either, so the tools are as they were.
 
+### Paths closed while orders are reviewed
+
+While `mcp.order_review` is on, the review is the only way an order becomes tasks. `create_task`, `handoff`, `promote_debt`, `split_change`, `order_map` and `order_close` are not in `tools/list`, and a call to one is refused with `isError: true`, naming `order_add`, `order_status`, `order_reply`, `order_approve` and `order_withdraw` instead. `decisions` names none of them as an option: a split offers `split_approve` and `split_decline` alone. The yes tools stay, `split_approve`, `split_decline`, `approve_merge` and the rest, as do `answer`, `raise_priority` and `brief_add`. The `kandu` command on the brain keeps every tool. With the switch off, every tool is served as before.
+
+**Breaking for callers:** a caller that turns `mcp.order_review` on can no longer create a task, hand over a job, promote a parked task, change a split's slices, or write and close an order's map over MCP. It places an order and says yes to its final text.
+
 ## What is never offered
 
 - No tool merges, pushes, deploys or closes a task: Kandu does these by its own rules. `approve_merge` is the only way a caller reaches a merge.
