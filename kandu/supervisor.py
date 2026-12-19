@@ -24,7 +24,7 @@ from datetime import datetime, timedelta
 
 from pathlib import Path
 
-from . import agents, clean, debt, loops, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
+from . import agents, clean, debt, intake, loops, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
 from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, load_config
 from .flights import Flights
 from .github import BREAKING_LABEL, TOKENS_LABEL, GitHubError, blockers_in, branch_for, task_blockers, transient
@@ -2628,6 +2628,16 @@ class Supervisor:
                 self.store.record("machine_unreachable", machine=machine, since=since, waiting=len(waiting))
         self.unreachable = unreachable
 
+    def _watch_orders(self):
+        """With `mcp.tell_waiting_orders` on, an MCP order left waiting for its caller over 7 days is logged once,
+        never again for that order, so the user hears of it once."""
+        if not self.config.settings.mcp.tell_waiting_orders:
+            return
+        for order in intake.left_waiting(self.store, self.now()):
+            if self.store.last_event("order_left_waiting", order=order["id"]) is None:
+                self.store.record("order_left_waiting", order=order["id"], caller=order["caller"],
+                                  stage=order["stage"]["stage"], since=order["stage_at"])
+
     def _over_budget(self, task):
         """A project at its daily limit starts nothing, however its task reached `Ready`."""
         limit = task.project.daily_token_limit
@@ -2769,6 +2779,7 @@ class Supervisor:
         self._tell_open_flights()
         self._clean(clean_since)
         self._watch_machines()
+        self._watch_orders()
         if self._stopping():
             reason = STOPPED_BY_USER  # the runs at work finished their step; the user stopped the rest
         limit_ends = self._limit_ends(reason)

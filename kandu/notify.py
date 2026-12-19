@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from . import text, theme as themes, waits
+from . import intake, text, theme as themes, waits
 from .queen import COULD_NOT_FINISH
 
 TIMEOUT_SECONDS = 10
@@ -52,7 +52,7 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "blocker_rewritten": FOR_YOUR_INFO,
           "limit_session": FOR_YOUR_INFO, "limit_weekly": FOR_YOUR_INFO, "limit_pace": FOR_YOUR_INFO,
           "limit_queen_daily": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
-          "main_green": DONE}  # Everything else stops work: STUCK.
+          "main_green": DONE, "order_left_waiting": FOR_YOUR_INFO}  # Everything else stops work: STUCK.
 
 
 
@@ -196,6 +196,10 @@ def message_for(event, queen=False):
         return _machine_message("machine_unreachable", event)
     if kind == "machine_up" and event["told"]:  # the user heard of the outage, so hears of its end
         return _machine_message("machine_back", event)
+    if kind == "order_left_waiting":  # logged once an order (supervisor._watch_orders), so told once
+        return Message("needs_decision", "order_left_waiting", f"order_left_waiting:{event['order']}",
+                       values={"order": event["order"], "caller": event["caller"], "stage": event["stage"],
+                               "since": _when(event["since"]), "days": intake.LEFT_WAITING_DAYS})
     if kind == "backup_failed":  # Told once a day: the timer tries again until a copy is made.
         return Message("failure", "backup_failed", f"backup_failed:{event['ts'][:10]}")
     if kind == "queen_finished" and event["brief"].startswith(COULD_NOT_FINISH):

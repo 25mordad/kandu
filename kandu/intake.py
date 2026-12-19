@@ -16,7 +16,7 @@ import os
 import re
 import secrets
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .queen import all_events
 from .state import StateStore
@@ -38,6 +38,7 @@ FINAL_PARTS = {"stage", "project", "spec", "tasks"}  # `spec` may be left out; `
 APPROVED = "approved"  # set on an order at its caller's yes: the fingerprint of the final text the yes was to
 FIXED_BY = ("call", "owner")  # who can fix an error: a call of the caller, or only the owner
 FIRST_CHECK_SECONDS = 300
+LEFT_WAITING_DAYS = 7  # an order waiting for its caller longer than this is told once, while the owner wants it
 QUESTION_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 LINE_MAX = 300
 RUN_TOKEN = "KANDU_ORDER_RUN"  # the environment variable that holds an order run's token
@@ -337,6 +338,18 @@ def listing(store):
 def open_orders(store):
     """The MCP orders not done or withdrawn yet, oldest first."""
     return [order for order in store.requests() if reviewed(order)]
+
+
+def left_waiting(store, now, days=LEFT_WAITING_DAYS):
+    """The open MCP orders that have waited for their caller, in stage `question`, `final` or an `error` a call can
+    fix, since over `days` days before `now`."""
+    found = []
+    for order in open_orders(store):
+        stage = status(order)
+        waits = stage["stage"] in (QUESTION, FINAL) or (stage["stage"] == ERROR and stage.get("fixed_by") == "call")
+        if waits and order.get("stage_at") and now - datetime.fromisoformat(order["stage_at"]) > timedelta(days=days):
+            found.append(order)
+    return found
 
 
 def order_listing(store):

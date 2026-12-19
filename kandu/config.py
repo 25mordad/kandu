@@ -182,6 +182,7 @@ class Mcp:
     enabled: bool = False
     callers: list[str] = field(default_factory=list)
     order_review: bool = False  # on: an MCP order is kept with its caller and a stage, which only its own run sets
+    tell_waiting_orders: bool = False  # on: an order left waiting for its caller over 7 days is told once on Telegram
 
 
 @dataclass

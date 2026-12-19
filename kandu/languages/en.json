@@ -808,6 +808,7 @@
   "queen_asks": "The {{queen}} has a question about {task}. It is on the dashboard.",
   "loop_stopped": "The {{queen}} went round on {task} without getting it done, so Kandu stopped it. It waits for you.",
   "machine_unreachable": "Machine {machine} has not answered since {since}. Tasks waiting for it: {waiting}.",
+  "order_left_waiting": "MCP order {order} from {caller} has waited for its caller over {days} days, in stage {stage} since {since}.",
   "machine_back": "Machine {machine} is reachable again. It had not answered since {since}.",
   "pr_held": "The PR of {task} passed review, but something holds its merge.",
   "pr_ready": "The PR of {task} is ready for your approval.",
