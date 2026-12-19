@@ -28,9 +28,11 @@ VARIATION = "\ufe0f"  # ✂️ is ✂ with it, and a mark may come with or witho
 
 
 # A reviewed order's stages (DESIGN §13). Its run sets `question`, `error` or `final`; `reviewing` is where it starts,
-# and where a reply sends it back; `done` is set in code, once every issue of the caller's yes exists.
+# and where a reply sends it back; `done` is set in code, once every issue of the caller's yes exists; `withdrawn` is
+# set in code when its caller takes it back before its yes.
 REVIEW = "review"  # the owner of a reviewed order: its review run, not Didban
 REVIEWING, QUESTION, ERROR, FINAL, DONE = "reviewing", "question", "error", "final", "done"
+WITHDRAWN = "withdrawn"
 RUN_SETS = (QUESTION, ERROR, FINAL)
 FINAL_PARTS = {"stage", "project", "spec", "tasks"}  # `spec` may be left out; `order_final.check` checks the rest
 APPROVED = "approved"  # set on an order at its caller's yes: the fingerprint of the final text the yes was to
@@ -155,6 +157,38 @@ def accept_reply(store, order_id, caller, answers):
                          "replies": order.get("replies", 0) + 1})
 
 
+def withdraw(store, order_id, caller):
+    """The caller takes its order back before its yes: the stage is `withdrawn`, and the order closes. It stays
+    kept, as every order does, and nothing is created; its review run, if one goes on, sees the stage and stops
+    (`order_review.review`). After the yes, or in stage `done`, it is refused. Returns the order's stage."""
+    order = callers_order(store, order_id, caller)
+    stage = order["stage"]["stage"]
+    if stage == WITHDRAWN:
+        return status(order)
+    if stage == DONE or order.get(APPROVED):
+        raise IntakeError(f"the caller said yes to order {order_id}: it can no longer be withdrawn")
+    store.write_request({k: v for k, v in staged(order, {"stage": WITHDRAWN}).items() if k != RUNNING})
+    store.close_request(order_id, _now())
+    store.record("order_withdrawn", order=order_id, caller=caller, stage=stage)
+    return status(find_order(store, order_id))
+
+
+def withdrawn(store, order_id):
+    """Whether the order's caller took it back."""
+    order = find_order(store, order_id)
+    return bool(order) and (order.get("stage") or {}).get("stage") == WITHDRAWN
+
+
+def callers_open(store, caller):
+    """The caller's own open reviewed orders, oldest first: each with its stage and its age, in seconds, since it
+    was placed. Another caller's are never among them."""
+    now = datetime.now(timezone.utc)
+    return [{"id": order["id"], "stage": status(order)["stage"], "placed_at": order.get("placed_at"),
+             "age_seconds": (int((now - datetime.fromisoformat(order["placed_at"])).total_seconds())
+                             if order.get("placed_at") else None)}
+            for order in open_orders(store) if order.get("caller") == caller]
+
+
 def replied(order):
     """Whether the caller has answered this order's questions at least once."""
     return bool(order.get("replies"))
@@ -210,6 +244,8 @@ def set_stage(store, order_id, stage, run, check_final=None):
     check_run(order, run)
     if order.get(APPROVED):
         raise IntakeError(f"the caller said yes to order {order_id}'s final text: its stage is no run's to change")
+    if order["stage"]["stage"] == WITHDRAWN:
+        raise IntakeError(f"order {order_id} was withdrawn by its caller: its stage is no run's to change")
     stage = check_stage(stage)
     if stage["stage"] == FINAL:
         if check_final is None:

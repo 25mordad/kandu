@@ -128,6 +128,7 @@ With `mcp.order_review` on in the install (off by default), an order you place i
 | `order_status` | `kandu order_status ID` | the order's one stage, for the caller that placed it alone; another caller is refused as for an order that does not exist |
 | `order_reply` | `kandu order_reply --key K ID` | answers the order's questions, your answers in `stdin`, each with its question's id; taken only while the order is in stage `question` |
 | `order_approve` | `kandu order_approve --key K --fingerprint F ID` | your yes to the order's final text, by its fingerprint: its spec and tasks are created, and the order is `done` |
+| `order_withdraw` | `kandu order_withdraw --key K ID` | takes your order back before your yes: its review run stops, its stage is `withdrawn`, the order is kept and nothing is created; after your yes, or in stage `done`, it is refused |
 
 `order_status` answers with exactly one stage:
 - `reviewing`, with `check_after_seconds`: call again after that long.
@@ -135,6 +136,7 @@ With `mcp.order_review` on in the install (off by default), an order you place i
 - `error`, with `line`, one line on what went wrong, and `fixed_by`: `call` when a call of yours can fix it, `owner` when it needs the install's owner.
 - `final`, with the whole text it would create and its `fingerprint`: `project`, `spec` (`{title, body}`, or null) and `tasks`, each with `title`, `body`, `criteria`, `priority`, `kind`, `size`, `deadline`, `by_hand`, `tokens`, `breaking`, `repo` and `blocked_by`, where `@N` is this order's own task at place N.
 - `done`, with `issues`: each created issue's `id`, `title` and `url`, the spec first.
+- `withdrawn`: you took the order back with `order_withdraw`; nothing was created.
 
 Each new order starts its own review run on the brain at once, which reads and checks it and sets its stage. A run that sets none, or runs past 20 minutes, leaves the order in `error`, and so does an order placed while the owner has Kandu stopped; each of these needs the owner (`fixed_by` `owner`). The run can create no task: a task comes only from your yes.
 
@@ -142,7 +144,9 @@ Answer an order in stage `question` with `order_reply`. Its review run goes on f
 
 Say yes to a final text with `order_approve` and the fingerprint `order_status` gave. Kandu creates the spec, then each task in order, each through the same checks as `create_task`, with each `@N` written as that task's issue; a fingerprint that is not the current one's is refused and names the current one, and the run checked every part before it showed you the text. Each issue is kept on the order as soon as it exists, so after a failure the same call, sent again, finishes the rest and makes no issue twice. Once all exist the order is `done` and closes. Your yes is final: no other yes is asked, and the weekly usage limit does not stop it. While two orders of one project are under review, each run sees the other's final text as open tasks to compare with.
 
-Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status`, `order_reply` and `order_approve` are not served either, so the tools are as they were.
+While the switch is on, `orders` gives you your own open orders alone, oldest first, each with its `stage`, `placed_at` and `age_seconds` since it was placed; another caller's are never among them, and a `done` or `withdrawn` order is not open. So a new session finds an order it left waiting.
+
+Only the order's own run on the brain sets its stage, with `kandu order_stage --key K ID` and the stage as JSON on stdin, and writes its map; Kandu refuses a stage in any other shape and a write from anyone else. `order_stage` is never served over MCP, and with the switch off `order_status`, `order_reply`, `order_approve` and `order_withdraw` are not served either, so the tools are as they were.
 
 ## What is never offered
 

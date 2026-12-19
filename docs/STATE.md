@@ -125,6 +125,7 @@ state/
 | `order_review_ended` | `order`, `run_id`, `stage`, `reason`: the order's stage once its review run ended, or once Kandu refused to start one (`run_id` null); `reason` says why Kandu set `error`, else null |
 | `order_approved` | `order`, `caller`, `fingerprint`: the caller said yes to this version of its order's final text |
 | `order_done` | `order`, `caller`, `issues`: every issue of the order's final text exists, and the order closed with stage `done` |
+| `order_withdrawn` | `order`, `caller`, `stage`: the order's caller took it back before its yes, from this stage; it closed with stage `withdrawn`, and nothing was created |
 | `order_needs_owner` | `order`, `caller`, `reason`: the order's stage is an error only the owner can fix (`fixed_by: owner`), set by its run or by Kandu; `reason` is its line |
 | `order_replied` | `order`, `caller`: the caller answered its order's questions with `order_reply`, and the order's review run goes on; with the next `order_review_ended` of a run, it times a reply's step for `check_after_seconds` |
 | `mcp_called` | `tool`, `caller`, `outcome`: a caller called a tool through `kandu mcp`; `outcome` is `ok` or `refused`, and `tool` is `unknown` for a name that is no tool. What the call sent is never written |

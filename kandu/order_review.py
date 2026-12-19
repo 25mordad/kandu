@@ -4,7 +4,8 @@ headless agent run of its own, detached, as `order_add` saves it, so the caller 
 The run reads and checks the order, and reports its stage with `kandu order_stage`. It has every permission, so it
 never stops for an approval; only the paths that skip the review are held in code (`intake.refuse_in_review_run`,
 `command.REVIEW_RUN_REFUSED`), as its token is in its environment. A run that ends without a stage, or runs past
-`MAX_MINUTES`, leaves the order in `error`, with why. Kandu's hard stop, the user's stop, refuses to start a run;
+`MAX_MINUTES`, leaves the order in `error`, with why. A run whose caller withdraws the order is stopped, and the
+order stays `withdrawn`. Kandu's hard stop, the user's stop, refuses to start a run;
 the weekly usage limit never does.
 
 The caller answers the run's questions with `order_reply`; the order holds the answers, and the same entry point
@@ -171,12 +172,17 @@ def review(config, store, runner, order_id, clock=time.monotonic):
     def too_long():
         return clock() - started > MAX_MINUTES * 60
 
+    def should_stop():  # past its time, or its caller took the order back
+        return too_long() or intake.withdrawn(store, order_id)
+
     try:
         result = runner.run_agent(config.settings.brain.machine, str(ROOT),
                                   resume_message(order, store) if resume else prompt(order, store), None, list(DENIED),
-                                  run_id, too_long, resume=resume, env={intake.RUN_TOKEN: order["run"]})
+                                  run_id, should_stop, resume=resume, env={intake.RUN_TOKEN: order["run"]})
     except Exception as e:  # noqa: BLE001 - whatever stops the run, the order must not stay `reviewing`
         _keep_session(store, order_id, resume)
+        if intake.withdrawn(store, order_id):
+            raise
         _error(store, order_id, f"the review run failed: {' '.join(str(e).split())}"[:intake.LINE_MAX], run_id)
         raise
     store.record("run_finished", task=None, project=None, run_id=run_id, role=ROLE, models=result.models,

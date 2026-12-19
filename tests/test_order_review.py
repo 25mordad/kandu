@@ -108,7 +108,7 @@ class OrderAddTest(ReviewBase):
         listed = self.listed()
         self.assertIn("order_status", listed)
         self.assertNotIn("order_stage", listed)
-        self.assertEqual(listed - set(CALLS), {"order_status", "order_reply", "order_approve"})
+        self.assertEqual(listed - set(CALLS), {"order_status", "order_reply", "order_approve", "order_withdraw"})
 
     def test_a_call_to_order_stage_over_the_mcp_is_refused(self):
         order_id = self.placed()["id"]

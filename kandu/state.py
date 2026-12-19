@@ -68,6 +68,7 @@ EVENT_FIELDS = {
     "order_replied": ("order", "caller"),  # its caller answered its questions, and its run goes on
     "order_approved": ("order", "caller", "fingerprint"),  # its caller said yes to this version of its final text
     "order_done": ("order", "caller", "issues"),  # every issue of its final text exists, and the order closed
+    "order_withdrawn": ("order", "caller", "stage"),  # its caller took it back before its yes, from this stage
     "order_needs_owner": ("order", "caller", "reason"),  # its stage is an error only the owner can fix, and why
     "spec_closed": TASK_FIELDS,
     "deployed": TASK_FIELDS + ("run_id",),

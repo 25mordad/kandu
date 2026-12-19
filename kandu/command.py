@@ -564,7 +564,10 @@ def order(install, args):
 
 
 def orders(install, args):
-    """The open orders: a request not closed yet, or one with a task not done."""
+    """The open orders: a request not closed yet, or one with a task not done. For an MCP caller while
+    `mcp.order_review` is on, its own open reviewed orders alone, each with its stage and age."""
+    if _reviews_orders_of(install, args.caller):
+        return {"orders": intake.callers_open(install.store, args.caller)}
     follow = _Follow(install)
     shown = []
     for found in install.store.orders():
@@ -594,12 +597,13 @@ TOOLS = {
     "debt": (debt_, "tasks parked in Technical debt"),
     "questions": (questions_, "open questions reviews left for the user"),
     "order": (order, "one order: its tasks with their column, status and why each is blocked, and its counts"),
-    "orders": (orders, "the open orders, each with how many of its tasks are done, in progress, blocked or waiting"),
+    "orders": (orders, "the open orders, each with how many of its tasks are done, in progress, blocked or waiting; "
+                       "while orders are reviewed, an MCP caller's own open orders alone, each with its stage and age"),
     "decisions": (decisions, "every point that waits for the user, each with its task, options and the tool that answers"),
     "order_status": (order_status, "one of your orders' stage: reviewing, with when to check again, question, with "
                                    "each question's id, error, with what went wrong and who can fix it, final, "
                                    "with the whole text it would create and its fingerprint, or done, with the "
-                                   "issues created"),
+                                   "issues created, or withdrawn"),
 }
 
 
@@ -694,6 +698,17 @@ def order_approve(install, args):
         stage = order_final.approve(install.config, github, install.store, install.local_dir, args.id, args.caller,
                                     args.fingerprint)
         return _sent(github, done(stage, args.id))
+    return keyed(install, args, act)
+
+
+def order_withdraw(install, args):
+    """The caller takes its order back before its yes: its review run stops, its stage is `withdrawn`, and the order
+    is kept, with nothing created (DESIGN §13)."""
+    if not install.config.settings.mcp.order_review:
+        raise ToolError("mcp.order_review is off in kandu.yaml: orders have no stage to withdraw from")
+
+    def act(done, partial):
+        return done(intake.withdraw(install.store, args.id, args.caller), args.id)
     return keyed(install, args, act)
 
 
@@ -1091,6 +1106,8 @@ WRITE_TOOLS = {
                                  "review goes on, and the answer says when to check again"),
     "order_approve": (order_approve, "say yes to your order's final text, by its fingerprint: its spec and tasks are "
                                      "created in order, and the order is done, listing them"),
+    "order_withdraw": (order_withdraw, "take your order back before your yes: its review stops, its stage is "
+                                       "withdrawn, the order is kept and nothing is created"),
     "create_task": (create_task, "propose a task, then create it on its proposal's fingerprint, with the agent label"),
     "answer": (answer, "answer a review's question, with the answer on stdin"),
     "raise_priority": (raise_priority, "raise a task to High: it goes next, once the work in hand ends"),
@@ -1117,7 +1134,7 @@ WRITE_TOOLS = {
     "handoff": (handoff_, "propose a job, on stdin, for Zanbourdar or a project's Kanduban, then hand it over"),
 }
 # Served over the MCP only while mcp.order_review is on.
-REVIEW_TOOLS = ("order_status", "order_reply", "order_approve")
+REVIEW_TOOLS = ("order_status", "order_reply", "order_approve", "order_withdraw")
 RUN_TOOLS = ("order_stage",)  # called by an order's own run on the brain, never served over the MCP
 RUN_TOKEN = intake.RUN_TOKEN  # the environment variable that holds an order run's token
 # The paths that skip an order's review: refused in code to its review run, and to anything it starts (DESIGN §13).
@@ -1176,7 +1193,7 @@ def _text(name, answer):
                                         + (f"; waits: {', '.join(t['decisions'])}" if t["decisions"] else "")
                                         for t in answer["tasks"]]
     if name == "orders":
-        return [_order_line(o) for o in answer["orders"]] or ["none"]
+        return [_order_line(o) if "counts" in o else _own_order_line(o) for o in answer["orders"]] or ["none"]
     if name == "order_status":
         if answer["stage"] == intake.QUESTION:
             return [f"{answer['id']}: question"] + [f"{q['id']}: {q['text']}" for q in answer["questions"]]
@@ -1196,6 +1213,8 @@ def _text(name, answer):
                     f"fingerprint: {answer['fingerprint']}"]
         if answer["stage"] == intake.DONE:
             return [f"{answer['id']}: done"] + [f"{i['id']} {i['title']}: {i['url']}" for i in answer["issues"]]
+        if answer["stage"] == intake.WITHDRAWN:
+            return [f"{answer['id']}: withdrawn"]
         return [f"{answer['id']}: {answer['stage']}; check again after {answer['check_after_seconds']} seconds"]
     if name == "decisions":
         return [f"{d['id']} ({d['project'] or '-'}): {d['line']} -> "
@@ -1205,6 +1224,11 @@ def _text(name, answer):
     if name == "brief" and not answer["brief"]:
         items = [{"id": "-", "line": f"No brief for {answer['project']} yet."}, *items]
     return [f"{i['id']}: {i['line']}" for i in items] or ["none"]
+
+
+def _own_order_line(each):
+    age = each["age_seconds"]
+    return f"{each['id']}: {each['stage']}" + (f", placed {age // 60} minutes ago" if age is not None else "")
 
 
 def _order_line(each):
@@ -1219,7 +1243,7 @@ def _write_parser(tools, name, said):
     sub.add_argument("--json", action="store_true", help="print JSON instead of text")
     sub.add_argument("--key", required=True,
                      help="the idempotency key: the same key and input give the first result without acting again")
-    if name in ("order_map", "order_close", "order_stage", "order_reply", "order_approve"):
+    if name in ("order_map", "order_close", "order_stage", "order_reply", "order_approve", "order_withdraw"):
         sub.add_argument("id", help="the request's id, as order_add or `requests` gives it")
     if name == "order_map":
         sub.add_argument("--project", help="the project the request belongs to")
