@@ -273,6 +273,16 @@ def fix_tried(pr, account, head_sha):
     return any(head_sha in FIX_MARKER.findall(body) for body in bodies[last + 1:])
 
 
+def written_since_review(pr):
+    """True if anyone but Kandu wrote on the PR after its last review: evidence the review may not have seen, such
+    as the output of a run only a person could make. Kandu's own comments all start with "Kandu"."""
+    bodies = [c["body"] for c in pr["comments"]]
+    last = max((i for i, body in enumerate(bodies) if REVIEW_MARKER.search(body)), default=None)
+    if last is None:
+        return False
+    return any(not body.lstrip("*_ \n").startswith("Kandu") for body in bodies[last + 1:])
+
+
 def update_comment(head_sha):
     return f"Kandu: the update round pushed nothing new on `{head_sha}`.\n\n<!-- kandu-update {head_sha} -->"
 

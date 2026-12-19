@@ -2624,6 +2624,42 @@ class ReviewRoundsTest(Base):
         self.assertEqual(len(self.runner.runs), 4)  # no resume since: no worker runs again on that head
         self.assertEqual(self.github.status(1), "Blocked")
 
+    def evidence_then_sent_back(self):
+        """The second review leaves a blocker only a run by hand can settle; the user posts its output on the PR
+        and presses «Back to work»; the fix round has nothing to change."""
+        self.stuck_then_sent_back()
+        self.comments().append({"author": {"login": "someone"}, "body": "Ran it by hand on this head: it fails."})
+        self.runner.steps = [lambda: '{"status": "blocked", "reason": "only evidence was missing"}']
+
+    def test_evidence_on_the_pr_after_a_round_that_pushed_nothing_gets_the_items_reviewed_again(self):
+        self.evidence_then_sent_back()
+        self.runner.steps.append(report(SHA1, earlier=[{"n": 1, "result": "fixed", "body": "the comment shows it"}]))
+        self.cycle()
+        reviews = self.events("review_finished")
+        self.assertEqual([e["head_sha"] for e in reviews], [SHA1, SHA1])
+        self.assertEqual(reviews[-1]["blockers"], 0)
+        self.assertIn("This breaks.", self.runner.runs[-1].prompt)  # the open item, as a second review
+        self.assertIn(supervisor.RECHECK, [e["decision"] for e in self.events("decision")])
+        self.assertNotEqual(self.github.status(1), "Blocked")
+
+    def test_items_still_open_after_that_review_block_the_task_and_nothing_runs_again(self):
+        self.evidence_then_sent_back()
+        self.runner.steps.append(report(SHA1, earlier=[{"n": 1, "result": "not_fixed", "body": "no output"}]))
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        runs = len(self.runner.runs)
+        self.github.statuses[self.github.items[0].url] = "Ready"  # moved by hand, with no send back
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), runs)
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def test_kandus_own_comments_are_not_evidence(self):
+        self.stuck_then_sent_back()
+        self.runner.steps = [lambda: '{"status": "blocked", "reason": "still waits"}']
+        self.cycle()
+        self.assertEqual(len(self.events("review_finished")), 1)
+        self.assertEqual(self.github.status(1), "Blocked")
+
     def test_a_fix_round_may_replace_the_description(self):
         def fixes_the_text():
             self.github.prs[(REPO, 1)]["headRefOid"] = SHA2

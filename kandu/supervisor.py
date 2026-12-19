@@ -50,6 +50,9 @@ WAITING_OUTCOMES = ("blocked", "needs_info", "failed")  # a task stopped on thes
 READ_ROLES = {"splitter": READ_TOOLS}  # roles that only read and answer; every other task role does the work
 BROKEN_REPLY = (agents.ReplyError, review.ReportError, split.ReportError)
 BASE_MOVED = "Base branch was modified"  # another merge landed first; GitHub asks to try once more
+# A fix round changed no code, but someone wrote on the PR after its last review (evidence of a run by hand, say):
+# the review's open items are reviewed once more on the same head, as a second review.
+RECHECK = "recheck_same_head"
 REVIEW_CAP = 3  # A PR's reviews Kandu runs by itself; one more waits for the user's «Back to work» (DESIGN §5).
 MERGE_TRIES = 3  # Kandu's own trouble is tried this often in a row before the task stops for a look.
 MERGE_RETRY_WAITS = (10, 30, 60)  # seconds before each quick new try of a merge GitHub refused for a moment
@@ -1112,6 +1115,8 @@ class Supervisor:
         if not to_fix:
             return "approved_with_notes"
         if review.fix_tried(pr, account, pr["headRefOid"]) and not self._resumed_since_no_commit(task):
+            if review.written_since_review(pr):
+                return RECHECK
             return self._settle(task, pr, to_fix, "the fix round changed no code")
         return None
 
@@ -2046,7 +2051,13 @@ class Supervisor:
                 self._review(task, pr, reviews)
             else:
                 outcome = self._outcome(task, pr, reviews)
-                if outcome is None:
+                if outcome == RECHECK:
+                    if self._over_review_cap(task, pr, reviews):
+                        return
+                    self._decide(task, RECHECK, "a fix round changed no code, and someone wrote on the PR since its "
+                                                "last review: its open items are reviewed again on this head")
+                    self._review(task, pr, reviews)
+                elif outcome is None:
                     if self._over_review_cap(task, pr, reviews):
                         return
                     self._fix(task, pr, reviews)
