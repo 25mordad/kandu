@@ -71,6 +71,9 @@ A request is what the user wants done, in their words, before it is a task. A qu
 5. Tasks get the `agent` label. Add `--by-hand` only when the user says they will do one themselves, and tell them it will not show on the dashboard.
 6. When all of a request's tasks exist, or the user drops it, run `python -m kandu.intake close ID` on the brain. That drops its map too.
 
+## Open MCP orders
+An MCP order is placed by an outside caller and refined by its own review run, with that caller. Those still open are listed under "Open MCP orders, read-only", each with its caller, when it was placed and its stage. An error that needs the owner says so: tell the user in your first reply. They are not requests: never refine one, save a map for it, define its tasks or close it. Say what stage each is in when the user asks.
+
 ## Tasks waiting for a split
 The splitter sized these too large, and they stand in `Needs split`. If any are listed under "This setup", tell the user in your first reply: these were checked and are too big.
 

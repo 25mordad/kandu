@@ -8,7 +8,8 @@ state/
   bazras.json             the project Bazras is looking at, only while it looks
   events/2026-10-30.jsonl what happened that day, one JSON event per line
   requests/<id>.json      what the user asked for; closed, it stays as an order, with `closed` and no map. A reviewed
-                          order also holds `caller`, `owner: review`, its `stage` and its run's token, `run`; once
+                          order also holds `caller`, `owner: review`, its `stage`, `placed_at` and `stage_at` (when it was placed
+                          and entered its stage) and its run's token, `run`; it is never deleted; once
                           its run ended, the `session` a reply resumes; once replied to, `replies` (how many) and,
                           until its run takes them, the caller's answers, `reply`; once its caller said yes,
                           `approved` (the final text's fingerprint) and `created`, each issue made for it so far
@@ -124,6 +125,7 @@ state/
 | `order_review_ended` | `order`, `run_id`, `stage`, `reason`: the order's stage once its review run ended, or once Kandu refused to start one (`run_id` null); `reason` says why Kandu set `error`, else null |
 | `order_approved` | `order`, `caller`, `fingerprint`: the caller said yes to this version of its order's final text |
 | `order_done` | `order`, `caller`, `issues`: every issue of the order's final text exists, and the order closed with stage `done` |
+| `order_needs_owner` | `order`, `caller`, `reason`: the order's stage is an error only the owner can fix (`fixed_by: owner`), set by its run or by Kandu; `reason` is its line |
 | `order_replied` | `order`, `caller`: the caller answered its order's questions with `order_reply`, and the order's review run goes on; with the next `order_review_ended` of a run, it times a reply's step for `check_after_seconds` |
 | `mcp_called` | `tool`, `caller`, `outcome`: a caller called a tool through `kandu mcp`; `outcome` is `ok` or `refused`, and `tool` is `unknown` for a name that is no tool. What the call sent is never written |
 | `spec_closed` | `task`, `project`: the last task that names the spec closed, so the spec did too |

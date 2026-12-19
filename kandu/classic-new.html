@@ -498,7 +498,7 @@ body.first-run > header.top, body.first-run > main { display:none; }
     <div class="side">
       <div class="card pad"><h2 class="card-title" data-t="active_workers"></h2><div id="workers"></div></div>
       <div class="card pad" id="queenbox" hidden><h2 class="card-title" data-t="queen"></h2><div id="queen"></div></div>
-      <div class="card pad" id="requestsbox" hidden><h2 class="card-title" data-t="open_requests"></h2><div id="requests"></div></div>
+      <div class="card pad" id="requestsbox" hidden><h2 class="card-title" data-t="open_requests"></h2><div id="requests"></div><div id="orders"></div></div>
     </div>
   </section>
   <section data-panel="meadow" class="card meadow" hidden><div id="fieldtabs" class="fieldtabs"></div><div id="scene"></div><div id="comb" class="comb"></div><div id="legend" class="legend"></div></section>
@@ -1152,7 +1152,7 @@ const openRequests = new Set();  // a re-render keeps the maps the user opened
 async function refreshRequests() {
   const body = await get("/requests");
   $("requestsbox").hidden = !body.show_requests;
-  if (body.show_requests) renderRequests(body.projects);
+  if (body.show_requests) { renderRequests(body.projects); renderOrders(body.orders || []); }
 }
 
 // Read-only: a map is changed in Didban, never here.
@@ -1162,6 +1162,20 @@ function renderRequests(projects) {
   const request = r => `<details data-request="${esc(r.id)}"${openRequests.has(r.id) ? " open" : ""}><summary dir="auto">${esc(r.text)}</summary>${map(r.map)}</details>`;
   $("requests").innerHTML = projects.length ? projects.map(p => `<h3>${p.project === null ? t("no_project_yet") : bdi(p.project)}</h3>${p.requests.map(request).join("")}`).join("")
     : `<div class="empty">${t("no_requests")}</div>`;
+}
+
+// Read-only: open MCP orders by stage, each with its age; an error only the owner can fix says so. Their review runs
+// refine them, never the owner here.
+const ageOf = iso => {
+  const minutes = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
+  return minutes < 60 ? `${minutes}m` : minutes < 1440 ? `${Math.floor(minutes / 60)}h` : `${Math.floor(minutes / 1440)}d`;
+};
+function renderOrders(stages) {
+  const order = o => `<div data-order="${esc(o.id)}"><span dir="auto">${esc(o.text)}</span>
+    <small class="muted"> · ${bdi(o.caller)}${o.placed_at ? ` · <span dir="ltr" title="${esc(o.placed_at)}">${esc(ageOf(o.placed_at))}</span>` : ""}</small>
+    ${o.line ? `<div class="muted" dir="auto">${o.needs_owner ? `<span class="badge" style="--c:#d9604f">${t("order_needs_owner")}</span> ` : ""}${esc(o.line)}</div>` : ""}</div>`;
+  $("orders").innerHTML = stages.length ? `<h3>${t("mcp_orders")}</h3>` + stages.map(s => `<h4>${t("order_stage_" + s.stage)}</h4>${s.orders.map(order).join("")}`).join("")
+    : "";
 }
 
 // Whether the queen may ask to drop a blocker: off until the user turns it on here.

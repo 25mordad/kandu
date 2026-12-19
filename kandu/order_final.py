@@ -174,9 +174,16 @@ def approve(config, github, store, local_dir, order_id, caller, seen):
         else:
             _create(config, github, store, local_dir, order_id, project_name, place, task, spec_made)
         _record(store, order_id, {**_made(store, order_id, place), "placed": True})
+    return close_done(store, order_id, caller)
+
+
+def close_done(store, order_id, caller):
+    """Once every issue of the order exists: its stage is `done`, listing them, and the order closes. It stays kept,
+    as every order does. Returns its stage."""
     issues = [{k: each[k] for k in ("id", "url", "title")}
-              for each in sorted(intake.find_order(store, order_id)["created"], key=lambda each: each["place"])]
-    store.write_request({**intake.find_order(store, order_id), "stage": {"stage": intake.DONE, "issues": issues}})
+              for each in sorted(intake.find_order(store, order_id).get("created", []),
+                                 key=lambda each: each["place"])]
+    store.write_request(intake.staged(intake.find_order(store, order_id), {"stage": intake.DONE, "issues": issues}))
     store.close_request(order_id, _now())
     store.record("order_done", order=order_id, caller=caller, issues=[each["id"] for each in issues])
     return intake.status(intake.find_order(store, order_id))

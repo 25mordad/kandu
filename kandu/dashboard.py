@@ -20,7 +20,7 @@ from dataclasses import replace
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-from . import (add, archive, backup, bazras, clean, firstrun, flights, ghlimit, ghmeter, mainred, merge, queen, questions, remove, rename, review, sessions, split,
+from . import (add, archive, backup, bazras, clean, firstrun, flights, ghlimit, ghmeter, intake, mainred, merge, queen, questions, remove, rename, review, sessions, split,
                tasks, text, theme, timer, tries, upstream, version, waits, watchlist)
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, PLACE_FIELDS, install_setting_values, set_install_settings, project_field_values,
@@ -313,6 +313,21 @@ class ApiError(Exception):
         self.status = status
         self.message = message
         self.extra = extra or {}  # more fields of the answer, for a page that offers what to do next
+
+
+def open_orders(store):
+    """The open MCP orders, by stage in the order a stage comes, each with when it was placed and entered its stage,
+    and an error's line and whether it needs the owner."""
+    stages = {}
+    for order in intake.open_orders(store):
+        stage = order["stage"]
+        stages.setdefault(stage["stage"], []).append(
+            {"id": order["id"], "text": order["text"], "caller": order["caller"],
+             "placed_at": order.get("placed_at"), "stage_at": order.get("stage_at"),
+             "line": stage.get("line"), "needs_owner": intake.needs_owner(stage)})
+    known = (intake.REVIEWING, intake.QUESTION, intake.ERROR, intake.FINAL)
+    names = [n for n in known if n in stages] + sorted(n for n in stages if n not in known)
+    return [{"stage": n, "orders": stages[n]} for n in names]
 
 
 class Api:
@@ -813,18 +828,22 @@ class Api:
         return {"sessions": sessions.recent(self.store)}
 
     def requests(self, query):
-        """Open requests by project, each with its decision map or null. Read from local state only: no GitHub call."""
+        """Open requests by project, each with its decision map or null, then open MCP orders by stage, oldest first.
+        Read from local state only: no GitHub call."""
         shown = self.config.settings.dashboard.show_requests
         if not shown:
             return {"show_requests": False, "projects": []}
         order = [p.name for p in sorted(self.config.projects, key=lambda p: p.priority)]
         groups = {}
         for request in self.store.requests():
+            if intake.reviewed(request):
+                continue
             groups.setdefault(request.get("project"), []).append(
                 {"id": request["id"], "text": request["text"], "map": request.get("map")})
         names = [n for n in order if n in groups] + sorted(n for n in groups if n is not None and n not in order)
         names += [None] if None in groups else []
-        return {"show_requests": True, "projects": [{"project": n, "requests": groups[n]} for n in names]}
+        return {"show_requests": True, "projects": [{"project": n, "requests": groups[n]} for n in names],
+                "orders": open_orders(self.store)}
 
     def _install_settings(self):
         """Each install-wide option the settings tab changes: its value, its kind and choices, and which take effect

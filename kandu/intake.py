@@ -39,6 +39,7 @@ FIRST_CHECK_SECONDS = 300
 QUESTION_ID = re.compile(r"[A-Za-z0-9_-]{1,32}")
 LINE_MAX = 300
 RUN_TOKEN = "KANDU_ORDER_RUN"  # the environment variable that holds an order run's token
+ORDER_MARK = "MCP order "  # starts an open MCP order's line in `list`; a request's line starts with its id
 
 
 class IntakeError(Exception):
@@ -65,9 +66,19 @@ def add_reviewed(store, text, caller):
     order_id = f"{caller}-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:6]}"
     if find_order(store, order_id) is not None:
         return order_id, False
-    store.write_request({"id": order_id, "text": text, "caller": caller, "owner": REVIEW,
-                         "stage": {"stage": REVIEWING}, "run": secrets.token_hex(16)})
+    now = _now()
+    store.write_request({"id": order_id, "text": text, "caller": caller, "owner": REVIEW, "placed_at": now,
+                         "stage": {"stage": REVIEWING}, "stage_at": now, "run": secrets.token_hex(16)})
     return order_id, True
+
+
+def _now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def staged(order, stage):
+    """The order in a new stage, with the time it entered it. An order keeps when it was placed (`placed_at`)."""
+    return {**order, "stage": stage, "stage_at": _now()}
 
 
 class InReviewRun(Exception):
@@ -140,7 +151,7 @@ def accept_reply(store, order_id, caller, answers):
         raise IntakeError(f"order {order_id} is in stage {stage}: a reply is taken only in stage {QUESTION}")
     if not answers.strip():
         raise IntakeError("a reply needs the answers, on stdin")
-    store.write_request({**order, "stage": {"stage": REVIEWING}, "reply": answers,
+    store.write_request({**staged(order, {"stage": REVIEWING}), "reply": answers,
                          "replies": order.get("replies", 0) + 1})
 
 
@@ -204,7 +215,14 @@ def set_stage(store, order_id, stage, run, check_final=None):
         if check_final is None:
             raise IntakeError("a final text is set only through `kandu order_stage`, which checks it")
         stage = check_final(stage)
-    store.write_request({**find_order(store, order_id), "stage": stage})
+    store.write_request(staged(find_order(store, order_id), stage))
+    if needs_owner(stage):
+        store.record("order_needs_owner", order=order_id, caller=order["caller"], reason=stage["line"])
+
+
+def needs_owner(stage):
+    """An error only the owner can fix: the dashboard's open-requests card and the event log show it."""
+    return stage.get("stage") == ERROR and stage.get("fixed_by") == "owner"
 
 
 def _find(store, request_id):
@@ -268,12 +286,33 @@ def ordered_tasks(store, order_id, events=None):
 
 
 def listing(store):
-    """One line a request, its map on the same line, so Didban opens with both."""
+    """One line a request, its map on the same line, so Didban opens with both. An MCP order is not one: its review
+    run, not Didban, refines it (`order_listing`)."""
     lines = []
     for request in store.requests():
+        if reviewed(request):
+            continue
         decision_map = request.get("map")
         entries = [f"{mark} {entry}" for mark, name in MARKS.items() for entry in (decision_map or {}).get(name, [])]
         lines.append(f"{request['id']}: {request['text']}" + (f" [map: {' | '.join(entries)}]" if entries else ""))
+    return lines
+
+
+def open_orders(store):
+    """The MCP orders not done or withdrawn yet, oldest first."""
+    return [order for order in store.requests() if reviewed(order)]
+
+
+def order_listing(store):
+    """One line an open MCP order, after `ORDER_MARK`, so Didban lists them under their own heading, read-only."""
+    lines = []
+    for order in open_orders(store):
+        stage = order["stage"]
+        detail = f" ({stage['line']}; {'needs the owner' if needs_owner(stage) else 'a call can fix it'})" \
+            if stage["stage"] == ERROR else ""
+        placed = f", placed {order['placed_at']}" if order.get("placed_at") else ""
+        lines.append(f"{ORDER_MARK}{order['id']} from {order['caller']}{placed}, stage {stage['stage']}{detail}: "
+                     f"{order['text']}")
     return lines
 
 
@@ -286,7 +325,7 @@ def main():
     store = StateStore()
     try:
         if args.command == "list":
-            for line in listing(store):
+            for line in listing(store) + order_listing(store):
                 print(line)
         elif args.command == "add":
             print(add(store, sys.stdin.read()))  # On stdin, out of reach of a shell.
