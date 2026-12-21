@@ -28,7 +28,7 @@ from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SE
                      TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_pace_today, set_reference_copy, set_run_tmp, set_inspect, add_to_watch_list, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
-from .github import AGENT_LABEL, GitHubError, reachable_owners, task_blockers
+from .github import AGENT_LABEL, GitHubError, blocker_is_done, reachable_owners, task_blockers
 from . import telegram_bot
 from .usage import pace as pace_now
 from .mirror import FRESH_SECONDS, open_github
@@ -91,6 +91,7 @@ def recommendation(record):
 MERGE_PROBLEMS, MERGE_PENDING = waits.MERGE_PROBLEMS, waits.MERGE_PENDING  # why a merge waits: see waits.py
 MERGE_WAITS_TOO_OFTEN = 2  # a merge held this often in a row will not pass by itself
 SETTLED = ("approved", "approved_with_notes")  # Kandu takes the PR as it is; a round that pushed nothing is over
+LANDED = ("merged", "replaced")  # the work is in: a deploy that fails after it is recorded later and shows
 STOPPED = ("blocked", "needs_info", "sizing_failed", "failed", "deploy_failed", "live_check_failed")
 
 
@@ -150,6 +151,9 @@ def task_statuses(events):
         elif kind == "loop_stopped":
             seen["ended"] = True
             say("stuck", "loop_stopped", event["reason"], stuck=True)
+        elif kind == "task_finished" and event["outcome"] in LANDED:
+            seen.update(ended=True, approved=False, waits=0, no_commit=None, failed=None)
+            say("fine")  # an earlier error or stop is behind it
         elif kind == "task_finished" and event["outcome"] in STOPPED:
             outcome = event["outcome"]
             detail = seen["no_commit"] if outcome == "blocked" else seen["failed"] if outcome == "failed" else None
@@ -180,6 +184,11 @@ def task_statuses(events):
                 settled(reason)
             elif decision == "start_waits":
                 say("fine", "start_waits", reason)
+            elif decision == "queen_limit_waits" and reason.startswith("its deploy waits"):
+                say("fine", "queen_limit_deploy_waits")  # a merged task's deploy, which is no agent run
+            elif decision == "queen_limit_waits":
+                run = re.match(r"its (\w+) run waits", reason)  # the run's role, which the language file names
+                say("fine", "queen_limit_waits", run.group(1) if run else None)
             elif decision == "merge_waits":
                 reasons = reason.split(REASONS_APART)
                 problems = [r for r in reasons if r in MERGE_PROBLEMS]
@@ -567,19 +576,28 @@ class Api:
         return out
 
     def _open_marks(self, marks):
-        """The log's marks, with «waits for you» kept only on a task that is still open: its card on a board, not
-        in `Done`, its issue not closed. Read from the copy, so it costs GitHub nothing; a reopened task gets its
-        mark back from the log alone. An unreadable copy leaves the log's marks as they are.
+        """The log's marks, with «waits for you» kept only on a task that is still open: its card on a board, not in
+        `Done`, its issue not closed. A problem, error or stop is dropped only where the copy shows the task ended,
+        its card in `Done` or its issue closed: a task with no card in the copy, such as one whose card was not read
+        yet, keeps it, so its trouble is not hidden. Read from the copy, so it costs GitHub nothing; a reopened task
+        gets its marks back from the log alone. An unreadable copy leaves the log's marks as they are.
         """
-        if not any(mark["yours"] for mark in marks.values()):
+        if not any(mark["yours"] or mark["status"]["state"] != "fine" for mark in marks.values()):
             return marks
         try:
-            open_tasks = {f"{i.repo}#{i.number}" for b in self._boards() for i in self.github.board_items(b)
-                          if i.status != DONE and not i.closed_at}
+            items = [i for b in self._boards() for i in self.github.board_items(b)]
         except GitHubError:
             return marks
-        return {task: mark | {"yours": False} if mark["yours"] and task not in open_tasks else mark
-                for task, mark in marks.items()}
+        open_tasks = {f"{i.repo}#{i.number}" for i in items if i.status != DONE and not i.closed_at}
+        ended = {f"{i.repo}#{i.number}" for i in items if i.status == DONE or i.closed_at} - open_tasks
+        out = {}
+        for task, mark in marks.items():
+            if mark["yours"] and task not in open_tasks:
+                mark = mark | {"yours": False}
+            if mark["status"]["state"] != "fine" and task in ended:
+                mark = mark | {"status": _status("fine") | {"cleaned": None}}
+            out[task] = mark
+        return out
 
     def _waits_for_you(self, marks):
         """How many open tasks wait for the user: those the log marks as theirs, and each open by-hand task, once.
@@ -693,8 +711,24 @@ class Api:
         report = queen.last_report(self.store)
         if report is None:
             return None
+        report = report | {"questions": self._open_questions(report["questions"])}
         return report | {"today": self.store.tokens_counted(self.store.today(), role="queen"),
                          "limit": self.config.settings.supervisor.queen_daily_token_limit, "drops": self._drop_asks()}
+
+    def _open_questions(self, questions):
+        """Her standing questions on tasks that are still open: card on a board, not in `Done`, issue not closed.
+
+        A question stands until the task moves on in Kandu, so one on a task closed outside Kandu would stay forever.
+        Read from the copy, so it costs GitHub nothing. An unreadable copy shows them all.
+        """
+        if not questions:
+            return questions
+        try:
+            open_tasks = {f"{i.repo}#{i.number}" for b in self._boards() for i in self.github.board_items(b)
+                          if i.status != DONE and not i.closed_at}
+        except GitHubError:
+            return questions
+        return [q for q in questions if q["task"] in open_tasks]
 
     def _drop_asks(self):
         """Her asks to drop a blocker that wait for the user's yes. One whose blocker is already gone, from both
@@ -811,11 +845,8 @@ class Api:
             key = f"{repo}#{number}"
             last = tasks.last_slice(self.store, key) or key
             last_repo, _, last_number = last.rpartition("#")
-            try:
-                if not self.github.issue_is_open(last_repo, int(last_number)):
-                    continue
-            except GitHubError:
-                pass  # the copy does not know it: the merge gate cannot pass it either
+            if blocker_is_done(self.github, last_repo, int(last_number)):
+                continue
             split_ = self.store.last_event("task_split", task=key)
             slices = [{"task": child, "column": columns.get(child)} for child in (split_ or {}).get("children", [])]
             held.append({"task": key, "column": columns.get(key), "slices": slices})

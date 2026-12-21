@@ -55,6 +55,7 @@ state/
 | `queen_step_done` | `task`, `project`, `action`, `decided`, `result`, `summary`, `head_sha`, `run_id` |
 | `queen_opened` | `task`, `project`, `url` |
 | `loop_stopped` | `task`, `project`, `action`, `reason` |
+| `queen_refused` | `task`, `project`, `action`, `head_sha`, `reason` |
 | `task_picked` | `task`, `project` |
 | `phase_changed` | `task`, `project`, `phase` |
 | `decision` | `task`, `project`, `decision`, `reason` |
@@ -67,14 +68,15 @@ state/
 | `queen_approved` | `task`, `project`, `head_sha`, `note` |
 | `queen_accepted_split` | `task`, `project`, `children`, `note`: her reason |
 | `copy_not_read` | `detail` |
-| `cleaned` | `task`, `project`, `what`, `target`: after the task's merge, one removal: `what` is `folder` (`target` is its name under `<copy>.kandu-worktrees`), `branch` (the local `kandu/` branch) or `remote_branch` (that branch on GitHub) |
-| `clean_kept` | `task`, `project`, `what`, `target`, `reason`: after the task's merge, a folder or branch stayed, because it holds work found neither in the merged PR nor on GitHub; the task's page shows it |
+| `cleaned` | `task`, `project`, `what`, `target`: after the task's merge, or by the sweep once its issue is closed (DESIGN §4), one removal: `what` is `folder` (`target` is its name under `<copy>.kandu-worktrees`), `branch` (the local `kandu/` branch) or `remote_branch` (that branch on GitHub) |
+| `clean_kept` | `task`, `project`, `what`, `target`, `reason`: after the task's merge, or in the sweep, a folder or branch stayed, because it holds uncommitted changes or work found neither in the merged PR nor on GitHub; the sweep logs each folder once for each reason; the task's page shows it |
+| `folder_swept` | `project`, `repo`, `target`, `outcome`: the sweep and a folder that is no task's, a Kanduban's or a shared checker's checkout under `<copy>.kandu-worktrees`: `outcome` is `removed`, or why it stays, logged once for each reason |
 | `clean_finished` | `task`, `project`, `pr`: the cleanup after this PR's merge is done; it is not looked at again |
 | `priority_raised` | `task`, `project` |
 | `task_sized` | `task`, `project`, `run_id`, `size`, `files`, `door`, `criteria`, `slices` |
 | `slice_created` | `task`, `project`, `parent` |
 | `task_split` | `task`, `project`, `children` |
-| `blocker_drop_asked` | `task`, `project`, `blocker`, `reason`: the queen asks the user to drop this blocker from the task's issue; nothing changes until the user says yes |
+| `blocker_drop_asked` | `task`, `project`, `blocker`, `reason`: the queen, or code for a blocker that can never be done (a PR closed without a merge, or no issue and no PR), asks the user to drop this blocker from the task's issue; nothing changes until the user says yes |
 | `blocker_dropped` | `task`, `project`, `blocker`: the user said yes, and the blocker left the issue's `## Blocked by` |
 | `blocker_rewritten` | `task`, `project`, `old`, `new`, `when` (`split` or `defined`) |
 | `split_declined` | `task`, `project` |

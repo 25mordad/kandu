@@ -7,6 +7,7 @@ from unittest import mock
 from kandu.config import load_config
 from kandu import timer
 from kandu.timer import render_dashboard, render_service, render_timer
+from tests.example_config import copy_kandu_yaml
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
 
@@ -16,7 +17,7 @@ class TimerTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         local = Path(tmp.name)
-        shutil.copy(EXAMPLES / "kandu.example.yaml", local / "kandu.yaml")
+        copy_kandu_yaml(local, local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", local / "projects.yaml")
         self.config = load_config(local)
 

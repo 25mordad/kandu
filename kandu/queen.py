@@ -12,9 +12,12 @@ cannot merge, deploy or pass a lock: the merge gate still decides.
 
 The loop guard is in code: each of her steps on one task has a limit. A step
 past it stops the task in `Blocked` and tells the user, and she takes no step on
-that task again until the user has acted on it.
+that task again until the user has acted on it. A task she asked the user
+about is not hers to judge again until something new happens on it.
 """
+import json
 import re
+from datetime import datetime, timedelta
 
 from .github import BLOCKED_BY, HTML_COMMENT, ISSUE_REFERENCE, GitHubError, blockers_in, task_blockers
 from .sizing import CRITERIA, CRITERION, criteria_list
@@ -33,6 +36,10 @@ MOVED_ON = ("user_approved", "queen_approved", "task_picked", "task_finished", "
 USER_ACTED = ("task_picked", "user_approved", "question_answered", "user_resumed")  # after a loop stop, only the user moves it
 APPROVALS = ("user_approved", "queen_approved")
 STOPPED_IN, REVIEWED_AGAIN_IN = "Blocked", "In review"  # a moved criterion sends a stopped task back to review
+# Something new on a task even when it repeats an event the task already had.
+NEWS_ON_A_TASK = MOVED_ON + USER_ACTED + ("review_finished", "worker_pushed", "queen_step_done", "run_finished",
+                                          "priority_raised", "loop_stopped", "blocker_dropped", "blocker_kept")
+OWN_BOOKKEEPING = ("queen_refused",)  # her own record of a look: nothing new on the task
 COULD_NOT_FINISH = "The queen could not finish this look"
 TASKLESS_NOISE = ("run_finished", "project_inspected", "check_due", "check_deferred")  # a project's events with no task that are no news of its tasks
 PROMPT_EVENTS = ("task_finished", "decision", "project_checked", "review_finished", "deployed", "run_finished",
@@ -115,6 +122,44 @@ def worth_a_look(before, news, backlog, today, paused_repos=(), by_hand=(), spli
     seen = [key for key in looks[-1]["backlog"] if key.partition("#")[0] not in paused_repos] if looks else []
     return (any(e["type"] == "task_finished" for e in news) or not looks
             or sorted(seen) != sorted(backlog) or not looks[-1]["ts"].startswith(today))
+
+
+def _shape(event):
+    return json.dumps({k: v for k, v in event.items() if k not in ("v", "ts", "run_id")}, sort_keys=True, default=str)
+
+
+def _new_on(event, shapes):
+    """True when the event is something new on its task. `shapes` holds the shapes of the task's earlier events."""
+    if event["type"] in OWN_BOOKKEEPING:
+        return False
+    return event["type"] in NEWS_ON_A_TASK or _shape(event) not in shapes
+
+
+def open_asks(events):
+    """Her newest question on each task that nothing new has happened on since she asked it: {task: her event}.
+
+    Her own bookkeeping is nothing new, nor is an event that repeats one the task already had, such as a merge that
+    waits each cycle for the same reason.
+    """
+    asks, shapes = {}, {}
+    for event in events:
+        task = event.get("task")
+        if not task:
+            continue
+        if event["type"] == "queen_decided" and event["action"] == "ask_user":
+            asks[task] = event
+        elif task in asks and _new_on(event, shapes.get(task, ())):
+            del asks[task]
+        shapes.setdefault(task, set()).add(_shape(event))
+    return asks
+
+
+def asked(events, today):
+    """The tasks she asked the user about today with nothing new on them since: she does not judge them again.
+
+    An ask from an earlier day is hers to judge once more, since a comment on the issue leaves no event.
+    """
+    return {task: e for task, e in open_asks(events).items() if e.get("ts", today).startswith(today)}
 
 
 def stopped_tasks(news, waiting):
@@ -204,10 +249,21 @@ def retries_used(events, task):
     return steps_used(events, task, "retry")
 
 
+def refused_before(events, task, head, reason):
+    """True when code already refused her yes to this head for this reason, since it last stopped the task."""
+    return any(e["type"] == "queen_refused" and e["task"] == task and e["head_sha"] == head and e["reason"] == reason
+               for e in _since_loop_stop(events, task))
+
+
 def steps_on(events, tasks):
-    """What she already did on each task, so she can see herself going round."""
-    return {task: [{"action": e["action"], "note": e["note"]} for e in _since_loop_stop(events, task)
-                   if e["type"] == "queen_decided" and e["task"] == task and e["action"] in LIMITED]
+    """What she already did on each task, so she can see herself going round: her limited steps, and each yes code
+    refused, with why."""
+    def step(e):
+        if e["type"] == "queen_refused":
+            return {"action": e["action"], "head_sha": e["head_sha"], "refused": e["reason"]}
+        return {"action": e["action"], "note": e["note"]}
+    return {task: [step(e) for e in _since_loop_stop(events, task) if e.get("task") == task and (
+                   e["type"] == "queen_refused" or e["type"] == "queen_decided" and e["action"] in LIMITED)]
             for task in tasks}
 
 
@@ -431,8 +487,26 @@ def finish_move(store, github, move, items):
     return True
 
 
+def drop_answer(events, task, blocker):
+    """How the question to drop `blocker` from `task` stands, on whatever day it was: `blocker_drop_asked` while it
+    waits, `blocker_dropped` after the user's yes, or None when none was asked.
+
+    An end of the task takes an unanswered question away, as in `drop_asks`. Repo names ignore case.
+    """
+    answer = None
+    for event in events:
+        if event.get("task") != task:
+            continue
+        if event["type"] in ("blocker_drop_asked", "blocker_dropped"):
+            answer = event["type"] if event["blocker"].lower() == blocker.lower() else answer
+        elif event["type"] == "task_finished" and event["outcome"] in ENDED and answer == "blocker_drop_asked":
+            answer = None
+    return answer
+
+
 def drop_asks(events):
-    """Her asks to drop a blocker that the user has not said yes to, oldest first: one per task and blocker.
+    """The asks to drop a blocker, hers and code's, that the user has not said yes to, oldest first: one per task
+    and blocker.
 
     A task that ended asks nothing. Whether the issue still names the blocker is for the caller to check.
     """
@@ -537,19 +611,55 @@ def why_no_rework(pr, merged):
     return None
 
 
-def last_report(store):
-    """Her newest brief and the questions from that look that still wait, or None.
+def _look_start(events, finished):
+    """When the look that ended in `finished` was given its board: the start of her run, or its end if unknown.
 
-    A task the user or a cycle moved on since she asked has no question left.
+    Events carry whole seconds, so an event in the second her run started counts as given to her.
     """
+    run = next((e for e in events if e["type"] == "run_finished" and e.get("run_id") == finished["run_id"]), None)
+    if run is None or not isinstance(run.get("duration_ms"), int):
+        return datetime.fromisoformat(finished["ts"])
+    start = datetime.fromisoformat(run["ts"]) - timedelta(milliseconds=run["duration_ms"])
+    return start.replace(microsecond=0) + timedelta(seconds=1 if start.microsecond else 0)
+
+
+def standing_questions(events):
+    """Her questions that still wait for the user, oldest first: her newest ask on each task.
+
+    One stands until the user or a cycle moves the task on, she takes another step on it, or a look of hers that was
+    given something new on the task judged it again. A look that was not given the task, since nothing new happened
+    on it, leaves the question standing.
+    """
+    asks, reopened, shapes = {}, {}, {}
+    for event in events:
+        task = event.get("task")
+        if event["type"] == "queen_finished":
+            start = _look_start(events, event)
+            for key in [key for key, when in reopened.items() if when <= start]:
+                asks.pop(key, None)
+                del reopened[key]
+            continue
+        if not task:
+            continue
+        if event["type"] == "queen_decided" and event["action"] == "ask_user":
+            asks[task] = event
+            reopened.pop(task, None)
+        elif task in asks and (event["type"] in MOVED_ON + USER_ACTED or event["type"] == "queen_decided"):
+            del asks[task]
+            reopened.pop(task, None)
+        elif task in asks and task not in reopened and _new_on(event, shapes.get(task, ())):
+            reopened[task] = datetime.fromisoformat(event["ts"])
+        shapes.setdefault(task, set()).add(_shape(event))
+    return sorted(asks.values(), key=lambda e: e["ts"])
+
+
+def last_report(store):
+    """Her newest brief and her questions that still wait for the user (`standing_questions`), or None."""
     events = all_events(store)
     looks = [i for i, e in enumerate(events) if e["type"] == "queen_finished"]
     if not looks:
         return None
-    start = looks[-2] + 1 if len(looks) > 1 else 0
-    moved_on = {e["task"] for e in events[looks[-1]:] if e["type"] in MOVED_ON}
-    questions = [{"task": e["task"], "question": e["note"]} for e in events[start:looks[-1]]
-                 if e["type"] == "queen_decided" and e["action"] == "ask_user" and e["task"] not in moved_on]
+    questions = [{"task": e["task"], "question": e["note"]} for e in standing_questions(events)]
     run_id = events[looks[-1]]["run_id"]
     run = next((e for e in events if e["type"] == "run_finished" and e["run_id"] == run_id), None)
     usage = run["models"].values() if run else ()

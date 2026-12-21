@@ -14,6 +14,7 @@ from kandu.config import NOTIFY_EVENTS, ConfigError, load_config, set_notify_eve
 from kandu.dashboard import dispatch
 from tests.test_dashboard import Base, TOKEN
 from tests.test_looks import NODE, function, line, read, run_js, words
+from tests.example_config import copy_kandu_yaml
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
 PAGES = {"classic-new": dashboard.CLASSIC_NEW_PAGE}
@@ -30,7 +31,7 @@ class SetNotifyEventsTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
         self.path = self.local / "kandu.yaml"
 

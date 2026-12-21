@@ -10,6 +10,7 @@ import yaml
 from kandu.config import Board, ConfigError, load_config, set_project_values
 from kandu.github import BoardItem, GitHub, for_assignee
 from kandu.mirror import Mirror
+from tests.example_config import copy_kandu_yaml
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
 
@@ -24,7 +25,7 @@ class ConfigTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
         self.account = load_config(self.local).settings.github.account
 

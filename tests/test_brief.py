@@ -11,6 +11,7 @@ import yaml
 
 from kandu import brief
 from kandu.config import load_config
+from tests.example_config import copy_kandu_yaml
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
 DAY = datetime.date(2026, 1, 2)
@@ -26,7 +27,7 @@ class BriefTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name) / "local"
         self.local.mkdir()
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
         self.report = Path(tmp.name) / "LESSONS.md"
         self.set_reports([str(self.report)])

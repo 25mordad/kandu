@@ -18,6 +18,7 @@ from kandu.rename import RUNNING
 from kandu.runner import RunnerError
 from kandu.state import StateStore
 from tests.test_project_fields import comments
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKEN = "secret-token"
@@ -53,7 +54,7 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         self.local = self.root / "local"
         self.local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
         self.hosts = {"server": FakeHost(), "laptop": FakeHost()}
         runner = mock.patch("kandu.add.Runner")

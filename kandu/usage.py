@@ -5,6 +5,7 @@ Fails closed: if usage cannot be read, the caller must treat it as over the limi
 import json
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -15,6 +16,10 @@ WEEK = re.compile(r"Current week \(all models\):\s*(\d+)% used(.*)")
 RESETS = re.compile(r"resets\s+(?:([A-Z][a-z]{2})\s+(\d{1,2}),\s*)?(\d{1,2})(?::(\d{2}))?\s*([ap]m)(?:\s*\(([^)]+)\))?", re.I)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 TIMEOUT_SECONDS = 60
+# `/usage` sometimes answers without its limit lines, only the part on what fills the usage. One such answer is no
+# sign of a broken login, so it is read again, a little later, before Kandu stops for it.
+ATTEMPTS, PAUSE_SECONDS = 3, 10
+UNKNOWN_SHAPE = "usage text has an unknown shape"
 
 
 class UsageError(Exception):
@@ -66,13 +71,28 @@ def parse_usage(text, now=None):
     """
     session, week = SESSION.search(text), WEEK.search(text)
     if week is None:
-        raise UsageError("usage text has an unknown shape")
+        raise UsageError(UNKNOWN_SHAPE)
     now = now or datetime.now().astimezone()
     return Usage(int(session.group(1)) if session else 0, int(week.group(1)),
                  parse_resets(session.group(2), now) if session else None, parse_resets(week.group(2), now))
 
 
-def read_usage():
+def read_usage(attempts=ATTEMPTS, pause=PAUSE_SECONDS, sleep=time.sleep):
+    """Reads `/usage`, up to `attempts` times with `pause` seconds between; raises the last UsageError.
+
+    Only an answer without its limit lines is read again. A missing `claude`, a refused login or any other error is
+    raised at once: none of them passes in a few seconds.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return _read_once()
+        except UsageError as e:
+            if str(e) != UNKNOWN_SHAPE or attempt == attempts:
+                raise
+            sleep(pause)
+
+
+def _read_once():
     args = ["claude", "-p", "/usage", "--output-format", "json"]
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=TIMEOUT_SECONDS)

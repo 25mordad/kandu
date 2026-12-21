@@ -11,6 +11,7 @@ from kandu import didban, upstream_issues
 from kandu.config import DidbanBrain, DidbanConfig, load_config
 from kandu.github import GitHub, GitHubError
 from kandu.state import StateStore
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = "acme-org/kandu"
@@ -48,7 +49,7 @@ class Base(unittest.TestCase):
                        check=True)
         self.local = root / "local"
         self.local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
         self.store = StateStore(root / "state")
 

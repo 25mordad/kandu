@@ -15,11 +15,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from kandu import agents, command, merge, notify, queen, questions, review, sizing, split, supervisor, tasks
+from kandu import agents, command, dashboard, merge, notify, queen, questions, review, sizing, split, supervisor, tasks
 from kandu.config import NOTIFY_EVENTS, Rules, load_config
 from kandu.flights import Flights, task_key
 from kandu.notify import Notifier
-from kandu.github import BoardItem, GitHubError, is_breaking
+from kandu.github import BoardItem, GitHubError, Missing, RepoMissing, is_breaking
 from kandu.runner import WORK_TOOLS, AgentResult, LocalWork, RunnerError, Unreachable
 from kandu.state import StateStore
 from kandu.supervisor import CycleStop, Supervisor, read_tasks
@@ -27,6 +27,7 @@ from kandu.usage import Usage, UsageError
 
 import tempfile as _tempfile
 from kandu import ghmeter as _ghmeter
+from tests.example_config import copy_kandu_yaml
 _ghmeter.LOG_DIR = Path(_tempfile.mkdtemp())  # the meter's lines stay out of state/
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
@@ -75,6 +76,9 @@ class FakeGitHub:
         self.pushed = {}  # (repo, issue) -> the head a worker pushed to its branch, which Kandu opens a PR from
         self.opened = []
         self.bodies = []
+        self.not_issues = set()  # each (repo, number) that is a PR, or nothing at all
+        self.unseen_repos = set()  # repos GitHub answers for as if they did not exist
+        self.trouble = set()  # each (repo, number) whose read fails on its way to GitHub
 
     def add(self, number, status="Ready", repo=REPO, labels=("agent",), body="", priority="Medium", size="Small", deadline="",
             blocked_by=()):
@@ -136,6 +140,12 @@ class FakeGitHub:
         self.statuses[url] = status
 
     def issue_is_open(self, repo, number):
+        if (repo, number) in self.trouble:
+            raise GitHubError("gh api graphql: HTTP 502")
+        if repo in self.unseen_repos:
+            raise RepoMissing(f"{repo}: no such repo, or one the token cannot see")
+        if (repo, number) in self.not_issues:
+            raise Missing(f"{repo}#{number}: no such issue")
         return (repo, number) in self.open_issues
 
     def copied_issue_open(self, repo, number):
@@ -145,6 +155,12 @@ class FakeGitHub:
         if (repo, number) in self.open_issues:
             return None
         return self.closures.get((repo, number), {"reason": "NOT_PLANNED", "by": None})
+
+    def copied_closure(self, repo, number):
+        return self.issue_closure(repo, number)
+
+    def copied_pr_of(self, repo, issue):
+        return self.find_pr(repo, issue)
 
     def close_pr(self, repo, number):
         self.pr(repo, number)["state"] = "CLOSED"
@@ -178,7 +194,10 @@ class FakeGitHub:
         self.pr(repo, number)["body"] = body
 
     def pr(self, repo, number):
-        return next(p for p in self.prs.values() if p["number"] == number)
+        pr = next((p for p in self.prs.values() if p["number"] == number), None)
+        if pr is None:
+            raise Missing(f"{repo}#{number}: no such PR")
+        return pr
 
     def comment_pr(self, repo, number, body):
         self.pr(repo, number)["comments"].append({"author": {"login": ACCOUNT}, "body": body})
@@ -287,6 +306,13 @@ class FakeRunner:
         self.cleaned = getattr(self, "cleaned", []) + [(repo, branch, tuple(folders))]
         return [("folder", name, "removed") for name in folders[:1]]
 
+    def kandu_folders(self, project, repo):
+        return list(getattr(self, "folders", {}).get(repo, []))
+
+    def remove_folders(self, project, repo, folders, dry_run=False):
+        self.swept = getattr(self, "swept", []) + [(repo, name) for name, _ in folders]
+        return [(name, "removed") for name, _ in folders]
+
     def run_test(self, project, cwd, log_name):
         return self.run_command(project, cwd, project.test, log_name)
 
@@ -322,7 +348,7 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         self.local = self.root / "local"
         self.local.mkdir()
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
         self.config = load_config(self.local)
         self.config.settings.supervisor.queen = False
@@ -620,8 +646,8 @@ class QueenStepsTest(Base):
 
     def test_she_tells_the_user_she_asks_to_drop_a_blocker(self):
         self.drop()
-        message = notify.message_for(self.events("queen_decided")[-1], True)
-        self.assertEqual(message.kind, "needs_decision")
+        told = [notify.message_for(e, True) for e in queen.all_events(self.store)]
+        self.assertEqual([m.text for m in told if m is not None and m.kind == "needs_decision"], ["drop_asked"])
 
     def test_past_the_limit_the_task_stops_and_the_user_hears_once(self):
         told = []
@@ -993,6 +1019,126 @@ class SelectionTest(Base):
         self.assertEqual(self.keys(), [f"{REPO}#1", f"{REPO}#3"])
 
 
+class BlockerKindTest(Base):
+    """A blocker that is a PR, or no issue or PR at all, holds at most its own card (DESIGN §2)."""
+    BLOCKER = f"{REPO}#5"
+
+    def setUp(self):
+        super().setUp()
+        self.github.add(1, body="## Blocked by\n#5\n")
+        self.github.not_issues.add((REPO, 5))
+
+    def blocker_pr(self, state):
+        self.github.open_pr(REPO, 50, state=state)["number"] = 5
+
+    def asks(self):
+        """The questions opened today."""
+        return [(e["task"], e["project"], e["blocker"]) for e in self.events("blocker_drop_asked")]
+
+    def a_day_passes(self):
+        """All that was recorded so far happened a day earlier."""
+        for path in sorted((self.store.root / "events").glob("*.jsonl")):
+            day = datetime.fromisoformat(path.stem) - timedelta(days=1)
+            path.rename(path.with_name(f"{day.date().isoformat()}.jsonl"))
+
+    def test_a_task_whose_blocker_is_a_merged_pr_starts(self):
+        self.blocker_pr("MERGED")
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 1)
+        self.assertEqual((self.decisions("internal_error"), self.asks()), ([], []))
+
+    def test_a_blocker_that_is_an_open_pr_counts_as_open(self):
+        self.blocker_pr("OPEN")
+        self.cycle()
+        self.assertEqual((self.runner.runs, self.github.status(1), self.asks()), ([], "Ready", []))
+        self.assertEqual([e["reason"] for e in self.decisions("start_waits")], [f"blocker {REPO}#5 is not done yet"])
+
+    def test_a_pr_closed_without_a_merge_holds_its_card_and_asks_once(self):
+        self.blocker_pr("CLOSED")
+        self.cycle()
+        self.assertEqual(self.asks(), [(KEY, "website", self.BLOCKER)])
+        self.assertIn("closed without a merge", self.events("blocker_drop_asked")[0]["reason"])
+        self.a_day_passes()
+        self.cycle()
+        self.assertEqual((self.runner.runs, self.github.status(1), self.asks()), ([], "Ready", []))
+
+    def test_a_missing_number_holds_its_card_and_asks_once(self):
+        self.cycle()
+        self.cycle()
+        self.assertEqual((self.runner.runs, self.github.status(1)), ([], "Ready"))
+        self.assertEqual(self.asks(), [(KEY, "website", self.BLOCKER)])
+        self.assertIn("no issue or PR", self.events("blocker_drop_asked")[0]["reason"])
+        self.assertEqual([a["blocker"] for a in queen.drop_asks(queen.all_events(self.store))], [self.BLOCKER])
+
+    def test_a_blocker_in_a_repo_kandu_cannot_see_says_so_when_it_asks(self):
+        hidden = "acme/private-lib"
+        self.github.unseen_repos.add(hidden)
+        self.github.items[0].body = f"## Blocked by\n{hidden}#5\n"
+        self.cycle()
+        self.assertEqual((self.runner.runs, self.github.status(1)), ([], "Ready"))
+        reason = self.events("blocker_drop_asked")[0]["reason"]
+        self.assertIn("cannot see its repo", reason)
+        self.assertNotIn("no issue or PR", reason)
+
+    def test_a_missing_number_in_one_project_leaves_the_other_project_working(self):
+        self.github.add(2, repo=OTHER_REPO)
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 1)
+        self.assertEqual((self.github.status(1), self.github.status(2, OTHER_REPO)), ("Ready", "Blocked"))
+        self.assertIsNone(self.sup.queen_trouble)
+
+    def test_a_read_that_fails_on_its_way_is_neither_done_nor_missing(self):
+        self.github.trouble.add((REPO, 5))
+        self.github.add(2, repo=OTHER_REPO)
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2, OTHER_REPO)), ("Ready", "Blocked"))
+        self.assertEqual(self.asks(), [])
+        self.github.trouble.clear()
+        self.blocker_pr("MERGED")
+        self.runner.steps = [GAVE_UP]
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")  # it ran: the worker gave up, as this test's step says
+
+    def test_no_later_day_asks_again_while_the_question_waits(self):
+        self.cycle()
+        self.assertEqual(len(self.asks()), 1)
+        for _ in range(2):
+            self.a_day_passes()
+            self.cycle()
+            self.assertEqual(self.asks(), [])
+        self.assertEqual(self.github.status(1), "Ready")
+
+    def test_a_dropped_blocker_that_is_named_again_is_asked_about_again(self):
+        self.cycle()
+        self.store.record("blocker_dropped", task=KEY, project="website", blocker=self.BLOCKER)
+        self.cycle()
+        self.assertEqual(len(self.asks()), 2)
+
+    def test_a_task_that_ended_unanswered_and_came_back_is_asked_about_again(self):
+        self.cycle()
+        self.store.record("task_finished", task=KEY, project="website", outcome="pr_closed")
+        self.cycle()
+        self.assertEqual(len(self.asks()), 2)
+
+    def test_a_card_whose_own_pr_merged_asks_nothing(self):
+        self.github.open_pr(REPO, 1, state="MERGED")
+        self.cycle()
+        self.assertEqual(self.asks(), [])
+
+    def test_a_merge_held_by_a_missing_number_waits_and_asks(self):
+        self.github.set_status(None, self.github.items[0].url, "In review")
+        self.github.open_pr(REPO, 1)
+        self.config.projects[0].auto_merge = True
+        self.runner.steps = [report(SHA1)]
+        self.cycle()
+        self.assertEqual((self.github.merges, self.decisions("internal_error")), ([], []))
+        self.assertEqual([e["blockers"] for e in self.events("merge_held")], [[self.BLOCKER]])
+        self.assertEqual(self.asks(), [(KEY, "website", self.BLOCKER)])
+
+
 class StartGateTest(Base):
     """A `Ready` task with an open blocker does not start until all its blockers are done."""
 
@@ -1206,6 +1352,77 @@ class QueenTest(Base):
                 self.assertIn(why, refused[0])
         self.assertIsNone(self.store.last_event("queen_approved"))
 
+    def test_a_second_refused_yes_to_the_same_head_stops_the_task_for_going_round(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed(blockers=1)
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertIn("a blocker is open", refused[0])
+        self.assertIsNotNone(self.store.last_event("queen_refused", task=f"{REPO}#1", head_sha=SHA1))
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        stop = self.store.last_event("loop_stopped", task=f"{REPO}#1")
+        self.assertEqual(stop["action"], "approve")
+        self.assertEqual(self.github.status(1), "Blocked")
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertIn("stopped for going round", refused[0])
+        self.assertEqual(len([e for e in queen.all_events(self.store) if e["type"] == "loop_stopped"]), 1)
+
+    def test_a_refused_yes_to_another_head_does_not_count_as_going_round(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed(blockers=1)
+        self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.github.open_pr(REPO, 1, SHA2)
+        self.reviewed(head=SHA2, blockers=1)
+        self.sup._carry_out([self.approve(SHA2)], queen.all_events(self.store))
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+
+    def test_a_repeated_yes_to_a_head_that_waits_for_the_user_does_not_stop_it(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()  # a one-way door: the user's yes is what it waits for
+        for _ in range(2):
+            refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+            self.assertEqual(refused, [f"approve of {REPO}#1: the user answers this project's one-way merges"])
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+
+    def test_a_repeated_yes_to_a_head_she_asked_the_user_about_does_not_stop_it(self):
+        self.answers_one_way()
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()
+        self.store.record("queen_decided", task=f"{REPO}#1", project="website", action="ask_user", note="Approve?")
+        for _ in range(3):
+            refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+            self.assertIn("you asked the user about this head", refused[0])
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+        self.assertEqual(self.github.status(1), self.github.items[0].status)
+        self.assertEqual(len(self.events("queen_refused")), 1)  # shown to her once, not once a cycle
+
+    def test_a_refusal_that_waits_for_the_user_is_logged_once(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()
+        for _ in range(3):
+            self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertEqual(len(self.events("queen_refused")), 1)
+
+    def test_her_steps_show_her_refused_yes_and_why(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed(blockers=1)
+        self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        steps = queen.steps_on(queen.all_events(self.store), [f"{REPO}#1"])[f"{REPO}#1"]
+        self.assertEqual(steps, [{"action": "approve", "head_sha": SHA1, "refused": "a blocker is open"}])
+
+    def test_her_yes_to_a_head_reviewed_before_the_criteria_changed_asks_for_a_retry(self):
+        self.answers_one_way()
+        self.github.items[0].body = "## Acceptance criteria\n- [ ] It stops\n"
+        self.github.open_pr(REPO, 1, SHA1)
+        self.store.record("review_finished", task=f"{REPO}#1", project="website", run_id="r", round=1,
+                          head_sha=SHA1, findings=1, blockers=1, door="two-way", criteria_met=False,
+                          wait_for_user=[], user_brief=None)
+        body = review.comment_for(json.loads(report(SHA1)), 1, [], criteria_fp=review.criteria_fingerprint(["It runs"]))
+        self.github.prs[(REPO, 1)]["comments"].append({"author": {"login": ACCOUNT}, "body": body})
+        refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertIn("acceptance criteria changed since this head's review", refused[0])
+        self.assertIn("retry", refused[0])
+
     def test_her_yes_needs_a_review_of_that_head(self):
         self.github.open_pr(REPO, 1, SHA1)
         refused, _ = self.sup._carry_out([self.approve()], [])
@@ -1401,6 +1618,84 @@ class QueenTest(Base):
         self.assertEqual(self.github.status(1), "Blocked")
         self.assertEqual(queen.last_report(self.store)["questions"],
                          [{"task": f"{REPO}#1", "question": "Which reading of the task is right?"}])
+
+    def asked_once(self):
+        """Task 1 stops, she asks the user about it, and the question stands."""
+        ask = {"task": KEY, "action": "ask_user", "note": "Which reading of the task is right?"}
+        self.runner.steps = [GAVE_UP, self.reply(ask)]
+        self.cycle()
+        return ask
+
+    def projects_seen(self):
+        prompt = self.runner.runs[-1].prompt
+        return json.loads(prompt.split("## Projects\n```json\n", 1)[1].split("\n```", 1)[0])
+
+    def test_a_task_she_asked_about_is_not_given_to_her_again_while_nothing_new_happens_on_it(self):
+        self.asked_once()
+        self.store.record("wake_requested")  # news elsewhere wakes her
+        self.runner.steps = [self.reply()]
+        self.cycle()
+        self.assertEqual(len(self.events("queen_finished")), 2)
+        website = next(p for p in self.projects_seen() if p["project"] == "website")
+        self.assertNotIn(KEY, [w["task"] for w in website["waiting"]])
+        self.assertEqual([(a["task"], a["question"]) for a in website["asked"]],
+                         [(KEY, "Which reading of the task is right?")])
+        self.assertNotIn(f"### {KEY}\n", self.runner.runs[-1].prompt)
+        self.assertEqual(queen.last_report(self.store)["questions"],  # skipped, not judged: the question stands
+                         [{"task": KEY, "question": "Which reading of the task is right?"}])
+
+    def test_a_wake_with_only_an_asked_task_and_nothing_new_on_it_does_not_run_her(self):
+        self.asked_once()
+        runs = len(self.runner.runs)
+        self.store.record("decision", task=KEY, project="website", decision="failed", reason="No fixture.")
+        self.store.record("decision", task=KEY, project="website", decision="failed", reason="No fixture.")
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), runs)
+        self.assertEqual(len(self.events("queen_finished")), 1)
+
+    def test_code_refuses_a_second_ask_while_nothing_new_happened_on_the_task(self):
+        ask = self.asked_once()
+        refused, _ = self.sup._carry_out([ask], queen.all_events(self.store))
+        self.assertEqual(refused, [f"ask_user of {KEY}: she already asked the user today, and nothing new happened "
+                                   f"on it since"])
+        self.assertEqual(len([e for e in self.events("queen_decided") if e["action"] == "ask_user"]), 1)
+
+    def test_something_new_on_an_asked_task_gives_it_back_to_her(self):
+        self.asked_once()
+        for kind, fields in (("question_answered", {"head_sha": SHA1, "question": "q", "answer": "a"}),
+                             ("user_resumed", {"to": "Ready"})):
+            with self.subTest(event=kind):
+                self.store.record(kind, task=KEY, project="website", **fields)
+                self.assertNotIn(KEY, queen.asked(queen.all_events(self.store), self.store.today()))
+        self.store.record("wake_requested")
+        self.runner.steps = [self.reply()]
+        self.cycle()
+        website = next(p for p in self.projects_seen() if p["project"] == "website")
+        self.assertEqual(website["asked"], [])
+
+    def test_a_new_reason_on_an_asked_task_hands_it_to_her_and_her_look_without_a_new_ask_ends_the_question(self):
+        self.asked_once()
+        self.store.record("decision", task=KEY, project="website", decision="failed", reason="A new reason.")
+        self.store.record("wake_requested")
+        self.assertEqual(len(queen.last_report(self.store)["questions"]), 1)  # it stands until she judges again
+        self.runner.steps = [self.reply()]
+        self.cycle()
+        website = next(p for p in self.projects_seen() if p["project"] == "website")
+        self.assertIn(KEY, [w["task"] for w in website["waiting"]])
+        self.assertEqual(website["asked"], [])
+        self.assertIn(f"### {KEY}\n", self.runner.runs[-1].prompt)
+        self.assertEqual(queen.last_report(self.store)["questions"], [])
+
+    def test_a_question_stands_until_the_user_or_a_cycle_moves_the_task_on(self):
+        self.asked_once()
+        self.store.record("task_picked", task=KEY, project="website")
+        self.assertEqual(queen.last_report(self.store)["questions"], [])
+
+    def test_an_ask_from_an_earlier_day_is_hers_to_judge_again(self):
+        self.asked_once()
+        events = queen.all_events(self.store)
+        self.assertIn(KEY, queen.asked(events, self.store.today()))
+        self.assertNotIn(KEY, queen.asked(events, "2999-01-01"))
 
     def test_over_a_limit_she_waits_for_a_later_cycle(self):
         def spend():
@@ -1906,6 +2201,145 @@ class QueenPacesTest(Base):
         self.assertEqual(queen.last_report(self.store)["tokens"], 2)
 
 
+class QueenLimitLetsDecidedWorkThroughTest(Base):
+    """At the queen's daily limit no agent run starts, yet what needs no model still happens (DESIGN §5)."""
+    LIMIT = "the queen reached her daily token limit"
+
+    def setUp(self):
+        super().setUp()
+        self.config.settings.supervisor.queen_daily_token_limit = 100
+
+    def queen_at_her_limit(self):
+        self.config.settings.supervisor.queen = True
+        self.store.record("run_finished", task=None, project=None, run_id="r-0", role="queen",
+                          models={"m": {"input": 100, "output": 0}}, duration_ms=1, is_error=False)
+
+    def reviewed_and_waiting(self, auto_merge=False):
+        self.config.projects[0].auto_merge = auto_merge
+        self.github.add(1, "In review")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.runner.steps = [report(SHA1, door="one-way")]
+        self.cycle()
+        self.assertEqual(self.github.merges, [])
+
+    def test_a_pr_the_user_approved_at_its_head_merges_with_no_agent_run(self):
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.runner.runs.clear()
+        self.runner.commands.clear()
+        self.assertEqual(self.cycle(), self.LIMIT)
+        self.assertEqual(self.github.merges, [SHA1])
+        self.assertEqual(self.runner.runs, [])
+        # its deploy waits for a cycle after the limit, and the card says why
+        self.assertNotIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+        waits = self.decisions("queen_limit_waits")
+        self.assertEqual(len(waits), 1)
+        self.assertIn("its deploy waits", waits[0]["reason"])
+        self.assertIn(self.LIMIT, self.events("supervisor_slept")[-1]["reason"])
+        self.assertEqual(self.github.status(1), "In review")
+        self.cycle()  # still at her limit: nothing new, and the same wait is not written again
+        self.assertEqual(len(self.decisions("queen_limit_waits")), 1)
+        self.assertEqual(self.runner.commands, [])
+        self.config.settings.supervisor.queen_daily_token_limit = 10 ** 9  # the limit is raised
+        self.config.settings.supervisor.queen = False
+        self.config.projects[0].deploy.live_url = ""
+        self.cycle()
+        self.assertIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+
+    def test_a_merged_task_with_no_deploy_lands_at_her_limit(self):
+        self.config.projects[0].deploy = None
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.cycle()
+        self.assertEqual(self.github.merges, [SHA1])
+        self.assertEqual(self.github.status(1), "Done")
+
+    def test_a_merged_tasks_live_check_waits_and_starts_no_run(self):
+        self.github.add(1, "In review")
+        self.github.open_pr(REPO, 1, SHA1, state="MERGED")
+        self.store.record("deployed", task=KEY, project="website", run_id="r-x")  # deployed; its live check is next
+        self.queen_at_her_limit()
+        self.runner.runs.clear()
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual([d["reason"].split(":")[0] for d in self.decisions("queen_limit_waits")],
+                         ["its live_check run waits"])
+
+    def test_a_task_that_waits_is_told_once(self):
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.cycle()
+        self.cycle()
+        self.assertEqual(len(self.decisions("queen_limit_waits")), 1)
+
+    def test_a_ready_task_starts_no_worker(self):
+        self.github.add(1)
+        self.queen_at_her_limit()
+        self.assertEqual(self.cycle(), self.LIMIT)
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual(self.github.status(1), "Ready")
+
+    def test_a_pr_without_the_users_yes_gets_no_reviewer(self):
+        self.github.add(1, "In review")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.queen_at_her_limit()
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual(self.events("review_finished"), [])
+
+    def test_a_yes_to_an_older_head_merges_nothing(self):
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA2)
+        self.queen_at_her_limit()
+        self.runner.runs.clear()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([], []))
+
+    def test_a_backlog_task_gets_no_splitter(self):
+        self.github.on_add = lambda key, size: None
+        self.github.add(1, "Backlog")
+        self.queen_at_her_limit()
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual(self.events("queen_finished"), [])
+
+    def test_a_card_of_a_closed_issue_still_closes(self):
+        self.github.add(1, "Backlog")
+        self.github.close_issue(REPO, 1)
+        self.queen_at_her_limit()
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Done")
+
+    def test_the_next_cycle_does_not_start_at_once(self):
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.sup = self.new_supervisor()
+        self.sup.start_next = mock.Mock(side_effect=AssertionError("must not go on"))
+        self.sup.cycle()
+        self.assertEqual(self.events("cycle_goes_on"), [])
+
+    def test_a_stop_still_holds_everything(self):
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.store.request_stop()
+        self.assertEqual(self.cycle(), supervisor.STOPPED_BY_USER)
+        self.assertEqual(self.github.merges, [])
+
+    def test_a_usage_limit_still_holds_everything(self):
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.usage = Usage(70, 0)
+        self.runner.commands.clear()
+        self.assertIn("5-hour", self.cycle())
+        self.assertEqual((self.github.merges, self.runner.commands), ([], []))
+
+
 class GateTest(Base):
     def setUp(self):
         super().setUp()
@@ -2395,6 +2829,62 @@ class FirstRunTest(Base):
         self.assertEqual(self.runner.runs[2].resume, "s-2")
         self.assertEqual(self.runner.runs[2].schema, review.REPORT_SCHEMA)
         self.assertEqual(len(self.events("review_finished")), 1)
+
+    def contradicting(self, findings=()):
+        """A reviewer's reply that says a criterion is not met. With no blocker in `findings`, it contradicts itself."""
+        text = json.dumps(json.loads(report(SHA1, findings)) | {"criteria": [{"criterion": "c", "result": "not_met"}]})
+        return AgentResult(text=text, models={}, duration_ms=1, is_error=False, session_id="s-3")
+
+    def test_a_review_that_contradicts_itself_is_asked_again_in_the_same_session(self):
+        self.runner.steps = [self.worker_makes_pr(), self.contradicting(), report(SHA1)]
+        self.cycle()
+        first, again = self.runner.runs[1:]
+        self.assertEqual((again.resume, again.cwd, again.schema), ("s-3", first.cwd, review.REPORT_SCHEMA))
+        self.assertIn("a criterion is not met, but no blocker says so", again.prompt)
+        self.assertEqual([e["criteria_met"] for e in self.events("review_finished")], [True])
+        self.assertEqual(len(self.decisions("reply_reasked")), 1)
+        self.assertEqual(self.decisions("internal_error"), [])
+        self.assertEqual(self.github.status(1), "In review")
+
+    def test_a_corrected_review_may_keep_the_criterion_unmet_and_name_the_blocker(self):
+        self.runner.steps = [self.worker_makes_pr(), self.contradicting(), self.contradicting([BLOCKER]), GAVE_UP]
+        self.cycle()
+        finished = self.events("review_finished")
+        self.assertEqual([(e["criteria_met"], e["blockers"]) for e in finished], [(False, 1)])
+        self.assertEqual(len(self.decisions("reply_reasked")), 1)
+        self.assertEqual(self.decisions("internal_error"), [])
+
+    def test_a_blocker_outside_the_pr_does_not_settle_the_contradiction(self):
+        outside = BLOCKER | {"path": "not-in-this-pr.py"}
+        self.runner.steps = [self.worker_makes_pr(), self.contradicting([outside]), self.contradicting([BLOCKER]),
+                             GAVE_UP]
+        self.cycle()
+        self.assertEqual(len(self.decisions("reply_reasked")), 1)
+        self.assertEqual([e["blockers"] for e in self.events("review_finished")], [1])
+        self.assertEqual(self.decisions("findings_dropped"), [])  # the first reply's, which does not count
+
+    def test_a_review_that_contradicts_itself_twice_is_not_asked_a_third_time(self):
+        self.runner.steps = [self.worker_makes_pr(), self.contradicting(), self.contradicting(), report(SHA1)]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 3)
+        self.assertEqual(len(self.decisions("reply_reasked")), 1)
+        self.assertEqual(len(self.decisions("internal_error")), 1)
+        self.assertIn("no blocker says so", self.decisions("internal_error")[0]["reason"])
+        self.assertEqual(self.events("review_finished"), [])  # code makes up no verdict
+        self.assertEqual(self.github.prs[(REPO, 1)]["comments"], [])
+
+    def test_a_review_with_the_wrong_number_of_criteria_results_is_asked_again(self):
+        self.github.items[0].body = "## Acceptance criteria\n- [ ] It stops\n- [ ] It says why\n"
+        both = [{"criterion": "It stops", "result": "met"}, {"criterion": "It says why", "result": "met"}]
+        one = AgentResult(text=report(SHA1), models={}, duration_ms=1, is_error=False, session_id="s-4")
+        self.runner.steps = [self.worker_makes_pr(), one, json.dumps(json.loads(report(SHA1)) | {"criteria": both})]
+        self.cycle()
+        self.assertEqual(len(self.runner.runs), 3)
+        self.assertEqual(self.runner.runs[2].resume, "s-4")
+        self.assertIn("every acceptance criterion of the issue needs exactly one result", self.runner.runs[2].prompt)
+        self.assertEqual(len(self.decisions("reply_reasked")), 1)
+        self.assertEqual([e["criteria_met"] for e in self.events("review_finished")], [True])
+        self.assertEqual(self.decisions("internal_error"), [])
 
     def test_a_claimed_pr_that_does_not_exist_is_blocked(self):
         self.runner.steps = [PR_OPENED]
@@ -3102,7 +3592,7 @@ class MergeTest(Base):
     def test_a_merged_task_is_cleaned_up_in_the_same_cycle(self):
         self.runner.steps = [report(SHA1), self.PASS]
         self.cycle()
-        self.assertEqual(self.runner.cleaned, [(REPO, "kandu/1-task", ("1-task", "1-task-review", "check-1-review"))])
+        self.assertEqual(self.runner.cleaned, [(REPO, "kandu/1-task", ("1-task", "1-task-review", "check-1-review", "size-1-review"))])
         self.assertEqual([(e["task"], e["target"]) for e in self.events("cleaned")], [(KEY, "1-task")])
 
     def test_a_pr_merged_by_hand_is_cleaned_up_by_the_next_cycle(self):
@@ -3111,7 +3601,16 @@ class MergeTest(Base):
         by_hand.update(number=8, mergedAt="2026-10-30T13:00:00Z")
         self.runner.steps = [report(SHA1), self.PASS]
         self.cycle()
-        self.assertIn((REPO, "kandu/2-task", ("2-task", "2-task-review", "check-2-review")), self.runner.cleaned)
+        self.assertIn((REPO, "kandu/2-task", ("2-task", "2-task-review", "check-2-review", "size-2-review")), self.runner.cleaned)
+
+    def test_the_cycle_sweeps_the_folders_of_a_task_closed_since_and_keeps_an_open_tasks(self):
+        self.runner.folders = {REPO: [{"name": "7-gone", "worktree": True, "used": None},
+                                      {"name": "size-9-review", "worktree": True, "used": None}]}
+        closed = {7: "2999-01-01T00:00:00Z", 9: None}
+        with mock.patch.object(self.github, "issue_closed_at", create=True, side_effect=lambda r, n: closed[n]):
+            self.cycle()
+        self.assertEqual(self.runner.swept, [(REPO, "7-gone")])
+        self.assertEqual([(e["task"], e["target"]) for e in self.events("cleaned")], [(f"{REPO}#7", "7-gone")])
 
     def test_the_cleanup_can_be_turned_off(self):
         self.config.settings.supervisor.clean_merged = False
@@ -4274,7 +4773,7 @@ class MergedInAnyColumnTest(Base):
                 self.cycle()
                 self.assertEqual(self.runner.commands, [])
                 self.assertNotIn("merged", [e["outcome"] for e in self.events("task_finished")])
-                if column == "Ready":  # a closed card with no open or merged PR goes to Done, landing nothing
+                if column in ("Ready", "Blocked"):  # a closed card with no open or merged PR goes to Done, landing nothing
                     self.assertEqual(self.github.status(1), "Done")
                 else:
                     self.assertNotEqual(self.github.status(1), "Done")
@@ -4342,6 +4841,58 @@ class ClosedCardTest(Base):
         self.assertEqual(self.github.status(1), "Done")
         self.assertEqual(self.events("task_finished")[-1]["outcome"], "merged")
         self.assertEqual(self.decisions("closed_card"), [])
+
+    def test_a_closed_card_goes_to_done_from_every_column_nobody_works_in(self):
+        for column in ("Blocked", "Needs info", "Technical debt", ""):
+            with self.subTest(column):
+                self.setUp()
+                self.closed(column)
+                self.cycle()
+                self.assertEqual(self.github.status(1), "Done")
+                self.assertEqual(self.runner.runs, [])
+                self.assertEqual([m for m in self.sent if KEY in m], [])
+
+    def test_a_closed_card_of_a_paused_project_stays_and_nothing_starts(self):
+        self.store.pause_project("website")
+        self.closed("Blocked")
+        self.github.add(2, "Ready")
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual(self.github.status(2), "Ready")
+        self.assertEqual([e for e in self.events("decision") if e["decision"] == "closed_card"], [])
+        self.assertEqual((self.runner.runs, self.runner.commands), ([], []))
+        self.store.resume_project("website")
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Done")
+
+    def test_a_closed_spec_card_stays_where_it_is(self):
+        self.closed("Blocked")
+        self.store.record("spec_created", task=KEY, project="website")
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual([e for e in self.events("decision") if e["decision"] == "closed_card"], [])
+
+    def test_a_merged_card_of_a_paused_project_waits_to_land(self):
+        self.store.pause_project("website")
+        self.closed("In review")
+        self.github.open_pr(REPO, 1, SHA1, state="MERGED")
+        self.cycle()
+        self.assertEqual(self.github.status(1), "In review")
+        self.assertEqual(self.runner.commands, [])
+
+    def test_a_closed_card_with_an_open_pr_stays(self):
+        self.store.pause_project("website")
+        self.closed("Blocked")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+
+    def test_a_closed_by_hand_card_goes_to_done_and_an_open_one_stays(self):
+        self.github.add(1, "Backlog", labels=("by-hand",))
+        self.github.add(2, "Backlog", labels=("by-hand",))
+        self.github.open_issues.discard((REPO, 1))
+        self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("Done", "Backlog"))
 
 
 class ClosedWhileWaitingTest(Base):
@@ -4423,14 +4974,14 @@ class ClosedWhileWaitingTest(Base):
         self.cycle()
         self.assert_ended_quietly()
 
-    def test_a_task_whose_own_pr_is_open_is_left_as_it_is(self):
+    def test_a_task_whose_own_pr_is_open_is_not_ended_and_keeps_its_card_and_pr(self):
         self.waiting("blocked")
         self.github.open_pr(REPO, 1, SHA1)
         self.close_issue()
         self.cycle()
         self.assertEqual(self.ended(), [])
-        self.assertEqual(self.github.status(1), "Blocked")
-        self.assertEqual([q["task"] for q in questions.open_questions(self.store)], [KEY])
+        self.assertEqual(self.events("task_finished")[-1]["outcome"], "blocked")  # its PR may still merge
+        self.assertEqual((self.github.status(1), self.github.prs[(REPO, 1)]["state"]), ("Blocked", "OPEN"))
 
     def test_a_task_whose_issue_is_open_is_left_as_it_is(self):
         self.waiting("blocked")
@@ -4464,14 +5015,17 @@ class ClosedWhileWaitingTest(Base):
         self.assertEqual(self.ended(), [])
         self.assertEqual(self.decisions("closed_while_waiting"), [])
 
-    def test_a_paused_projects_task_is_left_as_it_is(self):
+    def test_a_paused_projects_task_waits_for_the_project_to_run_again(self):
         self.waiting("blocked")
         self.store.pause_project("website")
         self.close_issue()
         self.cycle()
         self.assertEqual(self.ended(), [])
         self.assertEqual(self.github.status(1), "Blocked")
-        self.assertEqual([q["task"] for q in questions.open_questions(self.store)], [KEY])
+        self.assertEqual((self.runner.runs, self.runner.commands), ([], []))
+        self.store.resume_project("website")
+        self.cycle()
+        self.assert_ended_quietly()
 
     def test_a_task_already_ended_is_not_ended_again(self):
         self.github.add(1, "Blocked")
@@ -4480,7 +5034,143 @@ class ClosedWhileWaitingTest(Base):
         self.cycle()
         self.assertEqual(self.ended(), [])
         self.assertEqual(self.decisions("closed_while_waiting"), [])
+        self.assertEqual(self.github.status(1), "Done")  # only its card moves (`closed_card`)
+
+
+class EndedOutsideKanduTest(Base):
+    """A task Kandu does not drive whose PR a person merged, or whose issue was closed, outside Kandu: its end is
+    recorded from the copy, so it asks nothing more. Kandu comments nowhere and moves no card."""
+
+    def setUp(self):
+        super().setUp()
+        self.github.add(1, "Blocked")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.store.record("review_finished", task=KEY, project="website", run_id="r", round=1,
+                          head_sha=SHA1, findings=0, blockers=0, door="two-way", criteria_met=True,
+                          wait_for_user=["Keep the old name?", "Drop the flag?"], user_brief=None)
+        self.store.record("task_finished", task=KEY, project="website", outcome="blocked")
+
+    def closed_by_a_person(self, status="Done"):
+        self.github.open_issues.discard((REPO, 1))
+        self.github.set_status(None, f"https://github.com/{REPO}/issues/1", status)
+
+    def outcome(self):
+        return self.store.last_event("task_finished", task=KEY)["outcome"]
+
+    def test_a_blocked_task_whose_pr_a_person_merged_ends_as_merged_and_asks_nothing(self):
+        self.assertEqual(len(questions.open_questions(self.store)), 2)
+        self.github.prs[(REPO, 1)]["state"] = "MERGED"
+        self.closed_by_a_person()
+        self.cycle()
+        self.assertEqual(self.outcome(), "merged")
+        self.assertEqual(questions.open_questions(self.store), [])
+        self.assertNotIn(KEY, dashboard.flower_marks(self.store))
+        self.assertEqual((self.github.status(1), self.github.issue_comments, self.runner.runs), ("Done", [], []))
+        self.cycle()
+        self.assertEqual(len(self.events("task_finished")), 2)  # its end is recorded once
+
+    def test_an_issue_a_person_closed_with_its_pr_closed_ends_the_task_as_issue_closed(self):
+        self.store.record("task_finished", task=KEY, project="website", outcome="approved")  # not one that waits
+        self.github.prs[(REPO, 1)]["state"] = "CLOSED"
+        self.closed_by_a_person()
+        self.cycle()
+        self.assertEqual(self.outcome(), "issue_closed")
+        self.assertEqual(questions.open_questions(self.store), [])
+        self.assertEqual((self.github.status(1), self.github.issue_comments), ("Done", []))
+
+    def test_an_issue_closed_while_its_pr_is_open_does_not_end_the_task(self):
+        self.closed_by_a_person(status="Blocked")
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(self.ended_elsewhere(), [])
+        self.assertEqual((self.github.prs[(REPO, 1)]["state"], self.github.status(1)), ("OPEN", "Blocked"))
+        self.assertEqual(len(questions.open_questions(self.store)), 2)
+
+    def test_an_issue_another_merged_pr_completed_ends_the_task_as_replaced(self):
+        self.store.record("task_finished", task=KEY, project="website", outcome="approved")  # not one that waits
+        self.github.prs[(REPO, 1)]["state"] = "CLOSED"
+        self.github.closures[(REPO, 1)] = {"reason": "COMPLETED", "by": {"repo": REPO, "number": 9, "merged": True}}
+        self.closed_by_a_person(status="Blocked")
+        self.cycle()
+        self.assertEqual(self.outcome(), "replaced")
+        self.assertEqual((self.github.prs[(REPO, 1)]["state"], self.github.status(1)), ("CLOSED", "Done"))
+        self.assertEqual(self.github.issue_comments, [])
+
+    def test_a_pr_merged_by_hand_while_its_card_waits_in_needs_info_lands_with_its_deploy(self):
+        for column in ("Needs info", "Needs split", "Technical debt"):
+            with self.subTest(column=column):
+                self.setUp()
+                deploy = self.config.projects[0].deploy.command
+                self.config.projects[0].deploy.live_url = ""
+                self.github.set_status(None, f"https://github.com/{REPO}/issues/1", column)
+                self.github.prs[(REPO, 1)]["state"] = "MERGED"
+                self.cycle()
+                self.assertEqual(self.outcome(), "merged")
+                self.assertIn((deploy, True), self.runner.commands)
+                self.assertEqual(self.ended_elsewhere(), [])
+                self.assertEqual(self.github.status(1), "Done")
+
+    def test_an_open_task_still_blocked_is_left_as_it_is(self):
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(len(questions.open_questions(self.store)), 2)
         self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual(len(self.events("task_finished")), 1)
+
+    def ended_elsewhere(self):
+        return [e for e in self.events("decision") if e["decision"] == "ended_elsewhere"]
+
+    def test_a_paused_projects_merged_task_is_left_alone(self):
+        self.store.pause_project("website")
+        self.github.prs[(REPO, 1)]["state"] = "MERGED"
+        self.closed_by_a_person()
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(self.ended_elsewhere(), [])
+
+    def test_a_merged_pr_on_an_in_review_card_whose_landing_has_not_run_stays_open(self):
+        self.github.set_status(None, f"https://github.com/{REPO}/issues/1", "In review")
+        self.github.prs[(REPO, 1)]["state"] = "MERGED"
+        self.runner.down.add("server")  # its machine is off: no landing runs this cycle
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(self.ended_elsewhere(), [])
+        self.assertEqual(self.github.status(1), "In review")
+
+    def test_a_task_with_a_queen_step_pending_is_left_to_its_step(self):
+        self.store.record("queen_decided", task=KEY, project="website", action="rework", note="r")
+        self.github.prs[(REPO, 1)]["state"] = "MERGED"
+        self.closed_by_a_person()
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(self.ended_elsewhere(), [])
+
+    def test_a_blocked_card_whose_pr_merged_is_landed_once_and_not_recorded_here(self):
+        self.config.projects[0].deploy = None
+        self.github.prs[(REPO, 1)]["state"] = "MERGED"
+        self.runner.down.add("server")  # its machine is off: the landing waits, and nothing else records its end
+        self.cycle()
+        self.assertEqual((self.outcome(), self.github.status(1)), ("blocked", "Blocked"))
+        self.runner.down.clear()
+        self.cycle()
+        self.assertEqual(self.outcome(), "merged")
+        self.assertEqual(len(self.events("task_finished")), 2)  # setUp's, then `_land`'s alone
+        self.assertEqual(self.ended_elsewhere(), [])
+        self.assertEqual(self.github.status(1), "Done")
+
+    def test_an_issue_its_own_pr_closed_records_nothing_while_the_copy_shows_the_pr_open(self):
+        self.github.closures[(REPO, 1)] = {"reason": "COMPLETED", "by": {"repo": REPO, "number": 7, "merged": True}}
+        self.closed_by_a_person()
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(self.ended_elsewhere(), [])
+
+    def test_a_board_that_cannot_be_read_is_recorded_and_the_cycle_goes_on(self):
+        self.github.board_items = mock.Mock(side_effect=GitHubError("HTTP 502"))
+        self.cycle()
+        self.assertTrue(any("ends outside Kandu: HTTP 502" in e["detail"] for e in self.events("copy_not_read")))
+        self.assertEqual(len(self.events("supervisor_slept")), 1)
+        self.assertEqual(self.outcome(), "blocked")
 
 
 class IssueClosedTest(Base):
@@ -4745,7 +5435,7 @@ class FreeFlightCycleTest(Base):
         self.assertEqual([e["task"] for e in self.events("flight_ended")], [f"{REPO}#2"])
         self.assertFalse(hasattr(self.runner, "cleaned"))
         self.cycle()
-        self.assertIn((REPO, "kandu/2-task", ("2-task", "2-task-review", "check-2-review")), self.runner.cleaned)
+        self.assertIn((REPO, "kandu/2-task", ("2-task", "2-task-review", "check-2-review", "size-2-review")), self.runner.cleaned)
         self.assertEqual(self.sent, [])
 
     def test_with_the_cleanup_off_a_flight_does_not_end_by_itself(self):

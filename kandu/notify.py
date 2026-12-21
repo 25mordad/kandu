@@ -66,12 +66,18 @@ class NotifyError(Exception):
     """Holds a safe reason: it goes into the log, so never the token or its URL."""
 
 
+# The owner's approval, answer and send-back allow a new text for the queen's question on a task, and so does the next
+# day. A cycle that picks the task up and a step of the queen do not, so not `queen.USER_ACTED`, which holds the pick.
+OWNER_ACTS = ("user_approved", "question_answered", "user_resumed")
+QUEEN_ASKS_KEY = "queen_asks:"
+
+
 @dataclass
 class Message:
     kind: str       # one of config.NOTIFY_EVENTS
     text: str       # a key of the language file's `messages`
     key: str | None = None  # the same key is told once; None for something that happens once anyway
-    until_clear: bool = False  # told again after the supervisor has left this state
+    until_clear: bool = False  # told again after the supervisor has left this state, or the owner has acted on the task
     values: dict = field(default_factory=dict)
     wait: dict | None = None  # what the task waits on from the user, where and the next step (waits.py)
 
@@ -176,8 +182,13 @@ def message_for(event, queen=False):
                        values={"task": event["task"], "old": event["old"], "new": event["new"]})
     if kind == "criterion_moved" and event.get("by", "queen") != "user":  # the user's own move is no news to them
         return Message("task_done", "criterion_moved", values={"task": event["task"], "on": event["on"]})
-    if kind == "queen_decided" and event["action"] in ("ask_user", "drop_blocker"):
-        return _task_message("needs_decision", "queen_asks", event, waits.decision())
+    if kind == "queen_decided" and event["action"] == "ask_user":
+        # Once a day per task until the owner acts on it: each look while it still waits may ask again, in new words.
+        return Message("needs_decision", "queen_asks", f"{QUEEN_ASKS_KEY}{event['task']}", True,
+                       values={"task": event["task"]}, wait=waits.decision())
+    if kind == "blocker_drop_asked":  # hers or code's: told once a day per task and blocker
+        return Message("needs_decision", "drop_asked", f"drop_asked:{event['task']}:{event['blocker']}:{event['ts'][:10]}",
+                       values={"task": event["task"], "blocker": event["blocker"]}, wait=waits.decision())
     if kind == "decision" and event["decision"] in READY_FOR_USER:
         return _ready_message(event)
     if kind == "decision" and event["decision"] == "over_budget":
@@ -272,11 +283,19 @@ class Notifier:
     def _told(self, message):
         if not message.until_clear:
             return self.store.last_event("notification_sent", key=message.key) is not None
-        for day in reversed(self.store.days()):
+        days = list(reversed(self.store.days()))
+        if message.key.startswith(QUEEN_ASKS_KEY):
+            # The queen asks again the next day (queen.asked), and the user may have answered on GitHub, which logs
+            # nothing: her question is one text a day until the owner acts, never one for good.
+            days = days[:1]
+        for day in days:
             for event in reversed(self.store.events(day)):
                 if event["type"] == "notification_sent" and event["key"] == message.key:
                     return True
-                if event["type"] == "supervisor_slept":
+                if message.key.startswith(QUEEN_ASKS_KEY):
+                    if event["type"] in OWNER_ACTS and event["task"] == message.values["task"]:
+                        return False
+                elif event["type"] == "supervisor_slept":
                     now = _sleep_message(event["reason"])
                     if now is None or now.key != message.key:
                         return False

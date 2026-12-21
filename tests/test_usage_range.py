@@ -8,6 +8,7 @@ from kandu.config import load_config
 from tests.words import words
 from kandu.dashboard import Api, dispatch
 from kandu.state import StateStore
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "acme-org/website"
@@ -25,7 +26,7 @@ class UsageTest(unittest.TestCase):
         self.root = Path(tmp.name)
         local = self.root / "local"
         local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", local / "kandu.yaml")
+        copy_kandu_yaml(local, local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", local / "projects.yaml")
         self.store = StateStore(self.root / "state")
         self.store.today = lambda: TODAY

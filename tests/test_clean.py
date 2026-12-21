@@ -10,7 +10,8 @@ from types import SimpleNamespace
 from kandu import clean, flights, notify
 from kandu.config import NOTIFY_EVENTS
 from kandu.github import GitHubError
-from kandu.runner import KEPT_CHECKED_OUT, KEPT_UNCOMMITTED, REMOVED, RunnerError
+from kandu import runner as runner_module
+from kandu.runner import KEPT_CHECKED_OUT, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, WOULD_REMOVE, RunnerError
 from kandu.state import StateStore
 
 import tempfile as _tempfile
@@ -130,7 +131,7 @@ class MergedTaskTest(Base):
             self.leave(target)
         self.clean()
         self.assertEqual(self.runner.calls, [("box", REPO, "kandu/1-task",
-                                              ("1-task", "1-task-review", "check-1-review"), SHA)])
+                                              ("1-task", "1-task-review", "check-1-review", "size-1-review"), SHA)])
         self.assertEqual(self.github.deleted, [(REPO, "kandu/1-task")])
         removed = [(e["task"], e["what"], e["target"]) for e in self.events("cleaned")]
         self.assertEqual(removed, [(f"{REPO}#1", "folder", "1-task"), (f"{REPO}#1", "folder", "1-task-review"),
@@ -469,6 +470,229 @@ class ClosedTaskFlightTest(FreeFlightBase):
         self.close_issue()
         self.tell()
         self.assertEqual((self.adapter.sent, self.events("flight_left_open")), ([], []))
+
+
+class SweepGitHub(FakeGitHub):
+    def find_pr(self, repo, issue):
+        found = [pr for pr in self.prs.get(repo, []) if pr["headRefName"].startswith(f"kandu/{issue}-")]
+        return found[-1] if found else None
+
+
+class SweepRunner:
+    """The folders beside one copy, and what each holds; nothing is removed for real."""
+
+    def __init__(self):
+        self.folders = []   # what kandu_folders lists
+        self.holds = {}     # name -> why it stays (uncommitted or unpushed work)
+        self.asked = []     # (name, merged_sha, dry_run) for each folder the sweep asked to remove
+        self.down = set()
+
+    def reachable(self, machine):
+        return machine not in self.down
+
+    def kandu_folders(self, project, repo):
+        return list(self.folders)
+
+    def remove_folders(self, project, repo, folders, dry_run=False):
+        self.asked += [(name, sha, dry_run) for name, sha in folders]
+        return [(name, self.holds.get(name, WOULD_REMOVE if dry_run else REMOVED)) for name, _ in folders]
+
+
+NOW = datetime(2026, 12, 14, 12, 0, tzinfo=timezone.utc).timestamp()
+DAY = 86400
+
+
+class SweepTest(Base):
+    """The sweep of finished folders: a folder of an open task, or one holding work, never goes."""
+
+    def setUp(self):
+        super().setUp()
+        self.github = SweepGitHub()
+        self.runner = SweepRunner()
+
+    def folder(self, name, worktree=True, used=None):
+        self.runner.folders.append({"name": name, "worktree": worktree, "used": used})
+
+    def close(self, issue, at=AFTER):
+        self.github.closures[(REPO, issue)] = ("COMPLETED", at)
+
+    def sweep(self, since=SHIPPED, dry_run=False):
+        config = SimpleNamespace(projects=self.projects)
+        return {name: outcome for _, _, name, outcome in
+                clean.Sweeper(config, self.store, self.github, self.runner, since=since, dry_run=dry_run,
+                              clock=lambda: NOW).run()}
+
+    def test_a_closed_tasks_folders_go_and_an_open_tasks_stay(self):
+        for name in ("1-task", "1-task-review", "check-1-review", "size-1-review", "2-other", "size-2-review"):
+            self.folder(name)
+        self.close(1)
+        found = self.sweep()
+        self.assertEqual(found, {"1-task": REMOVED, "1-task-review": REMOVED, "check-1-review": REMOVED,
+                                 "size-1-review": REMOVED, "2-other": clean.KEPT_OPEN_TASK,
+                                 "size-2-review": clean.KEPT_OPEN_TASK})
+        self.assertEqual({name for name, _, _ in self.runner.asked},
+                         {"1-task", "1-task-review", "check-1-review", "size-1-review"})
+        self.assertEqual(sorted(e["target"] for e in self.events("cleaned")),
+                         ["1-task", "1-task-review", "check-1-review", "size-1-review"])
+
+    def test_a_task_closed_without_a_merge_loses_its_folders_too(self):
+        self.folder("1-task")
+        self.close(1)
+        self.assertEqual(self.sweep(), {"1-task": REMOVED})
+        self.assertEqual(self.runner.asked, [("1-task", None, False)])
+
+    def test_a_merged_tasks_folder_is_checked_against_its_pr(self):
+        self.folder("1-task")
+        self.github.prs[REPO] = [merged()]
+        self.close(1)
+        self.sweep()
+        self.assertEqual(self.runner.asked, [("1-task", SHA, False)])
+
+    def test_a_folder_with_uncommitted_or_unpushed_work_stays_and_is_logged_once(self):
+        self.folder("1-task")
+        self.folder("1-task-review")
+        self.close(1)
+        self.runner.holds = {"1-task": KEPT_UNCOMMITTED, "1-task-review": KEPT_UNPUSHED}
+        self.assertEqual(self.sweep(), {"1-task": KEPT_UNCOMMITTED, "1-task-review": KEPT_UNPUSHED})
+        self.sweep()
+        kept = [(e["target"], e["reason"]) for e in self.events("clean_kept")]
+        self.assertEqual(kept, [("1-task", KEPT_UNCOMMITTED), ("1-task-review", KEPT_UNPUSHED)])
+        self.assertEqual(self.events("cleaned"), [])
+
+    def test_a_task_that_cannot_be_read_keeps_its_folder(self):
+        self.folder("3-gone")
+        self.github.gone.add(3)
+        self.assertEqual(self.sweep(), {"3-gone": clean.KEPT_TASK_UNREAD})
+        self.assertEqual(self.runner.asked, [])
+
+    def test_an_open_flight_on_a_closed_task_keeps_its_folder(self):
+        self.folder("1-task")
+        self.close(1)
+        self.store.write_flight({"key": flights.task_key(f"{REPO}#1"), "kind": "task", "task": f"{REPO}#1",
+                                 "project": "website", "session": "s", "started": "t", "url": "", "error": "",
+                                 "epoch": 0})
+        self.assertEqual(self.sweep(), {"1-task": clean.KEPT_FLIGHT})
+
+    def test_a_cycle_leaves_what_finished_before_the_cleanup_began_and_the_command_takes_it(self):
+        self.folder("1-task")
+        self.close(1, at=BEFORE)
+        self.assertEqual(self.sweep(), {"1-task": clean.KEPT_LATER})
+        self.assertEqual(self.runner.asked, [])
+        self.assertEqual(self.sweep(since=None), {"1-task": REMOVED})
+
+    def test_a_dry_run_removes_and_logs_nothing(self):
+        self.folder("1-task")
+        self.folder("2-other")
+        self.close(1)
+        self.assertEqual(self.sweep(since=None, dry_run=True), {"1-task": WOULD_REMOVE, "2-other": clean.KEPT_OPEN_TASK})
+        self.assertEqual(self.runner.asked, [("1-task", None, True)])
+        self.assertEqual(self.store.days(), [])
+
+    def test_a_kanduban_folder_goes_once_no_kanduban_is_open(self):
+        self.folder("kanduban-20261210-080000")
+        key = flights.kanduban_key("website")
+        self.store.write_flight({"key": key, "kind": "kanduban", "task": None, "project": "website", "session": "s",
+                                 "started": "t", "url": "", "error": "", "epoch": 0})
+        self.assertEqual(self.sweep(), {"kanduban-20261210-080000": clean.KEPT_KANDUBAN})
+        self.store.forget_flight(key)
+        self.assertEqual(self.sweep(), {"kanduban-20261210-080000": REMOVED})
+        self.assertEqual([e["target"] for e in self.events("folder_swept")], ["kanduban-20261210-080000"])
+
+    def test_a_shared_checkout_goes_only_after_two_weeks_unused(self):
+        self.folder("end-check-review", used=NOW - 3 * DAY)
+        self.folder("main-check-review", used=NOW - 20 * DAY)
+        self.folder("deploy-review", used=NOW - 90 * DAY)
+        found = self.sweep(since=None)
+        self.assertEqual(found, {"end-check-review": clean.KEPT_RECENT, "main-check-review": REMOVED,
+                                 "deploy-review": clean.KEPT_NOT_KANDUS})
+
+    def test_bazras_checkout_is_never_swept(self):
+        self.folder("bazras-review", used=NOW - 90 * DAY)
+        self.assertEqual(self.sweep(since=None), {"bazras-review": clean.KEPT_NOT_KANDUS})
+        self.assertEqual(self.runner.asked, [])
+
+    def test_a_folder_named_like_a_kanduban_with_no_real_time_stays(self):
+        self.folder("kanduban-20261399-999999")
+        self.assertEqual(self.sweep(since=None), {"kanduban-20261399-999999": clean.KEPT_NOT_KANDUS})
+
+    def test_a_stray_folder_or_one_that_is_no_worktree_stays(self):
+        self.folder("design-notes")
+        self.folder("4-task", worktree=False)
+        self.close(4)
+        self.assertEqual(self.sweep(since=None), {"design-notes": clean.KEPT_NOT_KANDUS,
+                                                  "4-task": runner_module.KEPT_NOT_WORKTREE})
+        self.assertEqual(self.runner.asked, [])
+
+    def test_a_machine_that_cannot_be_reached_is_left_for_later(self):
+        self.folder("1-task")
+        self.close(1)
+        self.runner.down.add("box")
+        self.assertEqual(self.sweep(), {})
+
+    def test_a_machine_lost_during_the_sweep_holds_back_only_its_own_projects(self):
+        self.projects = [project("tool", "far", ["acme-org/tool", "acme-org/lib"]), project()]
+        self.folder("1-task")
+        self.close(1)
+        listed, folders = [], self.runner.kandu_folders
+
+        def lose_far(project, repo):
+            listed.append(repo)
+            if project.machine == "far":
+                raise RunnerError("ssh: connection lost")
+            return folders(project, repo)
+
+        self.runner.kandu_folders = lose_far
+        config = SimpleNamespace(projects=self.projects)
+        rows = clean.Sweeper(config, self.store, self.github, self.runner, since=SHIPPED, clock=lambda: NOW).run()
+        self.assertEqual(listed, ["acme-org/tool", REPO])  # the far machine's second repo is not tried
+        self.assertEqual([(r[0], r[1], r[3]) for r in rows],
+                         [("tool", "acme-org/tool", "the machine failed: ssh: connection lost"),
+                          ("website", REPO, REMOVED)])
+
+    def test_the_summary_counts_each_outcome(self):
+        rows = [("p", REPO, "a", REMOVED), ("p", REPO, "b", REMOVED), ("p", REPO, "c", clean.KEPT_OPEN_TASK)]
+        self.assertEqual(clean.summary(rows), [f"   2  {REMOVED}", f"   1  {clean.KEPT_OPEN_TASK}"])
+
+
+class CommandTest(unittest.TestCase):
+    """`python -m kandu.clean` never removes beside a cycle: it takes the supervisor's lock or stops."""
+
+    def run_main(self, root, *args):
+        import fcntl, io, sys
+        from unittest import mock
+        store = StateStore(Path(root) / "state")
+        sweeper = mock.Mock()
+        sweeper.run.return_value = []
+        with mock.patch.object(sys, "argv", ["clean", *args]), \
+                mock.patch("kandu.config.load_config", return_value=SimpleNamespace(projects=[])), \
+                mock.patch("kandu.mirror.open_github"), mock.patch("kandu.runner.Runner"), \
+                mock.patch("kandu.state.StateStore", return_value=store), \
+                mock.patch.object(clean, "Sweeper", return_value=sweeper), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            return clean.main(), err.getvalue(), sweeper, store
+
+    def test_it_refuses_while_a_cycle_holds_the_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "state").mkdir()
+            with open(Path(root) / "state" / "supervisor.lock", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                code, err, sweeper, _ = self.run_main(root)
+            self.assertEqual(code, 1)
+            self.assertIn("a cycle is running", err)
+            sweeper.run.assert_not_called()
+
+    def test_it_sweeps_when_no_cycle_runs_and_a_dry_run_needs_no_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as root:
+            code, _, sweeper, _ = self.run_main(root)
+            self.assertEqual((code, sweeper.run.call_count), (0, 1))
+            (Path(root) / "state").mkdir(exist_ok=True)
+            with open(Path(root) / "state" / "supervisor.lock", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                code, _, sweeper, _ = self.run_main(root, "--dry-run")
+            self.assertEqual((code, sweeper.run.call_count), (0, 1))
 
 
 class StartMarkerTest(unittest.TestCase):

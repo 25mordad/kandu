@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -431,6 +432,89 @@ class EventLogTest(Base):
         before, news = queen.since_last_look(self.store)
         self.assertEqual(news, [])
         self.assertFalse(queen.worth_a_look(before, news, [], self.store.today()))
+
+
+class FixedClock(datetime):
+    """The event log's clock, set by the test, so a log of several days never depends on the hour it runs at."""
+    at = datetime(2026, 12, 10, 9, 0, tzinfo=timezone.utc)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.at
+
+
+OWNER_ACTS = {"approval": ("user_approved", {"head_sha": "a" * 40}),
+              "answer": ("question_answered", {"head_sha": "a" * 40, "question": "Why?", "answer": "Because."}),
+              "send-back": ("user_resumed", {"to": "Ready"})}
+
+
+class QueensQuestionTest(Base):
+    """Her question on a task is one text a day until the owner acts on that task: an answer given on GitHub logs
+    nothing, and she asks again the next day, so one silenced for good could never reach the user again."""
+
+    def setUp(self):
+        super().setUp()
+        self.use(list(NOTIFY_EVENTS), "en")
+        patch = mock.patch("kandu.state.datetime", FixedClock)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def at(self, day, clock, event_type, task=TASK, **fields):
+        hour, minute = map(int, clock.split(":"))
+        FixedClock.at = datetime(2026, 12, day, hour, minute, tzinfo=timezone.utc)
+        self.store.record(event_type, task=task, project="site", **fields)
+
+    def ask(self, day, clock, note="Which way?", task=TASK):
+        self.at(day, clock, "queen_decided", task, action="ask_user", note=note)
+
+    def questions(self):
+        return [text for text in self.adapter.sent if "has a question" in text]
+
+    def test_a_day_with_no_act_of_the_owner_is_one_text_and_the_next_day_one_more(self):
+        for day in (10, 11, 12):
+            self.ask(day, "09:00", f"Which way, on day {day}?")
+            self.ask(day, "15:00", f"Which way, later on day {day}?")
+        self.assertEqual(len(self.adapter.sent), 3)
+
+    def test_after_the_owner_acts_a_new_question_is_sent_on_the_same_day_too(self):
+        for number, (act, (event_type, fields)) in enumerate(OWNER_ACTS.items(), start=20):
+            with self.subTest(act):
+                task, before = f"o/r#{number}", len(self.adapter.sent)
+                self.ask(10, "09:00", "First?", task)
+                self.at(10, "09:10", event_type, task, **fields)
+                self.ask(10, "09:20", "Second?", task)
+                self.ask(10, "09:30", "Second, again?", task)
+                self.assertEqual(len(self.adapter.sent), before + 2)
+
+    def test_an_act_on_another_task_allows_no_new_text(self):
+        self.ask(10, "09:00")
+        self.at(10, "09:10", "user_resumed", "o/r#70", to="Ready")
+        self.ask(10, "09:20")
+        self.assertEqual(len(self.adapter.sent), 1)
+
+    def test_a_cycle_that_picks_the_task_up_and_the_queens_own_steps_allow_no_new_text(self):
+        steps = [("task_picked", {}), ("queen_approved", {"head_sha": "a" * 40, "note": ""})]
+        steps += [("queen_decided", {"action": action, "note": ""})
+                  for action in ("release", "retry", "rework", "verify", "approve")]
+        self.ask(10, "09:00")
+        for number, (event_type, fields) in enumerate(steps):
+            with self.subTest(event_type, **fields):
+                self.at(10, f"10:{number:02}", event_type, **fields)
+                self.ask(10, f"11:{number:02}")
+                self.assertEqual(len(self.questions()), 1)
+
+    def test_a_log_of_several_days_where_each_pick_asks_again_is_one_text_a_day(self):
+        for day in (10, 11, 12, 13):
+            for hour in (2, 8, 16, 21):  # inside one day of the log, whatever its time zone
+                self.at(day, f"{hour:02}:00", "task_picked")
+                self.at(day, f"{hour:02}:20", "decision", decision="blocked", reason="No fixture.")
+                self.at(day, f"{hour:02}:20", "task_finished", outcome="stopped_by_user")
+                self.ask(day, f"{hour:02}:30", f"Day {day}, {hour} o'clock: which fixture?")
+                self.at(day, f"{hour:02}:40", "queen_decided", action="retry", note="One more try.")
+        asked = [e for day in self.store.days() for e in self.store.events(day)
+                 if e["type"] == "queen_decided" and e["action"] == "ask_user"]
+        self.assertEqual(len(asked), 16)  # the log holds every ask
+        self.assertEqual(len(self.questions()), 4)
 
 
 if __name__ == "__main__":

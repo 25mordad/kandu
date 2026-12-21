@@ -21,6 +21,7 @@ from tests import test_bug_report, test_release, test_upstream_fixed
 from tests.test_command import Base as CommandBase
 from tests.test_flights import FakeHost, first_said
 from tests.test_remove import FakeFlights, git
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 CALLER = "outside-agent"
@@ -133,7 +134,7 @@ class RemoveProjectToolTest(Calls, unittest.TestCase):
         self.root = Path(tmp.name)
         self.local = self.root / "local"
         self.local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         # `website` runs on `server`, the machine Kandu runs on: its copy is a real git copy here.
         self.copy = self.root / "website"
         text = (ROOT / "config.example" / "projects.example.yaml").read_text(encoding="utf-8")
