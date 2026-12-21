@@ -24,6 +24,7 @@ NODE = shutil.which("node")
 CHANGES = {
     "notify.language": ("fa", lambda s: s.notify.language),
     "notify.adapter": ("none", lambda s: s.notify.adapter),
+    "notify.digest_at": ("08:30", lambda s: s.notify.digest_at),
     "github.account": ("acme-org", lambda s: s.github.account),
     "github.sync_every_minutes": ("15", lambda s: s.github.sync_every_minutes),
     "claude.models.worker": ("claude-opus-5-5", lambda s: s.claude.models.get("worker")),
@@ -37,12 +38,16 @@ CHANGES = {
     "supervisor.auto_merge": ("true", lambda s: s.supervisor.auto_merge),
     "supervisor.unreachable_alert_hours": ("6", lambda s: s.supervisor.unreachable_alert_hours),
     "bazras.at": ("07:30", lambda s: s.bazras.at),
+    "watchdog.enabled": ("true", lambda s: s.watchdog.enabled),
     "upstream.enabled": ("true", lambda s: s.upstream.enabled),
     "upstream.remote": ("public", lambda s: s.upstream.remote),
     "upstream.branch": ("stable", lambda s: s.upstream.branch),
     "upstream.every_hours": ("8", lambda s: s.upstream.every_hours),
     "dashboard.bind": ("0.0.0.0", lambda s: s.dashboard.bind),
     "dashboard.port": ("8791", lambda s: s.dashboard.port),
+    "agent_memory.enabled": ("true", lambda s: s.agent_memory.enabled),
+    "agent_memory.high": ("1500M", lambda s: s.agent_memory.high),
+    "agent_memory.max": ("2G", lambda s: s.agent_memory.max),
 }
 EXPECTED = {"15": 15, "3": 3, "5": 5, "3000000": 3000000, "2": 2, "6": 6, "8": 8, "8791": 8791, "true": True, "false": False}
 
@@ -60,7 +65,8 @@ class Base(unittest.TestCase):
         self.restarted = []
         self.api = Api(load_config(self.local), self.store, None, self.root / "logs", TOKEN, timer_on=lambda: True,
                        local_dir=self.local, restart=self.restarted.append,
-                       owners=lambda: ["your-github-login", "acme-org", "other-org"])
+                       owners=lambda: ["your-github-login", "acme-org", "other-org"],
+                       watchdog_timer=lambda config: None)
 
     def file(self):
         return (self.local / "kandu.yaml").read_text(encoding="utf-8")
@@ -103,6 +109,12 @@ class ChangeTest(Base):
         self.assertEqual(models.get("live_check"), "claude-sonnet-5-5")
         self.assertNotIn("    splitter: claude-sonnet-5-5", self.file())
 
+    def test_an_empty_digest_hour_turns_the_digest_off(self):
+        self.assertEqual(self.change([("notify.digest_at", "08:30")])[0], 200)
+        self.assertEqual(load_config(self.local).settings.notify.digest_at, "08:30")
+        self.assertEqual(self.change([("notify.digest_at", "")])[0], 200)
+        self.assertEqual(load_config(self.local).settings.notify.digest_at, "")
+
     def test_only_the_changed_line_differs(self):
         before = self.file().splitlines()
         self.assertEqual(self.change([("supervisor.max_parallel_sizers", "2")])[0], 200)
@@ -139,7 +151,10 @@ class RefusedTest(Base):
         self.assert_refused([("dashboard.port", "99999")], "between 1 and 65535")
         self.assert_refused([("github.owners", "someone-else")], "is not in github.owners")
         self.assert_refused([("bazras.at", "7am")], "bazras.at")
+        self.assert_refused([("notify.digest_at", "8am")], "notify.digest_at")
         self.assert_refused([("upstream.enabled", "true")], "upstream.project")
+        self.assert_refused([("agent_memory.max", "lots")], "agent_memory.max")
+        self.assert_refused([("agent_memory.high", "8G")], "not be more than agent_memory.max")
 
     def test_one_refused_value_writes_none_of_the_others(self):
         self.assert_refused([("supervisor.auto_merge", "true"), ("github.sync_every_minutes", "0")],

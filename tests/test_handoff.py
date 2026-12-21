@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from kandu import didban, handoff
-from kandu.config import ConfigError, DidbanBrain, DidbanConfig
+from kandu.config import AgentMemory, ConfigError, DidbanBrain, DidbanConfig
 from kandu.flights import DIDBAN, WAIT_SECONDS, ZANBOURDAR, Flights, kanduban_key
 from kandu.state import StateStore
 from tests.test_flights import SESSION_LINK, FakeHost, first_said
@@ -28,7 +28,7 @@ class HandoffTest(unittest.TestCase):
         self.host = FakeHost(self.store)
         self.time = [1000.0]
         self.slept = []
-        config = SimpleNamespace(settings=SimpleNamespace(dashboard=SimpleNamespace(bind="127.0.0.1", port=8000, theme="hive")))
+        config = SimpleNamespace(settings=SimpleNamespace(agent_memory=AgentMemory(), dashboard=SimpleNamespace(bind="127.0.0.1", port=8000, theme="hive")))
         self.flights = Flights(config, self.store, self.root / "logs", run=self.host, clock=lambda: self.time[0],
                                spawn=lambda work: work(), projects_dir=self.root / "projects")
 
@@ -299,7 +299,7 @@ class KandubanHandoffTest(unittest.TestCase):
         machines = {"brain": SimpleNamespace(name="brain", reach="local"),
                     "builder": SimpleNamespace(name="builder", reach="ssh builder.example")}
         config = SimpleNamespace(machine=machines.get,
-                                 settings=SimpleNamespace(dashboard=SimpleNamespace(bind="127.0.0.1", port=8000, theme="hive")))
+                                 settings=SimpleNamespace(agent_memory=AgentMemory(), dashboard=SimpleNamespace(bind="127.0.0.1", port=8000, theme="hive")))
         self.flights = Flights(config, self.store, self.root / "logs", run=self.machines, clock=lambda: self.time[0],
                                spawn=lambda work: work(), projects_dir=self.root / "projects")
         self.key = kanduban_key("website")

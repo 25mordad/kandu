@@ -213,6 +213,7 @@ Your approval holds for one commit. If a new commit lands, the review and your y
 - **An idea for later:** tell Didban to park it. It goes to `Technical debt`, which no agent reads, and grows as a weed in the meadow so the column stays small.
 - **Pause a project:** the switch on its patch in the meadow, or "pause this project for a week" in Didban. Nothing touches it until you resume it.
 - **Stop everything:** **Stop** on the dashboard. The running step finishes, nothing after it starts. **Resume** continues.
+- To get what can wait in one message a day, set `notify.digest_at` in `local/kandu.yaml`, such as `"08:00"`. What stops work still comes at once. While Kandu is stopped, the digest opens with it every day; press **Keep stopped** beside Resume if you mean it.
 - **Change the limits:** **change** beside the usage bars. The next cycle uses the new values.
 - **Change anything else:** `/kandu-config`, by conversation.
 - **Take the wheel yourself:** **Open a free flight** on any task. It opens a Claude Code session on the brain with full access, told where the task's worktree and logs are. The hive keeps running beside it.
@@ -236,5 +237,6 @@ An update never touches `local/`. After an update that changes the units, press 
 - `.venv/bin/python -m kandu.supervisor status` shows the supervisor's state.
 - A machine that is off is not an error: its tasks show as waiting and run in the next cycle where it answers.
 - If Kandu itself fails, such as a crashed run or a GitHub outage, the task stays where it was and the next cycle tries again. Only after three such failures in a row does it stop in `Blocked`.
+- To have a dead timer or dashboard started again by itself, turn on **Watchdog** under Kandu's options in the Settings tab. Every 10 minutes it starts what failed, at most three times in 24 hours, then sends you one text. It never starts what you stopped or disabled: the daily digest, if you turned it on, names a stopped one once. If the watchdog itself goes silent for 30 minutes, the dashboard starts its timer, and tells you if that did not help.
 - `.venv/bin/python -m kandu.sync --queue` shows changes still waiting to reach GitHub, and any it dropped.
 - Nothing is ever reverted on its own. If the live software breaks, Kandu reports it, and you decide.

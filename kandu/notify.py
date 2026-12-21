@@ -52,8 +52,12 @@ LEVELS = {"pr_ready": YOUR_TURN, "pr_held": YOUR_TURN, "split": YOUR_TURN, "flig
           "blocker_rewritten": FOR_YOUR_INFO,
           "limit_session": FOR_YOUR_INFO, "limit_weekly": FOR_YOUR_INFO, "limit_pace": FOR_YOUR_INFO,
           "limit_queen_daily": FOR_YOUR_INFO, "project_limit": FOR_YOUR_INFO, "machine_back": FOR_YOUR_INFO,
+          "watchdog_silent": YOUR_TURN, "watchdog_off": YOUR_TURN,
           "main_green": DONE, "order_left_waiting": FOR_YOUR_INFO}  # Everything else stops work: STUCK.
 
+# With a daily digest on, what waits for the user while work goes on is not sent at once: the digest groups it (digest.py).
+FOR_THE_DIGEST = ("split", "drop_asked", "pr_held")
+DIGEST = "digest"  # the kind of the digest's own `notification_sent`
 
 
 def messages(language, theme=themes.DEFAULT, local_dir=None):
@@ -213,6 +217,13 @@ def message_for(event, queen=False):
                                "since": _when(event["since"]), "days": intake.LEFT_WAITING_DAYS})
     if kind == "backup_failed":  # Told once a day: the timer tries again until a copy is made.
         return Message("failure", "backup_failed", f"backup_failed:{event['ts'][:10]}")
+    if kind == "unit_given_up":
+        return Message("failure", "unit_given_up", f"unit_given_up:{event['unit']}:{event['ts']}",
+                       values={"unit": event["unit"]})
+    if kind == "watchdog_silent":  # once per silence, which its last heartbeat names
+        return Message("failure", "watchdog_silent" if event["timer_on"] else "watchdog_off",
+                       f"watchdog_silent:{event['since']}",
+                       values={"since": _when(event["since"]) if event["since"] else "—"})
     if kind == "queen_finished" and event["brief"].startswith(COULD_NOT_FINISH):
         return Message("failure", "queen_trouble")
     return None
@@ -257,8 +268,9 @@ class Telegram:
 
 class Notifier:
     def __init__(self, store, adapter, events, language, queen=False, buttons=False, theme=themes.DEFAULT,
-                 local_dir=None, watched_repos=()):
+                 local_dir=None, watched_repos=(), digest=False):
         self.queen = queen
+        self.digest = digest  # a daily digest goes (`notify.digest_at`), so some messages wait for it
         # The repos of projects watched by another system (`watched_elsewhere`): their tasks' events stay in the
         # event log, which that system reads, and the user hears nothing of them from Kandu.
         self.watched_repos = frozenset(watched_repos)
@@ -311,7 +323,7 @@ class Notifier:
                               self.local_dir)
 
     def tell(self, message):
-        if message.kind not in self.events:
+        if message.kind not in self.events or (self.digest and message.text in FOR_THE_DIGEST):
             return
         with self._lock:
             try:
@@ -337,4 +349,5 @@ def notifier_for(settings, store, local_dir=None, projects=()):
     adapter = Telegram(notify.telegram.bot_token_env, notify.telegram.chat_id_env)
     return Notifier(store, adapter, notify.events, notify.language or settings.language, settings.supervisor.queen,
                     getattr(notify.telegram, "buttons", False), themes.chosen(settings.dashboard.theme, local_dir),
-                    local_dir, [repo for p in projects if p.watched_elsewhere for repo in p.repos])
+                    local_dir, [repo for p in projects if p.watched_elsewhere for repo in p.repos],
+                    digest=bool(getattr(notify, "digest_at", "")))

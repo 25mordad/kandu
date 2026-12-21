@@ -37,6 +37,7 @@ from .runner import (COMMAND_TIMEOUT_SECONDS, DEFAULT_LOGS_DIR, NO_TOOLS, READ_T
 from .state import EVENT_FIELDS, StateStore
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries, reasons as tries_reasons
+from .timer import start_next_cycle
 from .usage import UsageError, over_limit, pace, read_usage
 
 BACKLOG, READY, IN_PROGRESS, IN_REVIEW = "Backlog", "Ready", "In progress", "In review"
@@ -69,6 +70,7 @@ KILLED = "systemd ended the cycle: it ran past its time"  # SIGTERM at the unit'
 ENDED = "systemd ended the cycle: a stop or a shutdown"  # SIGTERM before the deadline
 CUT_OFF_COUNTS_AFTER = 0.5  # a run cut off after this share of the cycle is a try: the step may not fit in one cycle
 START_MARGIN_MINUTES = 10  # no agent starts with less of the cycle left: it would only be cut off
+GOES_ON = "work waits: the next cycle starts at once"  # the dashboard's word for a cycle that ended into the next one
 RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itself"
 USER_ANSWERS_ONE_WAY = "the user answers this project's one-way merges"  # why code refuses her yes to such a head
 HER_OWN_ASK = "only the user's answer settles it"  # ends why code refuses her yes to a head she asked the user about
@@ -288,8 +290,11 @@ def _at_work(item, events, github, last_of=lambda key: None, until_merged=False)
 
 class Supervisor:
     def __init__(self, config, store, github, runner, usage_reader, local_dir=DEFAULT_LOCAL_DIR, now=None,
-                 sleep=time.sleep, flights=None, logs_dir=DEFAULT_LOGS_DIR):
+                 sleep=time.sleep, flights=None, logs_dir=DEFAULT_LOGS_DIR, start_next=None):
         self.config = config
+        self.start_next = start_next  # asks for the next cycle once this one ends (timer.start_next_cycle), or None
+        self.moved = 0  # agent runs started this cycle: a cycle that moved nothing never starts the next at once
+        self.left = {}  # task key -> task: work the cycle's end left undone, which the next cycle takes up
         self.logs_dir = Path(logs_dir)  # where the runner keeps each run's log, whose end code puts in the queen's prompt
         self.flights = flights or Flights(config, store)  # the free flights, which the merge cleanup may end
         self.store = store
@@ -355,6 +360,22 @@ class Supervisor:
             last = self.store.last_event("decision", task=key)
             if last is None or (last["decision"], last["reason"]) != ("start_waits", reason):
                 self.store.record("decision", task=key, project=project.name, decision="start_waits", reason=reason)
+
+    def _ask_about_loops(self):
+        """Tasks that wait for each other can never start: each loop among the open cards opens the drop question on
+        one blocker of it, once, until the user says yes (`blocker_drop_asked`). Code drops nothing. It reads the copy
+        only and costs no agent run, so it does not need `queen_drop_blockers`."""
+        cards = [(project, item) for project, item in self._board_items() if not item.closed_at]
+        projects = {f"{item.repo}#{item.number}": project.name for project, item in cards}
+        events, asked = queen.all_events(self.store), set()
+        for loop in loops.loops_among([item for _, item in cards]):
+            task, blocker = loops.offer(loop)
+            if (task, blocker) in asked:
+                continue  # two loops that share this link: one question frees both
+            asked.add((task, blocker))
+            if queen.drop_answer(events, task, blocker) != "blocker_drop_asked":
+                self.store.record("blocker_drop_asked", task=task, project=projects[task], blocker=blocker,
+                                  reason=f"these tasks wait on each other for good: {' -> '.join(loop)}")
 
     def _ask_about_endless_blockers(self):
         """A blocker that can never be done by itself, a PR closed without a merge or a number that is nothing, opens
@@ -525,6 +546,10 @@ class Supervisor:
         """Returns which limit holds every agent back now, or None: the cycle's time or the usage."""
         if self.deadline is not None and self.now() >= self.deadline:
             return TIME_UP
+        return self._usage_limit()
+
+    def _usage_limit(self):
+        """Returns which usage limit holds every agent back now, or None."""
         if self.config.settings.claude.auth == "api_key":
             return None
         try:
@@ -747,6 +772,7 @@ class Supervisor:
         started = self.now()
         with self._lock:
             self.workers[task.key]["run_id"] = run_id
+            self.moved += 1
         self._snapshot("awake")
         stop_one = self.store.worker_stop_file(run_id)
         result = self.runner.run_agent(task.project.machine, cwd, prompt, allowed, denied, run_id,
@@ -1327,7 +1353,7 @@ class Supervisor:
         self.runner.push_branch(task.project, cwd, task.branch)
         self._decide(task, "base_merged", f"{base} merged into the PR with no conflict, run {run_id}")
         head = self._head_after_push(task, pr)
-        if head == pr["headRefOid"]:
+        if head == pr["headRefOid"] and pr.get("mergeable") == "CONFLICTING":
             # Nothing new to push, yet GitHub sees a conflict: marked, so this head is not tried again.
             self.github.comment_pr(task.repo, pr["number"], review.update_comment(pr["headRefOid"]))
         return head
@@ -1376,8 +1402,8 @@ class Supervisor:
 
     def _rework(self, task, pr, step):
         """A fresh worker on the PR's branch does what she asks. The new head is then reviewed as usual.
-        A PR that conflicts with its base gets the base merged first, as an update round does. Returns False if the
-        task stopped here."""
+        A PR that conflicts with its base, or whose order says `bring_base`, gets the base merged first, as an update
+        round does: no worker may run `git merge`. Returns False if the task stopped here."""
         if pr is None or pr["state"] != "OPEN":
             self._step_done(task, step, result="no_open_pr")
             return True
@@ -1387,10 +1413,11 @@ class Supervisor:
         self._move(task, IN_PROGRESS)
         self._phase(task, "queen's rework")
         order, cwd, conflicts = step["note"], None, []
-        if pr.get("mergeable") == "CONFLICTING":
+        if pr.get("mergeable") == "CONFLICTING" or step.get("bring_base"):  # Kandu's PRs are on the default branch
             cwd, base, run_id, _, conflicts = self._merge_base(task)
             if not conflicts:
                 self._push_clean_merge(task, pr, cwd, base, run_id)
+                order = f"Kandu has already merged `{base}` into this branch and pushed it: merge nothing.\n\n{order}"
             else:
                 order = (f"{resolve_order(base, task.branch, conflicts)}\n\n"
                          f"Once the merge is pushed, do what the queen asks:\n{order}")
@@ -2239,6 +2266,8 @@ class Supervisor:
         try:
             (drive or (lambda: self._drive(task)))()
         except CycleStop as e:
+            with self._lock:
+                self.left[task.key] = task  # its drive stopped before its end: the next cycle takes it up
             if retry is not None and isinstance(e.__cause__, GitHubError) and self._retry_read_later(task, retry,
                                                                                                     e.__cause__):
                 retry = None  # it waits for its next try in this cycle
@@ -2558,7 +2587,9 @@ class Supervisor:
                     refused.append(f"approve of {task}: {why}")
                     self._approve_refused(project, item, task, decision["head_sha"], why, events)
                     continue
-            events.append(self.store.record("queen_decided", task=task, project=project.name, action=action, note=note))
+            ordered = {"bring_base": True} if action == "rework" and decision.get("bring_base") is True else {}
+            events.append(self.store.record("queen_decided", task=task, project=project.name, action=action, note=note,
+                                            **ordered))
         return refused, released
 
     def _why_not_while_retrying(self, events, task, decision):
@@ -2916,6 +2947,8 @@ class Supervisor:
                     busy = {t.key for t in pending} | {t.key for t in running.values()}
                     pending += self._what_she_released(seen, busy)
                 pending.sort(key=lambda t: t.order)
+        with self._lock:
+            self.left.update((task.key, task) for task in pending)  # never started: the cycle ended first
         self._give_up_retries()
 
     def cycle(self):
@@ -2928,6 +2961,8 @@ class Supervisor:
         self.retrying.clear()
         self.seen.clear()
         self.waiting_on.clear()
+        self.left.clear()
+        self.moved = 0
         self.store.carry_settings(self.config.projects)  # before the first snapshot: it tells an install that ran before
         self.store.record("supervisor_woke")
         clean_since = self.store.clean_since(woke)  # set once, on the first cycle that has the cleanup
@@ -2956,6 +2991,7 @@ class Supervisor:
                 self._watch_main()
                 self._tell_stuck_cards()
                 self._tell_start_waits()
+                self._ask_about_loops()
                 self._ask_about_endless_blockers()
                 if self.queen_held is None:
                     self._queen()
@@ -2975,12 +3011,45 @@ class Supervisor:
         self._watch_orders()
         if self._stopping():
             reason = STOPPED_BY_USER  # the runs at work finished their step; the user stopped the rest
-        limit_ends = self._limit_ends(reason)
+        shown, limit_ends = reason, self._limit_ends(reason)
         if self.queen_trouble is not None:
-            reason = f"{reason}; the queen could not look: {self.queen_trouble}"
+            reason = shown = f"{reason}; the queen could not look: {self.queen_trouble}"
+        else:
+            waiting, held = self._next_at_once(reason)
+            if held is not None:
+                shown, limit_ends = held, self._limit_ends(held)  # the dashboard says what holds the work that waits
+            elif waiting and self._ask_for_next(reason, waiting):
+                self.next_wake = self.now().isoformat(timespec="seconds")
+                shown = GOES_ON
         self.store.record("supervisor_slept", reason=reason, next_wake=self.next_wake, limit_ends=limit_ends)
-        self._snapshot("stopped" if self._stopping() else "asleep", reason, self.next_wake)
+        self._snapshot("stopped" if self._stopping() else "asleep", shown, self.next_wake)
         return reason
+
+    def _next_at_once(self, reason):
+        """Whether the next cycle starts at once (DESIGN §6): returns (the tasks it would take up, None), or
+        ([], what holds them) when a limit does, or ([], None) when the timer wakes the next cycle as usual.
+
+        Only with `supervisor.back_to_back` on. Only a cycle whose time ran out goes on, and only when it started an agent: a cycle that moved nothing
+        would only go round on a task that cannot move. Its left work goes on unless a limit holds it: a stop, a
+        usage limit, the queen's daily limit, its project's daily limit, a pause or a machine that does not answer.
+        """
+        if not self.config.settings.supervisor.back_to_back or reason not in (TIME_UP, CUT_OFF) or not self.moved:
+            return [], None
+        held = (STOPPED_BY_USER if self._stopping() else None) or self._queen_limit() or self._usage_limit()
+        if held is not None:
+            return [], held
+        today = self.store.today()
+        waiting = sorted(key for key, task in self.left.items()
+                         if self.seen.get(task.project.machine) is not False and not self._is_paused(task.project)
+                         and self.store.tokens_counted(today, project=task.project.name) < task.project.daily_token_limit)
+        return waiting, None
+
+    def _ask_for_next(self, reason, waiting):
+        """Asks for the next cycle and records why. The lock still holds: the next one starts once this one ends."""
+        if self.start_next is None or not self.start_next():
+            return False
+        self.store.record("cycle_goes_on", reason=reason, waiting=waiting)
+        return True
 
     def _stay_stopped(self):
         """A wake while stopped starts no cycle. The stop is recorded once, so the user hears of it once."""
@@ -3092,7 +3161,8 @@ def main():
     except ConfigError as e:
         print(f"supervisor: {len(e.problems)} problem(s) in config; run: python -m kandu.config", file=sys.stderr)
         return 1
-    supervisor = Supervisor(config, store, open_github(config), Runner(config, DEFAULT_LOGS_DIR), read_usage, args.local)
+    supervisor = Supervisor(config, store, open_github(config), Runner(config, DEFAULT_LOGS_DIR), read_usage, args.local,
+                            start_next=lambda: start_next_cycle(store.root / "supervisor.lock"))
     if args.dry_run:
         print("\n".join(supervisor.dry_run()))
         return 0

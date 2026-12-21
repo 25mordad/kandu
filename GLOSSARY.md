@@ -13,6 +13,7 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Watched elsewhere** | A project's setting, off by default (`watched_elsewhere`): another system reads Kandu's event log for it, so Kandu sends no chat message about its tasks; every event is still logged |
 | **Project model** | The model one role runs on for one project (`models` in its entry); a role it does not name runs on the global `claude.models`, and the queen's is global only |
 | **Run temporary folder** | A machine's option, off by default (`run_tmp`): each agent run, test and setup there gets a fresh folder inside `run_tmp_dir` on the machine's own disk as its temporary directory, removed when the run ends; a deploy gets none |
+| **Memory ceiling** | The most RAM one agent run, test or session Kandu starts may take (`agent_memory`, off until turned on): past `high` it is slowed down, and it never gets more RAM than `max`; swap is not counted; each has its own, and a deploy has none |
 | **Reference copy** | A read-only copy of the paths a task's `Reference` names in another registered project's repo, in a folder of the run's own on the worker's machine, removed when the run ends. Off by default (`supervisor.reference_copy`); never from a private repo into a run on a public one. |
 | **Splitter** | A read-only agent that sizes every task in `Backlog` against the scale and proposes how to split a `Large` one |
 | **Red main** | A project's state when its tests fail twice on one commit of its default branch (`watch_main`, off by default): its merges wait, no task starts but the one Kandu opens to fix it, and the user is told once until `main` passes |
@@ -77,7 +78,14 @@ One word for each concept. Use these words in code, docs, prompts and issues. A 
 | **Blocker** | A review finding that the worker fixes and that stops the merge until it is gone |
 | **Chain** | Tasks ordered by `Blocked by`, each starting once the one before is done: the slices of a group, or a new task the user chained, on their yes, to an open task that changes the same code |
 | **Blocking task** | A task named under another task's `Blocked by`; its merge must come first. Avoid: blocker (that is a review finding), dependency |
-| **Loop of blocking tasks** | Open tasks that wait, through their `Blocked by` or GitHub's "blocked by" relationships, on themselves, so none can ever start. Code refuses any blocking task that would close one, and the doctor names one already there. Not the loop guard |
+| **Loop of blocking tasks** | Open tasks that wait, through their `Blocked by` or GitHub's "blocked by" relationships, on themselves, so none can ever start. Code refuses any blocking task that would close one, and one already there makes code ask the user once to drop one blocking task of it; the doctor names it too. Not the loop guard |
+| **Waiting queue** | Everything that waits on the user's decision, in one list the dashboard and the daily digest both read; an item leaves it once answered |
+| **Blocking item** | An item of the waiting queue that work cannot go on without: a PR held only by the user's yes, the queen's question, a task stopped for a person. It is told at once |
+| **Daily digest** | One Telegram message a day at `notify.digest_at` with everything else that waits, grouped by project and kind, each group with Kandu's recommended answer; a standing stop is its first line; none on a day with nothing waiting |
+| **Standing stop** | A stop that has not been resumed. It makes a daily digest every day until the user presses Resume or Keep stopped; only Resume lifts it |
+| **Keep stopped** | The user's answer to a standing stop: it stays, and is one line in a digest that goes anyway (`stop_kept`) |
+| **Watchdog** | The timer that, every 10 minutes and as its own process, starts Kandu's own timers and dashboard again when they died; it calls no model and no GitHub. Avoid: Didban, Bazras, monitor |
+| **Heartbeat** | The time of the watchdog's last pass in which every check ran to its end; the dashboard notices when it is old |
 | **Note** | A review finding that does not stop a merge. The splitter sizes it: a `Small`, `two-way` one is fixed in the same PR, and the queen parks any other in `Technical debt` |
 | **Second review** | The last review of a PR: it checks only the items the first review left for the worker, and reports nothing new |
 | **Open question** | Something a review met that the task never settled; it waits for the user's answer in Didban |

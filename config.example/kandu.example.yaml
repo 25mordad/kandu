@@ -51,6 +51,7 @@ notify:
     chat_id_env: KANDU_TELEGRAM_CHAT_ID
     buttons: false               # optional; an Approve merge button under a PR that waits for your yes. Default: false
   language: en                 # optional; the language of notifications only, en | fa. Default: top-level language
+  digest_at: ""                # optional; "08:00" sends what can wait in one message a day at that hour here. Default: off
   events:                      # optional; what is important enough to send. Default: all of these
     - supervisor_stopped
     - failure
@@ -69,6 +70,9 @@ backup:                        # optional; a daily copy of local/ and state/, wh
   at: "03:00"                  # the hour of the daily copy, on the brain's clock
   destination: ~/kandu-backups # a folder on the brain's machine, outside local/ and state/; logs/ is left out
   keep: 7                      # how many copies stay; the oldest go only after a new copy is good
+
+watchdog:                      # optional; every 10 minutes it starts a timer or dashboard of Kandu's own that died (DESIGN §12)
+  enabled: false               # turn it on in the dashboard's settings, which also starts its timer; after a change here, `kandu.timer --enable` does
 
 upstream:                      # optional; how far this install's main is from the public Kandu it came from (DESIGN §12)
   enabled: false               # off until you turn it on; the check only fetches and counts, it never merges or pushes
@@ -104,7 +108,15 @@ supervisor:                    # optional; these are the defaults
   unreachable_alert_hours: 12  # a machine that has not answered this long while tasks wait for it: you hear once
   queen_drop_blockers: false   # true = the queen may ask you to drop a blocker a task does not need; off until you turn it on, here or in the dashboard
   clean_merged: true           # true = once a task's PR is merged, its folders beside the repo and its kandu/ branches go; a folder with work not in the PR stays. Off here or in the dashboard
+  back_to_back: false          # true = a cycle whose time ran out while work it took up still waits starts the next one at once, if it started an agent and no limit, stop or pause holds the work. Off until you turn it on, here or in the dashboard
   reference_copy: false        # true = a task whose `Reference` names paths in another project's repo from your registry gets a read-only copy of only those paths in its run's own folder, removed when the run ends; never from a private repo into a run on a public one. Off until you turn it on, here or in the dashboard
+
+agent_memory:                  # optional; these are the defaults. The memory ceiling of each agent run, test and session Kandu
+                               # starts, each by itself, on a machine with user systemd. A whole number and M, G or T (DESIGN §9)
+  enabled: false               # true = each run gets the ceiling below. Off until you turn it on, here or in the dashboard
+  high: 3G                     # past it the run is slowed down and its memory taken back
+  max: 4G                      # it never gets more RAM: past it a process of that run is killed, and nothing else on the machine.
+                               # RAM only: on a machine with swap, the run can go on into swap instead of being killed
 
 # permissions:                 # optional; what each role may do. Without it every role may do everything:
 #                              # Bash, the network, SSH, secrets files. A role named here may do only what its

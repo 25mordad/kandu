@@ -21,6 +21,8 @@ state/
   zanbourdar-reports/*.txt  a report of Zanbourdar's for Didban's next start, forgotten once it is shown
   gh/2026-11-03.jsonl     each gh call Kandu and its agents made that day, and samples of GitHub's limit
   renames.json            each project rename, oldest first: `old`, `new` and `at`
+  watchdog-heartbeat      when the watchdog last ran every check to its end
+  watchdog.json           what the watchdog's next pass must know of the last one
 ```
 
 ## Rules
@@ -46,7 +48,8 @@ state/
 |---|---|
 | `supervisor_woke` | none |
 | `supervisor_slept` | `reason`, `next_wake`, `limit_ends`: when the limit the sleep is for ends, as an ISO time: Claude's reset of the 5-hour or weekly usage, the start of the weekly pace's next day, or local midnight for the queen's daily token limit; `null` when the sleep is for no limit or its end is not known. Events written before it have no `limit_ends` |
-| `queen_decided` | `task`, `project`, `action`, `note` |
+| `cycle_goes_on` | `reason`, `waiting`: the cycle's time ran out while the tasks in `waiting` (their keys) still had work, so the next cycle starts at once |
+| `queen_decided` | `task`, `project`, `action`, `note`; `bring_base: true` only on a `rework` that orders the base merged in first |
 | `notes_sized` | `task`, `project`, `run_id`, `head_sha`, `notes` |
 | `debt_reported` | `task`, `project`, `finding`, `title`, `body`, `size`, `reason` |
 | `debt_parked` | `task`, `project`, `finding`, `url`, `note` |
@@ -76,7 +79,7 @@ state/
 | `task_sized` | `task`, `project`, `run_id`, `size`, `files`, `door`, `criteria`, `slices` |
 | `slice_created` | `task`, `project`, `parent` |
 | `task_split` | `task`, `project`, `children` |
-| `blocker_drop_asked` | `task`, `project`, `blocker`, `reason`: the queen, or code for a blocker that can never be done (a PR closed without a merge, or no issue and no PR), asks the user to drop this blocker from the task's issue; nothing changes until the user says yes |
+| `blocker_drop_asked` | `task`, `project`, `blocker`, `reason`: the queen, or code for a blocker that can never be done (a PR closed without a merge, no issue and no PR, or a loop of tasks that wait on each other), asks the user to drop this blocker from the task's issue; nothing changes until the user says yes |
 | `blocker_dropped` | `task`, `project`, `blocker`: the user said yes, and the blocker left the issue's `## Blocked by` |
 | `blocker_rewritten` | `task`, `project`, `old`, `new`, `when` (`split` or `defined`) |
 | `split_declined` | `task`, `project` |
@@ -85,6 +88,14 @@ state/
 | `question_answered` | `task`, `project`, `head_sha`, `question`, `answer` |
 | `notification_sent` | `kind`, `key` |
 | `notification_failed` | `kind`, `key`, `reason` |
+| `digest_skipped` | `day`: nothing waited for the user at `notify.digest_at`, so no digest went that day. A digest that went is a `notification_sent` of kind `digest`, key `digest:<day>` |
+| `stop_kept` | `since`: the user keeps the stop that began then, so no digest goes only to show it |
+| `unit_started` | `unit`, `why` (`failed`, `never ran` or `no answer`): the watchdog started, or restarted, one of Kandu's own units; three in 24 hours is the limit |
+| `unit_given_up` | `unit`, `why`: the unit needed a start past that limit, so the watchdog stopped trying; the user hears once |
+| `unit_stopped` | `unit`: an enabled unit that a person stopped; the next digest names it once |
+| `unit_clear` | `unit`: a unit given up or stopped runs well again, or is no longer enabled |
+| `watchdog_started` | `since`: the dashboard started the timer of a watchdog whose last heartbeat was then (null: never), once per silence |
+| `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence |
 | `project_paused` | `project` |
 | `project_resumed` | `project` |
 | `machine_down` | `machine`, `since`: the machine stopped answering; an outage starts |

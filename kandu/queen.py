@@ -261,7 +261,7 @@ def steps_on(events, tasks):
     def step(e):
         if e["type"] == "queen_refused":
             return {"action": e["action"], "head_sha": e["head_sha"], "refused": e["reason"]}
-        return {"action": e["action"], "note": e["note"]}
+        return {"action": e["action"], "note": e["note"], **({"bring_base": True} if e.get("bring_base") else {})}
     return {task: [step(e) for e in _since_loop_stop(events, task) if e.get("task") == task and (
                    e["type"] == "queen_refused" or e["type"] == "queen_decided" and e["action"] in LIMITED)]
             for task in tasks}
@@ -306,9 +306,14 @@ def _pair(key):
     return (repo, int(number)) if repo and number.isdigit() else None
 
 
+def _folded(pair):
+    """A (repo, number) pair with the repo's name in lower case: GitHub's repo names ignore case."""
+    return (pair[0].lower(), pair[1]) if pair is not None else None
+
+
 def names_blocker(body, repo, key):
-    """True when the issue's `## Blocked by` names `key`, as `#n` or as `owner/repo#n`."""
-    return _pair(key) is not None and _pair(key) in blockers_in(body, repo)
+    """True when the issue's `## Blocked by` names `key`, as `#n` or as `owner/repo#n`. Repo names ignore case."""
+    return _pair(key) is not None and _folded(_pair(key)) in {_folded(p) for p in blockers_in(body, repo)}
 
 
 def in_relationships(blocked_by, key):
@@ -321,15 +326,16 @@ def in_relationships(blocked_by, key):
 def without_blocker(body, repo, key):
     """The issue's body with `key` taken out of `## Blocked by`, its other blockers left in place.
 
-    A line that names only `key` goes; on a line that names others too, only its reference goes.
+    A line that names only `key` goes; on a line that names others too, only its reference goes. Repo names ignore
+    case.
     """
-    target = _pair(key)
+    target = _folded(_pair(key))
     section = BLOCKED_BY.search(body or "")
     if section is None or target is None:
         return body
 
     def resolve(match):
-        return (match.group(1) or repo, int(match.group(2)))
+        return ((match.group(1) or repo).lower(), int(match.group(2)))
 
     lines = []
     for line in HTML_COMMENT.sub("", section.group(1)).strip().splitlines():
@@ -611,12 +617,12 @@ def why_no_rework(pr, merged):
     return None
 
 
-def _look_start(events, finished):
+def _look_start(run, finished):
     """When the look that ended in `finished` was given its board: the start of her run, or its end if unknown.
 
-    Events carry whole seconds, so an event in the second her run started counts as given to her.
+    `run` is the look's `run_finished` event, or None. Events carry whole seconds, so an event in the second her run
+    started counts as given to her.
     """
-    run = next((e for e in events if e["type"] == "run_finished" and e.get("run_id") == finished["run_id"]), None)
     if run is None or not isinstance(run.get("duration_ms"), int):
         return datetime.fromisoformat(finished["ts"])
     start = datetime.fromisoformat(run["ts"]) - timedelta(milliseconds=run["duration_ms"])
@@ -630,16 +636,21 @@ def standing_questions(events):
     given something new on the task judged it again. A look that was not given the task, since nothing new happened
     on it, leaves the question standing.
     """
+    asked_about = {e["task"] for e in events if e["type"] == "queen_decided" and e["action"] == "ask_user"}
+    runs = {}  # each run's first `run_finished`, found in one pass: a search for each look would read the log again
+    for event in events:
+        if event["type"] == "run_finished":
+            runs.setdefault(event.get("run_id"), event)
     asks, reopened, shapes = {}, {}, {}
     for event in events:
         task = event.get("task")
         if event["type"] == "queen_finished":
-            start = _look_start(events, event)
+            start = _look_start(runs.get(event["run_id"]), event)
             for key in [key for key, when in reopened.items() if when <= start]:
                 asks.pop(key, None)
                 del reopened[key]
             continue
-        if not task:
+        if task not in asked_about:
             continue
         if event["type"] == "queen_decided" and event["action"] == "ask_user":
             asks[task] = event
@@ -653,13 +664,17 @@ def standing_questions(events):
     return sorted(asks.values(), key=lambda e: e["ts"])
 
 
-def last_report(store):
-    """Her newest brief and her questions that still wait for the user (`standing_questions`), or None."""
+def last_report(store, standing=None):
+    """Her newest brief and her questions that still wait for the user (`standing_questions`), or None.
+
+    A caller that already has the standing questions passes them.
+    """
     events = all_events(store)
     looks = [i for i, e in enumerate(events) if e["type"] == "queen_finished"]
     if not looks:
         return None
-    questions = [{"task": e["task"], "question": e["note"]} for e in standing_questions(events)]
+    questions = [{"task": e["task"], "question": e["note"]}
+                 for e in (standing_questions(events) if standing is None else standing)]
     run_id = events[looks[-1]]["run_id"]
     run = next((e for e in events if e["type"] == "run_finished" and e["run_id"] == run_id), None)
     usage = run["models"].values() if run else ()

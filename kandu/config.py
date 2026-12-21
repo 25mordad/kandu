@@ -38,6 +38,7 @@ BOARD_FIELDS = {"Priority": ("High", "Medium", "Low"), "Kind": ("Bug", "Feature"
 DEADLINE_FIELD = "Deadline"
 NOTIFY_EVENTS = ("supervisor_stopped", "failure", "needs_decision", "pr_ready", "task_done", "usage_limit", "claude_login",
                  "machine_unreachable")
+MEMORY_SIZE = re.compile(r"[1-9][0-9]*[MGT]")  # a size systemd takes
 # A run temporary folder's parent: absolute or under ~, with no `..` and no space, and never the root or ~ itself.
 RUN_TMP_DIR = re.compile(r"(/|~/)[\w.@+/-]*[\w@+-][\w.@+/-]*")
 
@@ -119,6 +120,7 @@ class Notify:
     telegram: Telegram | None = None
     events: list[str] = field(default_factory=lambda: list(NOTIFY_EVENTS))
     language: str | None = None    # the language of notifications only; without it, top-level `language`
+    digest_at: str = ""            # when the daily digest of what waits for the user goes, HH:MM here; empty: none goes
 
 
 @dataclass
@@ -139,6 +141,15 @@ class Supervisor:
     # A task's `Reference` into another registered project's repo reaches its runs as a read-only copy of the named
     # paths (DESIGN §9). Off until the user turns it on.
     reference_copy: bool = False
+    back_to_back: bool = False     # a cycle whose time ran out while work waits starts the next at once (DESIGN §6)
+
+
+@dataclass
+class AgentMemory:
+    """The memory ceiling of each agent run, test and session Kandu starts (DESIGN §9), as systemd takes it."""
+    enabled: bool = False          # off until the user turns it on, here or in the dashboard
+    high: str = "3G"               # past it the kernel slows the run down and takes memory back from it
+    max: str = "4G"                # it never gets more RAM (swap is not counted): past it the kernel kills inside the run
 
 
 @dataclass
@@ -156,6 +167,12 @@ class Backup:
     at: str = "03:00"              # HH:MM on the brain's clock
     destination: str = "~/kandu-backups"   # a folder on the brain's machine, outside `local/` and `state/`
     keep: int = 7                  # how many copies stay; older ones are removed after a good one is written
+
+
+@dataclass
+class Watchdog:
+    """The timer that keeps Kandu's own units alive (DESIGN §12). Off until the user turns it on."""
+    enabled: bool = False
 
 
 @dataclass
@@ -301,8 +318,10 @@ class Settings:
     supervisor: Supervisor = field(default_factory=Supervisor)
     permissions: Permissions = field(default_factory=Permissions)
     didban: Didban = field(default_factory=Didban)
+    agent_memory: AgentMemory = field(default_factory=AgentMemory)
     bazras: BazrasSettings = field(default_factory=BazrasSettings)
     backup: Backup = field(default_factory=Backup)
+    watchdog: Watchdog = field(default_factory=Watchdog)
     upstream: Upstream = field(default_factory=Upstream)
     mcp: Mcp = field(default_factory=Mcp)
 
@@ -474,6 +493,8 @@ def _check_settings(s, problems):
         problems.append("notify.telegram: required when notify.adapter is telegram")
     for event in s.notify.events:
         _check_one_of(event, NOTIFY_EVENTS, "notify.events", problems)
+    if s.notify.digest_at and not CLOCK.fullmatch(s.notify.digest_at):
+        problems.append(f"notify.digest_at: must be HH:MM, or empty for no digest, got {s.notify.digest_at!r}")
     if s.notify.language is not None:
         _check_language(s.notify.language, "notify.language", problems)
 
@@ -481,6 +502,7 @@ def _check_settings(s, problems):
                  "queen_max_retries", "queen_daily_token_limit", "unreachable_alert_hours"):
         _check_positive(getattr(s.supervisor, name), f"supervisor.{name}", problems)
     _check_positive(s.github.sync_every_minutes, "github.sync_every_minutes", problems)
+    _check_agent_memory(s.agent_memory, problems)
     if s.supervisor.auto_revert:
         problems.append("supervisor.auto_revert: must be false; Kandu only reports breakage (DESIGN §5)")
     if not CLOCK.fullmatch(s.bazras.at):
@@ -490,6 +512,18 @@ def _check_settings(s, problems):
         problems.append(f"dashboard.port: must be between 1 and 65535, got {s.dashboard.port}")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s.dashboard.theme):
         problems.append(f"dashboard.theme: a theme's folder name, lowercase letters, digits and dashes, got {s.dashboard.theme!r}")
+
+
+def _check_agent_memory(memory, problems):
+    sizes = {}
+    for name in ("high", "max"):
+        value = getattr(memory, name)
+        if MEMORY_SIZE.fullmatch(value):
+            sizes[name] = int(value[:-1]) * 1024 ** ("MGT".index(value[-1]) + 2)
+        else:
+            problems.append(f"agent_memory.{name}: must be a size such as 1500M or 4G, got {value!r}")
+    if len(sizes) == 2 and sizes["high"] > sizes["max"]:
+        problems.append(f"agent_memory.high: must not be more than agent_memory.max, got {memory.high} and {memory.max}")
 
 
 def _check_run_tmp(enabled, folder, where, problems):
@@ -1410,6 +1444,7 @@ INSTALL_SETTINGS = {
     "dashboard.theme": ("theme", None),  # a theme present and whole (theme.py)
     "notify.language": ("language", None),  # the languages with a file (text.py)
     "notify.adapter": ("choice", ("telegram", "none")),
+    "notify.digest_at": ("clock_off", None),  # HH:MM, or empty: no daily digest
     "github.account": ("login", None),
     "github.owners": ("logins", None),
     "github.sync_every_minutes": ("int", None),
@@ -1423,7 +1458,9 @@ INSTALL_SETTINGS = {
     "supervisor.auto_merge": ("bool", None),
     "supervisor.auto_revert": ("bool", None),
     "supervisor.unreachable_alert_hours": ("int", None),
+    "supervisor.back_to_back": ("bool", None),
     "bazras.at": ("clock", None),
+    "watchdog.enabled": ("bool", None),
     "upstream.enabled": ("bool", None),
     "upstream.remote": ("git", None),
     "upstream.branch": ("git", None),
@@ -1432,6 +1469,9 @@ INSTALL_SETTINGS = {
     "upstream.release_fixes": ("bool", None),
     "mcp.enabled": ("bool", None),
     "mcp.order_review": ("bool", None),
+    "agent_memory.enabled": ("bool", None),
+    "agent_memory.high": ("text", None),
+    "agent_memory.max": ("text", None),
     "dashboard.bind": ("address", None),
     "dashboard.port": ("int", None),
 }
@@ -1492,7 +1532,9 @@ def _read_install_value(key, raw, problems, local_dir=DEFAULT_LOCAL_DIR):
         if "\n" in value:
             problems.append(f"{key}: must be one line")
         return value or None  # empty takes the line out: back to the default
-    patterns = {"login": GITHUB_LOGIN, "clock": CLOCK, "git": GIT_NAME, "address": BIND_ADDRESS}
+    if kind == "clock_off" and not value:
+        return ""  # an hour that may be left empty: the thing it times is off
+    patterns = {"login": GITHUB_LOGIN, "clock": CLOCK, "clock_off": CLOCK, "git": GIT_NAME, "address": BIND_ADDRESS}
     if not patterns[kind].fullmatch(value) or value.startswith("-"):
         problems.append(f"{key}: not a valid value: {value!r}")
     return value
