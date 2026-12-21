@@ -66,8 +66,8 @@ class NotifyError(Exception):
     """Holds a safe reason: it goes into the log, so never the token or its URL."""
 
 
-# The owner's approval, answer and send-back: only these allow a new text for the queen's question on a task. A cycle
-# that picks the task up and a step of the queen do not, so not `queen.USER_ACTED`, which holds the pick too.
+# The owner's approval, answer and send-back allow a new text for the queen's question on a task, and so does the next
+# day. A cycle that picks the task up and a step of the queen do not, so not `queen.USER_ACTED`, which holds the pick.
 OWNER_ACTS = ("user_approved", "question_answered", "user_resumed")
 QUEEN_ASKS_KEY = "queen_asks:"
 
@@ -183,7 +183,7 @@ def message_for(event, queen=False):
     if kind == "criterion_moved" and event.get("by", "queen") != "user":  # the user's own move is no news to them
         return Message("task_done", "criterion_moved", values={"task": event["task"], "on": event["on"]})
     if kind == "queen_decided" and event["action"] == "ask_user":
-        # Once per task until the owner acts on it: each look while it still waits may ask again, in new words.
+        # Once a day per task until the owner acts on it: each look while it still waits may ask again, in new words.
         return Message("needs_decision", "queen_asks", f"{QUEEN_ASKS_KEY}{event['task']}", True,
                        values={"task": event["task"]}, wait=waits.decision())
     if kind == "blocker_drop_asked":  # hers or code's: told once a day per task and blocker
@@ -283,7 +283,12 @@ class Notifier:
     def _told(self, message):
         if not message.until_clear:
             return self.store.last_event("notification_sent", key=message.key) is not None
-        for day in reversed(self.store.days()):
+        days = list(reversed(self.store.days()))
+        if message.key.startswith(QUEEN_ASKS_KEY):
+            # The queen asks again the next day (queen.asked), and the user may have answered on GitHub, which logs
+            # nothing: her question is one text a day until the owner acts, never one for good.
+            days = days[:1]
+        for day in days:
             for event in reversed(self.store.events(day)):
                 if event["type"] == "notification_sent" and event["key"] == message.key:
                     return True

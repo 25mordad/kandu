@@ -449,7 +449,8 @@ OWNER_ACTS = {"approval": ("user_approved", {"head_sha": "a" * 40}),
 
 
 class QueensQuestionTest(Base):
-    """Her question on a task is one text until the owner acts on that task, however many days it stands."""
+    """Her question on a task is one text a day until the owner acts on that task: an answer given on GitHub logs
+    nothing, and she asks again the next day, so one silenced for good could never reach the user again."""
 
     def setUp(self):
         super().setUp()
@@ -469,10 +470,11 @@ class QueensQuestionTest(Base):
     def questions(self):
         return [text for text in self.adapter.sent if "has a question" in text]
 
-    def test_three_days_with_no_act_of_the_owner_are_one_text(self):
+    def test_a_day_with_no_act_of_the_owner_is_one_text_and_the_next_day_one_more(self):
         for day in (10, 11, 12):
             self.ask(day, "09:00", f"Which way, on day {day}?")
-        self.assertEqual(len(self.adapter.sent), 1)
+            self.ask(day, "15:00", f"Which way, later on day {day}?")
+        self.assertEqual(len(self.adapter.sent), 3)
 
     def test_after_the_owner_acts_a_new_question_is_sent_on_the_same_day_too(self):
         for number, (act, (event_type, fields)) in enumerate(OWNER_ACTS.items(), start=20):
@@ -481,13 +483,13 @@ class QueensQuestionTest(Base):
                 self.ask(10, "09:00", "First?", task)
                 self.at(10, "09:10", event_type, task, **fields)
                 self.ask(10, "09:20", "Second?", task)
-                self.ask(11, "09:00", "Second, again?", task)
+                self.ask(10, "09:30", "Second, again?", task)
                 self.assertEqual(len(self.adapter.sent), before + 2)
 
     def test_an_act_on_another_task_allows_no_new_text(self):
         self.ask(10, "09:00")
         self.at(10, "09:10", "user_resumed", "o/r#70", to="Ready")
-        self.ask(11, "09:00")
+        self.ask(10, "09:20")
         self.assertEqual(len(self.adapter.sent), 1)
 
     def test_a_cycle_that_picks_the_task_up_and_the_queens_own_steps_allow_no_new_text(self):
@@ -499,12 +501,11 @@ class QueensQuestionTest(Base):
             with self.subTest(event_type, **fields):
                 self.at(10, f"10:{number:02}", event_type, **fields)
                 self.ask(10, f"11:{number:02}")
-                self.ask(11, f"11:{number:02}")
                 self.assertEqual(len(self.questions()), 1)
 
-    def test_a_log_of_several_days_where_each_pick_asks_again_is_one_text(self):
+    def test_a_log_of_several_days_where_each_pick_asks_again_is_one_text_a_day(self):
         for day in (10, 11, 12, 13):
-            for hour in (0, 8, 16, 23):
+            for hour in (2, 8, 16, 21):  # inside one day of the log, whatever its time zone
                 self.at(day, f"{hour:02}:00", "task_picked")
                 self.at(day, f"{hour:02}:20", "decision", decision="blocked", reason="No fixture.")
                 self.at(day, f"{hour:02}:20", "task_finished", outcome="stopped_by_user")
@@ -513,7 +514,7 @@ class QueensQuestionTest(Base):
         asked = [e for day in self.store.days() for e in self.store.events(day)
                  if e["type"] == "queen_decided" and e["action"] == "ask_user"]
         self.assertEqual(len(asked), 16)  # the log holds every ask
-        self.assertEqual(len(self.questions()), 1)
+        self.assertEqual(len(self.questions()), 4)
 
 
 if __name__ == "__main__":
