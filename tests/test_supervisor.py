@@ -4790,14 +4790,25 @@ class ClosedCardTest(Base):
                 self.assertEqual(self.runner.runs, [])
                 self.assertEqual([m for m in self.sent if KEY in m], [])
 
-    def test_a_closed_card_of_a_paused_project_goes_to_done_and_nothing_starts(self):
+    def test_a_closed_card_of_a_paused_project_stays_and_nothing_starts(self):
         self.store.pause_project("website")
-        self.closed("In review")
+        self.closed("Blocked")
         self.github.add(2, "Ready")
         self.cycle()
-        self.assertEqual(self.github.status(1), "Done")
+        self.assertEqual(self.github.status(1), "Blocked")
         self.assertEqual(self.github.status(2), "Ready")
+        self.assertEqual([e for e in self.events("decision") if e["decision"] == "closed_card"], [])
         self.assertEqual((self.runner.runs, self.runner.commands), ([], []))
+        self.store.resume_project("website")
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Done")
+
+    def test_a_closed_spec_card_stays_where_it_is(self):
+        self.closed("Blocked")
+        self.store.record("spec_created", task=KEY, project="website")
+        self.cycle()
+        self.assertEqual(self.github.status(1), "Blocked")
+        self.assertEqual([e for e in self.events("decision") if e["decision"] == "closed_card"], [])
 
     def test_a_merged_card_of_a_paused_project_waits_to_land(self):
         self.store.pause_project("website")

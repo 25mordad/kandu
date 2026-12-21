@@ -415,11 +415,12 @@ class Supervisor:
     def _close_closed_cards(self):
         """A card whose issue is closed goes to `Done` by itself, with a decision that says why.
 
-        It moves the card and starts nothing, so it covers every column, a paused project and a by-hand task too. Only
-        a card in `In progress` or `In review` of a project that runs, and a task picked and not finished yet, are left
-        to the loop, which ends the task. The issue's state is read from the copy, and the user is not told. A card with
-        an open PR stays where it is, and one whose PR merged lands instead (`_merged_elsewhere`), in a paused project
-        once it runs again."""
+        It moves the card and starts nothing, so it covers every column and a by-hand task too. A paused project's
+        cards are left where they are until it runs again. A card in `In progress` or `In review` that is not by hand,
+        a spec Kandu made and a task picked and not finished yet are left to the loop, which ends the task. The issue's
+        state is read from the copy, and the user is not told. A card with an open PR stays where it is, and one whose
+        PR merged lands instead (`_merged_elsewhere`).
+        """
         held = self.store.paused_projects()
         specs = tasks.specs(self.store)
         picked = {}
@@ -430,7 +431,9 @@ class Supervisor:
             key = f"{item.repo}#{item.number}"
             if item.status == DONE or key in specs or picked.get(key):
                 continue
-            if item.status in RESUMED and not item.by_hand and not project.paused and project.name not in held:
+            if project.paused or project.name in held:
+                continue  # a paused project's board is the user's until it runs again
+            if item.status in RESUMED and not item.by_hand:
                 continue
             if _can_start(self.github, item):
                 continue
