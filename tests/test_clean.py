@@ -629,6 +629,26 @@ class SweepTest(Base):
         self.runner.down.add("box")
         self.assertEqual(self.sweep(), {})
 
+    def test_a_machine_lost_during_the_sweep_holds_back_only_its_own_projects(self):
+        self.projects = [project("tool", "far", ["acme-org/tool", "acme-org/lib"]), project()]
+        self.folder("1-task")
+        self.close(1)
+        listed, folders = [], self.runner.kandu_folders
+
+        def lose_far(project, repo):
+            listed.append(repo)
+            if project.machine == "far":
+                raise RunnerError("ssh: connection lost")
+            return folders(project, repo)
+
+        self.runner.kandu_folders = lose_far
+        config = SimpleNamespace(projects=self.projects)
+        rows = clean.Sweeper(config, self.store, self.github, self.runner, since=SHIPPED, clock=lambda: NOW).run()
+        self.assertEqual(listed, ["acme-org/tool", REPO])  # the far machine's second repo is not tried
+        self.assertEqual([(r[0], r[1], r[3]) for r in rows],
+                         [("tool", "acme-org/tool", "the machine failed: ssh: connection lost"),
+                          ("website", REPO, REMOVED)])
+
     def test_the_summary_counts_each_outcome(self):
         rows = [("p", REPO, "a", REMOVED), ("p", REPO, "b", REMOVED), ("p", REPO, "c", clean.KEPT_OPEN_TASK)]
         self.assertEqual(clean.summary(rows), [f"   2  {REMOVED}", f"   1  {clean.KEPT_OPEN_TASK}"])
