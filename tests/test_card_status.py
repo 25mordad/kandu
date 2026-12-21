@@ -78,6 +78,9 @@ class StatusTest(unittest.TestCase):
     def test_a_task_held_by_the_queens_limit_says_which_run_it_waits_for(self):
         held = status(decision("queen_limit_waits", "its live_check run waits: the queen reached her daily token limit"))
         self.assertEqual((held["state"], held["why"], held["detail"]), ("fine", "queen_limit_waits", "live_check"))
+        deploy = status(decision("queen_limit_waits", "its deploy waits: the queen reached her daily token limit, so it "
+                                                      "runs once the day ends or the limit is raised"))
+        self.assertEqual((deploy["state"], deploy["why"]), ("fine", "queen_limit_deploy_waits"))
 
     def test_a_merge_held_by_a_fix_is_a_problem_then_stuck(self):
         once = status(review(), decision("merge_waits", "the PR has conflicts; CI is running"))

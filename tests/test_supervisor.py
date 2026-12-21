@@ -2256,6 +2256,17 @@ class QueenLimitLetsDecidedWorkThroughTest(Base):
         self.assertEqual(self.github.merges, [SHA1])
         self.assertEqual(self.github.status(1), "Done")
 
+    def test_a_merged_tasks_live_check_waits_and_starts_no_run(self):
+        self.github.add(1, "In review")
+        self.github.open_pr(REPO, 1, SHA1, state="MERGED")
+        self.store.record("deployed", task=KEY, project="website", run_id="r-x")  # deployed; its live check is next
+        self.queen_at_her_limit()
+        self.runner.runs.clear()
+        self.cycle()
+        self.assertEqual(self.runner.runs, [])
+        self.assertEqual([d["reason"].split(":")[0] for d in self.decisions("queen_limit_waits")],
+                         ["its live_check run waits"])
+
     def test_a_task_that_waits_is_told_once(self):
         self.reviewed_and_waiting()
         self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
