@@ -167,6 +167,12 @@ class ReadTest(Base):
         self._loop_stopped(1)
         self.assertEqual(self._yours(), (0, set()))
 
+    def test_a_task_with_no_card_in_the_copy_keeps_its_error(self):
+        self.github.board_items.return_value = [BoardItem(REPO, 1, "t", "u", "Done", ["agent"], "")]
+        self.store.record("decision", task=f"{REPO}#9", project="website", decision="internal_error", reason="boom")
+        flowers = self.get("/api/v1/state")[1]["flowers"]
+        self.assertNotEqual(flowers[f"{REPO}#9"]["status"]["state"], "fine")
+
     def test_a_task_whose_card_is_in_done_shows_no_stop_or_error(self):
         self.github.board_items.return_value = [BoardItem(REPO, 1, "t", "u", "Done", ["agent"], ""),
                                                 BoardItem(REPO, 2, "t", "u", "Blocked", ["agent"], "")]

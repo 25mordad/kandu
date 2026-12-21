@@ -574,23 +574,28 @@ class Api:
         return out
 
     def _open_marks(self, marks):
-        """The log's marks, with «waits for you» and a problem, error or stop kept only on a task that is still
-        open: its card on a board, not in `Done`, its issue not closed. A closed task needs nothing more, so it is
-        fine. Read from the copy, so it costs GitHub nothing; a reopened task gets its marks back from the log alone.
-        An unreadable copy leaves the log's marks as they are.
+        """The log's marks, with «waits for you» kept only on a task that is still open: its card on a board, not in
+        `Done`, its issue not closed. A problem, error or stop is dropped only where the copy shows the task ended,
+        its card in `Done` or its issue closed: a task with no card in the copy, such as one whose card was not read
+        yet, keeps it, so its trouble is not hidden. Read from the copy, so it costs GitHub nothing; a reopened task
+        gets its marks back from the log alone. An unreadable copy leaves the log's marks as they are.
         """
-        def needs_open(mark):
-            return mark["yours"] or mark["status"]["state"] != "fine"
-        if not any(needs_open(mark) for mark in marks.values()):
+        if not any(mark["yours"] or mark["status"]["state"] != "fine" for mark in marks.values()):
             return marks
         try:
-            open_tasks = {f"{i.repo}#{i.number}" for b in self._boards() for i in self.github.board_items(b)
-                          if i.status != DONE and not i.closed_at}
+            items = [i for b in self._boards() for i in self.github.board_items(b)]
         except GitHubError:
             return marks
-        return {task: mark | {"yours": False, "status": _status("fine") | {"cleaned": None}}
-                if needs_open(mark) and task not in open_tasks else mark
-                for task, mark in marks.items()}
+        open_tasks = {f"{i.repo}#{i.number}" for i in items if i.status != DONE and not i.closed_at}
+        ended = {f"{i.repo}#{i.number}" for i in items if i.status == DONE or i.closed_at} - open_tasks
+        out = {}
+        for task, mark in marks.items():
+            if mark["yours"] and task not in open_tasks:
+                mark = mark | {"yours": False}
+            if mark["status"]["state"] != "fine" and task in ended:
+                mark = mark | {"status": _status("fine") | {"cleaned": None}}
+            out[task] = mark
+        return out
 
     def _waits_for_you(self, marks):
         """How many open tasks wait for the user: those the log marks as theirs, and each open by-hand task, once.
