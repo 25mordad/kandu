@@ -602,7 +602,7 @@ class DashboardTest(Base):
 
 def load_config_from_examples():
     folder = Path(tempfile.mkdtemp())
-    shutil.copy(ROOT / "config.example" / "kandu.example.yaml", folder / "kandu.yaml")
+    copy_kandu_yaml(folder, folder / "backups")
     shutil.copy(ROOT / "config.example" / "projects.example.yaml", folder / "projects.yaml")
     try:
         return load_config(folder)

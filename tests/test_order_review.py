@@ -14,6 +14,7 @@ from kandu.config import load_config
 from kandu.dashboard import Api, dispatch
 
 from tests.test_mcp import CALLER, CALLS, McpBase, message
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OTHER = "planner"
@@ -247,7 +248,7 @@ class SettingTest(unittest.TestCase):
         from kandu.state import StateStore
         with tempfile.TemporaryDirectory() as folder:
             local = Path(folder)
-            shutil.copy(ROOT / "config.example" / "kandu.example.yaml", local / "kandu.yaml")
+            copy_kandu_yaml(local, local / "backups")
             shutil.copy(ROOT / "config.example" / "projects.example.yaml", local / "projects.yaml")
             config = load_config(local)
             self.assertIs(config.settings.mcp.order_review, False)

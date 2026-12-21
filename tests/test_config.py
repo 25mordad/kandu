@@ -9,6 +9,7 @@ from unittest import mock
 import yaml
 
 from kandu.config import NOTIFY_EVENTS, ROLES, ConfigError, load_config, main, set_parallel, set_project_model
+from tests.example_config import copy_kandu_yaml
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
 
@@ -18,7 +19,7 @@ class ConfigTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
 
     def edit(self, filename, change):
@@ -346,7 +347,7 @@ class SetParallelTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
 
     def text(self, name):
@@ -385,7 +386,7 @@ class SetProjectModelTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
 
     def text(self):
@@ -441,7 +442,7 @@ class MainTest(unittest.TestCase):
 
     def test_valid_config_prints_a_result_on_stdout(self):
         with tempfile.TemporaryDirectory() as tmp:
-            shutil.copy(EXAMPLES / "kandu.example.yaml", Path(tmp) / "kandu.yaml")
+            copy_kandu_yaml(Path(tmp), Path(tmp) / "backups")
             shutil.copy(EXAMPLES / "projects.example.yaml", Path(tmp) / "projects.yaml")
             code, out, _ = self.run_main(tmp)
         self.assertEqual(code, 0)

@@ -12,6 +12,7 @@ from kandu import add, bazras, config, dashboard, watchlist
 from kandu.config import ConfigError, load_config
 from kandu.runner import AgentResult
 from kandu.state import StateStore
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime(2026, 1, 2, 9, 0, tzinfo=timezone.utc)
@@ -164,7 +165,7 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         self.local = self.root / "local"
         self.local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
         self.store = StateStore(self.root / "state")
         self.logs = self.root / "logs"

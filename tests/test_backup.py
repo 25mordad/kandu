@@ -210,6 +210,7 @@ class ConfigTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
+        # the example itself is what these tests read; nothing here makes a backup
         shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
         self.path = self.local / "kandu.yaml"

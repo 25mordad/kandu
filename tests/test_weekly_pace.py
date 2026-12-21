@@ -6,6 +6,7 @@ from pathlib import Path
 
 from kandu.config import ClaudeLimits, ConfigError, load_config, set_pace_today, set_weekly_pace
 from kandu.usage import Usage, over_limit, pace
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 TZ = timezone(timedelta(hours=1))
@@ -58,7 +59,7 @@ class ConfigTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.local = Path(tmp.name)
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
 
     def test_the_switch_is_written_and_read_back(self):

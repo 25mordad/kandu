@@ -15,6 +15,7 @@ from kandu import dashboard, text, theme
 from kandu.config import ConfigError, load_config
 from tests.test_dashboard import Base
 from tests.test_looks import NODE, ROOT, Served, browser, chrome_profile
+from tests.example_config import copy_kandu_yaml
 
 SHIPPED = ROOT / "kandu" / "themes"
 HIVE = SHIPPED / "hive"
@@ -185,7 +186,7 @@ class ConfigTest(unittest.TestCase):
     def test_the_theme_must_be_a_folder_name(self):
         with tempfile.TemporaryDirectory() as tmp:
             local = Path(tmp)
-            shutil.copy(ROOT / "config.example" / "kandu.example.yaml", local / "kandu.yaml")
+            copy_kandu_yaml(local, local / "backups")
             shutil.copy(ROOT / "config.example" / "projects.example.yaml", local / "projects.yaml")
             choose(local, "../up")
             with self.assertRaises(ConfigError) as caught:

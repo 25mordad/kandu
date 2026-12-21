@@ -9,6 +9,7 @@ from unittest import mock
 
 from kandu import bug_report
 from kandu.github import GitHub, GitHubError
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 PUBLIC = "acme-org/kandu"
@@ -41,7 +42,7 @@ class Base(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=self.install, check=True)
         self.local = root / "local"
         self.local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
         (self.local / "private-words.txt").write_text("# my words\nZebracorn\n", encoding="utf-8")
 

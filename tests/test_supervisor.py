@@ -27,6 +27,7 @@ from kandu.usage import Usage, UsageError
 
 import tempfile as _tempfile
 from kandu import ghmeter as _ghmeter
+from tests.example_config import copy_kandu_yaml
 _ghmeter.LOG_DIR = Path(_tempfile.mkdtemp())  # the meter's lines stay out of state/
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "config.example"
@@ -347,7 +348,7 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         self.local = self.root / "local"
         self.local.mkdir()
-        shutil.copy(EXAMPLES / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(EXAMPLES / "projects.example.yaml", self.local / "projects.yaml")
         self.config = load_config(self.local)
         self.config.settings.supervisor.queen = False

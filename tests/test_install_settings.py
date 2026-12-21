@@ -14,6 +14,7 @@ from kandu.dashboard import Api, dispatch
 from kandu.github import GitHubError, reachable_owners
 from kandu.state import StateStore
 from tests.words import words
+from tests.example_config import copy_kandu_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 TOKEN = "secret-token"
@@ -53,7 +54,7 @@ class Base(unittest.TestCase):
         self.root = Path(tmp.name)
         self.local = self.root / "local"
         self.local.mkdir()
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", self.local / "kandu.yaml")
+        copy_kandu_yaml(self.local, self.local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", self.local / "projects.yaml")
         self.store = StateStore(self.root / "state")
         self.restarted = []
@@ -221,7 +222,7 @@ class PageTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         local = Path(tmp.name)
-        shutil.copy(ROOT / "config.example" / "kandu.example.yaml", local / "kandu.yaml")
+        copy_kandu_yaml(local, local / "backups")
         shutil.copy(ROOT / "config.example" / "projects.example.yaml", local / "projects.yaml")
         api = Api(load_config(local), StateStore(local / "state"), None, local / "logs", TOKEN, local_dir=local)
         self.install = dispatch(api, "GET", "/api/v1/state")[1]["install_settings"]
