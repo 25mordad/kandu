@@ -71,6 +71,7 @@ CUT_OFF_COUNTS_AFTER = 0.5  # a run cut off after this share of the cycle is a t
 START_MARGIN_MINUTES = 10  # no agent starts with less of the cycle left: it would only be cut off
 RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itself"
 USER_ANSWERS_ONE_WAY = "the user answers this project's one-way merges"  # why code refuses her yes to such a head
+HER_OWN_ASK = "only the user's answer settles it"  # ends why code refuses her yes to a head she asked the user about
 WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
 WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
 # Why code asks to drop a blocker that can never be done by itself.
@@ -2566,8 +2567,12 @@ class Supervisor:
         refused for the same reason is her going round: the task stops, and the user hears of it once."""
         if queen.waits_after_loop(events, task):
             return
-        # A head that waits for the user's yes already waits for them: no stop moves it to `Blocked`.
-        again = why != USER_ANSWERS_ONE_WAY and queen.refused_before(events, task, head, why)
+        # A head that waits for the user's answer already waits for them: no stop moves it to `Blocked`, and the
+        # same refusal is shown to her once, not once a cycle.
+        waits_for_user = why == USER_ANSWERS_ONE_WAY or why.endswith(HER_OWN_ASK)
+        again = queen.refused_before(events, task, head, why)
+        if waits_for_user and again:
+            return
         events.append(self.store.record("queen_refused", task=task, project=project.name, action="approve",
                                         head_sha=head, reason=why))
         if again:
@@ -2690,7 +2695,7 @@ class Supervisor:
             return why
         asked = queen.her_open_ask(queen.all_events(self.store), task, head)
         if asked is not None:
-            return f"you asked the user about this head at {asked['ts']}; only the user's answer settles it"
+            return f"you asked the user about this head at {asked['ts']}; {HER_OWN_ASK}"
         if not self.store.project_setting(project, "queen_answers_one_way"):
             asked = [q for q in questions.open_questions(self.store) if q["task"] == task]
             if reviewed["door"] != "two-way" or reviewed["wait_for_user"] or asked:

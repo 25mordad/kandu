@@ -1370,6 +1370,25 @@ class QueenTest(Base):
             self.assertEqual(refused, [f"approve of {REPO}#1: the user answers this project's one-way merges"])
         self.assertIsNone(self.store.last_event("loop_stopped"))
 
+    def test_a_repeated_yes_to_a_head_she_asked_the_user_about_does_not_stop_it(self):
+        self.answers_one_way()
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()
+        self.store.record("queen_decided", task=f"{REPO}#1", project="website", action="ask_user", note="Approve?")
+        for _ in range(3):
+            refused, _ = self.sup._carry_out([self.approve()], queen.all_events(self.store))
+            self.assertIn("you asked the user about this head", refused[0])
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+        self.assertEqual(self.github.status(1), self.github.items[0].status)
+        self.assertEqual(len(self.events("queen_refused")), 1)  # shown to her once, not once a cycle
+
+    def test_a_refusal_that_waits_for_the_user_is_logged_once(self):
+        self.github.open_pr(REPO, 1, SHA1)
+        self.reviewed()
+        for _ in range(3):
+            self.sup._carry_out([self.approve()], queen.all_events(self.store))
+        self.assertEqual(len(self.events("queen_refused")), 1)
+
     def test_her_steps_show_her_refused_yes_and_why(self):
         self.github.open_pr(REPO, 1, SHA1)
         self.reviewed(blockers=1)
