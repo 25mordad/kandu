@@ -449,6 +449,10 @@ class QueenStepsTest(Base):
         self.github.open_pr(REPO, 1, SHA1)
         self.sup._carry_out([self.step("rework", note="Run the full suite.", bring_base=True)], [])
         self.assertIs(self.events("queen_decided")[0]["bring_base"], True)
+        plain = {"type": "queen_decided", "task": KEY, "action": "rework", "note": "Again."}
+        steps = queen.steps_on(queen.all_events(self.store) + [plain], [KEY])[KEY]  # which rework brought the base
+        self.assertEqual(steps, [{"action": "rework", "note": "Run the full suite.", "bring_base": True},
+                                 {"action": "rework", "note": "Again."}])
         self.runner.on_push = lambda: self.github.prs[(REPO, 1)].update(headRefOid=SHA2)
         self.runner.steps = [self.reply_none(), lambda: '{"status": "pushed"}', report(SHA2), self.reply_none()]
         self.cycle()
