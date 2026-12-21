@@ -1,5 +1,56 @@
 # Changelog
 
+## 3.1.0 - 2026-12-21
+
+**Update required:** this release fixes bugs in earlier versions.
+
+### Features
+- Features from the contributor PR, each off by default (#330)
+
+### Fixes
+- Review a head again when evidence lands on the PR after a round that pushed nothing (#328)
+- Fixes from the contributor PR, with the review's corrections (#329)
+
+### Other
+- Keep the tests away from the real backup folder
+- Keep working when /usage answers without its limit lines
+- Record the end of a task merged or closed outside Kandu
+- Show a finished task as fine, not as stuck
+- Stop the queen's repeated yes to one head
+- Remove finished worktrees beside each copy
+- Ask a review that contradicts itself again
+- Move a closed card to Done from every column
+- Merge what the user approved at the queen's daily limit too
+- Leave a task alone while the queen's question on it waits
+- Send one text for the queen's question until the user acts
+- Let one unreadable blocker hold only its own card
+- Leave a task whose PR is open when its issue closes, and land one merged in a stopped column
+- Leave a paused project's closed cards where they are
+- Do not stop a task for the queen's repeated yes while it waits for the user
+- Keep Bazras's checkout out of the sweep, and let a locked folder hold back only itself
+- Hold a merged task's deploy at the queen's daily limit
+- Send the queen's question again the next day while it still waits
+- Say that a blocker's repo cannot be seen instead of calling its number nothing
+- Point every test copy of the example config at a backup folder of its own
+- Keep the trouble of a task whose card the copy does not hold
+- Name a deploy held at the queen's limit on its card, and test that no run starts there
+- Test a machine lost during the sweep of finished folders
+- Test when a look of the queen takes her question down
+- Leave a paused project's waiting task as it is when its issue closes
+- Give every agent run, test and session a memory ceiling, off by default
+- Let the queen order the base brought into a PR
+- Start the next cycle at once while work still waits, when turned on
+- Ask about tasks that already wait on each other
+- Move a card to another column by its issue's URL
+- Offer what can wait in one daily message, when turned on
+- Offer a watchdog for Kandu's own timers and dashboard
+- Read a long event log once for the dashboard
+- Keep the memory ceiling's watcher alive when the kernel kills a test at the ceiling
+- Ask the dashboard where it listens, not at a port changed since and not in use yet
+- Test that an unreadable copy keeps every task waiting
+- Test that the queen sees which rework brought the base in
+- Ask once about a link that two loops of waiting tasks share
+
 ## 3.0.0 - 2026-12-19
 
 ### Breaking
