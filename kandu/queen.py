@@ -412,6 +412,14 @@ def check_move(projects, github, task, on, n):
             raise MoveRefused(f"{on} is closed")
         if not waits_on(github, on, task):
             raise MoveRefused(f"{on} does not wait on {task}")
+    except GitHubError as e:
+        raise MoveRefused(f"an issue could not be read: {e}") from None
+    return criterion_of(github, task, n)
+
+
+def criterion_of(github, task, n):
+    """The text of criterion `n` of `task`'s issue; raises MoveRefused when it has none or cannot be read."""
+    try:
         criteria = criteria_list(github.issue_text(*_pair(task))["body"])
     except GitHubError as e:
         raise MoveRefused(f"an issue could not be read: {e}") from None

@@ -34,6 +34,17 @@ class TemplatesTest(unittest.TestCase):
             self.assertIn("the user's yes", text, path.name)
         self.assertIn("`prompts/to-spec.md`", (ROOT / ".claude" / "commands" / "kandu-to-issue.md").read_text(encoding="utf-8"))
 
+    def test_a_check_only_the_user_can_make_after_the_merge_goes_in_a_by_hand_task(self):
+        defining = (PROMPTS / "defining.md").read_text(encoding="utf-8")
+        rule = defining[defining.index("**After the merge.**"):defining.index("**Coverage.**")]
+        self.assertLess(defining.index("5. Write each issue"), defining.index("**After the merge.**"))
+        self.assertIn("by-hand task of its own (`--by-hand`) that names this one under `Blocked by`", rule)
+        self.assertIn("Finish when no criterion of a worked task needs what only the user has.", rule)
+        self.assertIn("steps 4 and 5 of defining.md", (PROMPTS / "order-review.md").read_text(encoding="utf-8"))
+        self.assertIn("starts \"After the merge:\"", (PROMPTS / "reviewer.md").read_text(encoding="utf-8"))
+        queen_text = (PROMPTS / "queen.md").read_text(encoding="utf-8")
+        self.assertIn("`new_task` with `by_hand: true` and `takes_criterion`", queen_text)
+
     def test_defining_proposes_a_chain_only_when_the_new_task_changes_the_same_code_as_an_open_one(self):
         text = (PROMPTS / "defining.md").read_text(encoding="utf-8")
         check = text.index("list the project's open tasks")

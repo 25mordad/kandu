@@ -2670,15 +2670,31 @@ class Supervisor:
         return None
 
     def _new_task(self, project, item, task, decision):
-        """She opens a task as the user would, held to every rule of a new task, in the same repo."""
+        """She opens a task as the user would, held to every rule of a new task, in the same repo. `by_hand` makes it
+        the user's own. `takes_criterion` makes it wait on the stopped task and moves that criterion to it, as her
+        `defer_criterion` does: the way to a check only the user can make once the task is merged and live."""
         fields = [decision[name] for name in ("priority", "kind", "size")]
+        takes, body = decision.get("takes_criterion"), decision["body"]
+        if takes is not None:
+            if decision.get("blocks"):
+                return "a task that takes a criterion waits on this one, so this one cannot wait on it"
+            try:
+                text = queen.criterion_of(self.github, task, takes)
+            except queen.MoveRefused as e:
+                return str(e)
+            body = queen.with_blocker(body, item.repo, task)
         try:
             url = tasks.create_task(self.config, self.github, project.name, item.repo, decision["title"],
-                                    decision["body"], self.local_dir, *fields, store=self.store)
+                                    body, self.local_dir, *fields, by_hand=decision.get("by_hand") is True,
+                                    store=self.store)
         except (TaskError, GitHubError) as e:
             return str(e)
         key = f"{item.repo}#{url.rsplit('/', 1)[-1]}"
         self.store.record("queen_opened", task=task, project=project.name, url=url)
+        if takes is not None:
+            queen.move_criterion(self.store, self.github, project.name, task, key, takes, text,
+                                 {task: (project, item)}, "queen")
+            return None
         if decision.get("blocks"):
             why = self._block_on(item, task, key)
             if why is not None:

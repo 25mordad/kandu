@@ -43,7 +43,7 @@ QUEEN_SCHEMA = {
             "type": "object", "required": ["task", "action", "note"], "additionalProperties": False, "properties": {
                 "task": {"type": "string"}, "action": {"enum": list(QUEEN_ACTIONS)}, "note": {"type": "string"},
                 "finding": {"type": "integer"}, "criterion": {"type": "integer"}, "head_sha": {"type": "string"}, "on": {"type": "string"},
-                "blocks": {"type": "boolean"}, "bring_base": {"type": "boolean"}, "proposal": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"},
+                "blocks": {"type": "boolean"}, "by_hand": {"type": "boolean"}, "takes_criterion": {"type": "integer"}, "bring_base": {"type": "boolean"}, "proposal": {"type": "string"}, "title": {"type": "string"}, "body": {"type": "string"},
                 **{name.lower(): {"enum": list(values)} for name, values in BOARD_FIELDS.items()}}}},
     },
     "required": ["brief", "decisions"],
@@ -480,6 +480,9 @@ def parse_queen_report(text):
         if decision["action"] == "new_task" and not all(isinstance(decision.get(name), str) and decision[name].strip()
                                                          for name in NEW_TASK_FIELDS):
             raise ReplyError(f"a new_task decision needs {', '.join(NEW_TASK_FIELDS)}")
+        if decision["action"] == "new_task" and "takes_criterion" in decision \
+                and type(decision["takes_criterion"]) is not int:
+            raise ReplyError("a new_task decision's takes_criterion is the criterion's number")
     return report
 
 

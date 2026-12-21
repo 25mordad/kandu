@@ -348,6 +348,18 @@ class QueenReportTest(unittest.TestCase):
             with self.assertRaises(agents.ReplyError):
                 agents.parse_queen_report(broken)
 
+    def test_a_new_task_takes_a_criterion_by_its_number(self):
+        fields = '"title": "t", "body": "b", "priority": "Low", "kind": "Chore", "size": "Small", '
+        text = ('{"brief": "b", "decisions": [{"task": "o/r#1", "action": "new_task", ' + fields +
+                '"by_hand": true, "takes_criterion": 5, "note": "n"}]}')
+        decision = agents.parse_queen_report(text)["decisions"][0]
+        self.assertEqual((decision["by_hand"], decision["takes_criterion"]), (True, 5))
+        properties = agents.QUEEN_SCHEMA["properties"]["decisions"]["items"]["properties"]
+        self.assertIn("takes_criterion", properties)
+        self.assertIn("by_hand", properties)
+        with self.assertRaises(agents.ReplyError):
+            agents.parse_queen_report(text.replace('"takes_criterion": 5', '"takes_criterion": "5"'))
+
     def test_she_is_told_each_limited_step_and_its_limit(self):
         prompt = agents.queen_prompt([], [], {}, 3, "en", "2026-01-01")
         self.assertIn("`defer_criterion`", prompt[prompt.index("## This look"):prompt.index("## Projects")])

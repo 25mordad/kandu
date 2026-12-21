@@ -12,7 +12,7 @@ Turn the interview into a spec issue. Do not interview again: write what is sett
    - `Kind`: `Bug` for a task that mends broken behavior, `Feature` otherwise.
    - `Size`: by the scale of step 4 of `prompts/defining.md`, from its acceptance criteria and changed files; a `Large` task is split.
    - `Deadline`: none.
-   - by hand: no.
+   - by hand: no, except a check after the merge, which step 5 of `prompts/defining.md` puts in a by-hand task of its own.
    - tokens: no, since building a feature takes none.
 
    Finish when every task has every field, every user story of the request belongs to a task, and every choice you made yourself is noted.

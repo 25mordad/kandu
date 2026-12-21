@@ -6082,6 +6082,44 @@ class DeferCriterionTest(Base):
         self.cycle()
         self.assertEqual((sizing.criteria_list(self.body(1)), sizing.criteria_list(self.body(4))), (SIX[:5], self.LAST + [self.MOVED]))
 
+    def check_by_hand(self, takes=6, **more):
+        """Her `new_task` that opens a by-hand task for the user's check after the merge, and takes a criterion."""
+        made = []
+
+        def create_issue(repo, title, body, by_hand=False, **kwargs):
+            number = 10 + len(made)
+            made.append(by_hand)
+            self.github.add(number, status="Backlog", labels=("by-hand",) if by_hand else ("agent",), body=body)
+            return f"https://github.com/{repo}/issues/{number}"
+        self.github.create_issue = create_issue
+        body = "\n\n".join(f"## {s}\n- [ ] The user opens the live page." for s in tasks.required_sections()
+                           if s != "Blocked by")
+        decision = {"task": KEY, "action": "new_task", "title": "Check the form on the live site", "body": body,
+                    "priority": "Low", "kind": "Chore", "size": "Small", "by_hand": True, "takes_criterion": takes,
+                    "note": "Only the user, signed in, can see the form on the live site.", **more}
+        return self.sup._carry_out([decision], queen.all_events(self.store))[0], made
+
+    def test_a_by_hand_task_she_opens_waits_on_the_task_and_takes_a_criterion_only_the_user_can_check_live(self):
+        refused, made = self.check_by_hand()
+        self.assertEqual(refused, [])
+        self.assertEqual(made, [True])
+        self.assertIn("## Blocked by\n#1", self.body(10))
+        self.assertIn(self.MOVED, sizing.criteria_list(self.body(10)))
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX[:5])
+        self.assertEqual([(e["on"], e["by"]) for e in self.events("criterion_moved")], [(f"{REPO}#10", "queen")])
+        self.assertEqual(self.github.status(1), "In review")
+
+    def test_a_task_that_takes_a_criterion_cannot_also_block_the_task(self):
+        refused, made = self.check_by_hand(blocks=True)
+        self.assertIn("cannot wait on it", refused[0])
+        self.assertEqual(made, [])
+        self.assertEqual(sizing.criteria_list(self.body(1)), SIX)
+
+    def test_a_criterion_the_task_lacks_opens_no_task(self):
+        refused, made = self.check_by_hand(takes=9)
+        self.assertEqual(refused, [f"new_task of {KEY}: its issue has no criterion 9"])
+        self.assertEqual(made, [])
+
     def test_it_has_a_limit_per_task(self):
         self.config.settings.supervisor.queen_max_retries = 1
         self.assertEqual(self.defer(), [])

@@ -22,6 +22,9 @@ Evidence you produce counts more than what the PR says about itself.
 ## Deferred
 A criterion that only one task under "Tasks that wait on this one" can meet, such as one that needs what that task builds: judge it `deferred` and name that task in `to`, as `owner/repo#12`. It needs no blocker. Code moves it to that task, marked as carried from this one, only when that task is open and waits on this one; otherwise code makes it not met, with a blocker saying why. A criterion this PR could meet is never deferred.
 
+## After the merge
+A criterion whose evidence no agent can produce before the merge: it needs the user's own signed-in account, a phone, or the live service after the user's restart, or the repo rules forbid running it. With no task to defer it to, judge it `not_shown` with a blocker that starts "After the merge:", says what only the user can see, and what you checked in its place. The queen moves it to a by-hand task. Anything a dev server, the tests or a read-only call can show is never this.
+
 ## Blockers
 - a logic bug that breaks production
 - a security hole: auth bypass, injection, an exposed secret, an open redirect

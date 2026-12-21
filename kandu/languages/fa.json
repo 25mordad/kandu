@@ -933,6 +933,7 @@
   "queen's rework": "کار دوباره به دستور {{queen}}",
   "queen's check": "بررسی به دستور {{queen}}",
   "it is Done": "تسک تمام شده است",
+  "a task that takes a criterion waits on this one, so this one cannot wait on it": "تسکی که معیاری را می‌گیرد منتظر این تسک است، پس این تسک نمی‌تواند منتظر آن بماند",
   "its issue is closed: only the user can reopen it": "issue آن بسته است و فقط کاربر می‌تواند دوباره بازش کند",
   "its issue is closed": "issue آن بسته است",
   "card_stuck": "کارت گیر کرده: کندو نمی‌تواند رویش کار کند",
