@@ -221,6 +221,12 @@ class AnsweredTest(QueueBase):
         self.cards = [c for c in self.cards if c.number != 1]
         self.assertEqual(self.kinds(), [])
 
+    def test_an_unreadable_copy_keeps_every_task_waiting_rather_than_hide_one(self):
+        self.ask_split(1)
+        self.cards = [c for c in self.cards if c.number != 1]
+        self.github.board_items.side_effect = GitHubError("no copy")
+        self.assertEqual([k for k, _ in self.kinds()], ["split"])
+
     def test_the_same_open_question_is_not_sent_again(self):
         for _ in range(3):
             self.queen_asks(1, "Which way?")
