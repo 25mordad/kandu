@@ -452,7 +452,7 @@ class Supervisor:
 
         Its last outcome is `blocked`, `needs_info` or `failed`, and nothing picked it up since. It ends as
         `closed_while_waiting`, with a decision that says why, so its questions go; its card, if on a board and not
-        in `Done`, moves there. It ends in a paused project too, as it starts nothing. The user is not told and the
+        in `Done`, moves there. A paused project's task is left as it is until the project runs again. The user is not told and the
         issue gets no comment. A task whose own PR is open or merged is not ended here: `_record_ends_elsewhere` records its end, or it lands (`_merged_elsewhere`)."""
         waiting = {}
         for event in queen.all_events(self.store):
@@ -461,12 +461,15 @@ class Supervisor:
             elif event["type"] in ("task_picked", "user_resumed"):
                 waiting.pop(event.get("task"), None)
         projects = {project.name: project for project in self.config.projects}
+        held = self.store.paused_projects()
         cards = {f"{item.repo}#{item.number}": (project, item)
                  for project, item in _registered_items(self.config, self.github, (), paused_too=True)}
         for key, finished in waiting.items():
             project = projects.get(finished["project"])
             if finished["outcome"] not in WAITING_OUTCOMES or project is None:
                 continue
+            if project.paused or project.name in held:
+                continue  # a paused project's board is the user's until it runs again
             repo, number = key.rsplit("#", 1)
             try:
                 if self.github.issue_closure(repo, int(number)) is None:

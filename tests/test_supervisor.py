@@ -5015,13 +5015,17 @@ class ClosedWhileWaitingTest(Base):
         self.assertEqual(self.ended(), [])
         self.assertEqual(self.decisions("closed_while_waiting"), [])
 
-    def test_a_paused_projects_task_ends_too_and_nothing_runs(self):
+    def test_a_paused_projects_task_waits_for_the_project_to_run_again(self):
         self.waiting("blocked")
         self.store.pause_project("website")
         self.close_issue()
         self.cycle()
-        self.assert_ended_quietly()
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.github.status(1), "Blocked")
         self.assertEqual((self.runner.runs, self.runner.commands), ([], []))
+        self.store.resume_project("website")
+        self.cycle()
+        self.assert_ended_quietly()
 
     def test_a_task_already_ended_is_not_ended_again(self):
         self.github.add(1, "Blocked")
