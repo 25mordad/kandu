@@ -46,6 +46,8 @@ RESUMED = (IN_PROGRESS, IN_REVIEW)
 MERGEABLE = ("approved", "approved_with_notes")
 END_CHECK_MERGES = 2  # This many merges in a project in one cycle earn a check of the whole project.
 LANDING_FAILED = ("deploy_failed", "live_check_failed")
+# Columns a stopped task waits in. Its PR merged by hand there, it lands like any merged task (`_merged_elsewhere`).
+STOPPED_HERE = (BLOCKED, NEEDS_INFO, NEEDS_SPLIT, TECHNICAL_DEBT)
 CLOSED_WHILE_WAITING = "closed_while_waiting"
 WAITING_OUTCOMES = ("blocked", "needs_info", "failed")  # a task stopped on these waits for the user
 READ_ROLES = {"splitter": READ_TOOLS}  # roles that only read and answer; every other task role does the work
@@ -386,19 +388,20 @@ class Supervisor:
                 and queen.pending_step(events, f"{item.repo}#{item.number}") is not None]
 
     def _merged_elsewhere(self, tasks):
-        """Tasks in `Ready`, `In progress`, `In review` or `Blocked` whose PR merged and that `tasks` does not hold.
+        """Tasks in `Ready`, `In progress`, `In review` or a column a stopped task waits in (`STOPPED_HERE`) whose PR
+        merged and that `tasks` does not hold.
 
-        A `Ready` card whose issue is already closed is not read as a task to start, and a `Blocked` one is not read
-        at all, yet each lands like any merged task. A `Blocked` card whose deploy or live check failed stays for a
-        person to look at."""
+        A `Ready` card whose issue is already closed is not read as a task to start, and a stopped one is not read at
+        all, yet each lands like any merged task, deploy and all. A stopped card whose deploy or live check failed
+        stays for a person to look at."""
         finished = {e["task"]: e["outcome"] for e in queen.all_events(self.store) if e["type"] == "task_finished"}
         have = {task.key for task in tasks}
         found = []
         for project, item in self._board_items():
             key = f"{item.repo}#{item.number}"
-            if item.status not in (READY, *RESUMED, BLOCKED) or key in have:
+            if item.status not in (READY, *RESUMED, *STOPPED_HERE) or key in have:
                 continue
-            if item.status == BLOCKED and finished.get(key) in LANDING_FAILED:
+            if item.status in STOPPED_HERE and finished.get(key) in LANDING_FAILED:
                 continue
             pr = self.github.find_pr(item.repo, item.number)
             if pr is not None and pr["state"] == "MERGED":
@@ -2175,10 +2178,11 @@ class Supervisor:
         card whose PR a person merged. Only `_drive` records an end otherwise, so the task would keep its open
         questions and its marks.
 
-        By the copy alone, once per cycle. Its own PR merged: `merged`. Its issue closed any other way: `replaced` or
-        `issue_closed`, by the rules of `_closed_elsewhere`. A person ended it, so Kandu comments nowhere, moves no card
-        and closes no PR. A card Kandu drives (`_board_tasks`, `_sent_on`) is left to `_drive`, which lands a merged
-        task with its deploy."""
+        By the copy alone, once per cycle. Its own PR merged: `merged`. Its issue closed while it has no open PR:
+        `replaced` or `issue_closed`, by the rules of `_closed_elsewhere`. A task whose own PR is still open is not
+        ended: the PR may still merge. A person ended it, so Kandu comments nowhere, moves no card and closes no PR. A
+        card Kandu drives (`_board_tasks`, `_sent_on`) is left to `_drive`, and so is a merged one in a column a
+        stopped task waits in: `_merged_elsewhere` lands it with its deploy."""
         events = queen.all_events(self.store)
         last = {e["task"]: e for e in events if e["type"] == "task_finished"}
         open_ = {key: e for key, e in last.items() if e["outcome"] not in queen.ENDED}
@@ -2194,9 +2198,11 @@ class Supervisor:
             repo, number = key.rsplit("#", 1)
             pr = self.github.copied_pr_of(repo, int(number))
             if pr is not None and pr["state"] == "MERGED":
-                if columns.get(key) == BLOCKED:
+                if columns.get(key) in STOPPED_HERE:
                     continue  # `_merged_elsewhere` lands it, deploy and all
                 outcome = "merged"
+            elif pr is not None and pr["state"] == "OPEN":
+                continue  # its PR may still merge; the user decides what the closed issue means
             else:
                 closed = self.github.copied_closure(repo, int(number))
                 if closed is None:

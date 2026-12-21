@@ -4901,15 +4901,14 @@ class ClosedWhileWaitingTest(Base):
         self.cycle()
         self.assert_ended_quietly()
 
-    def test_a_task_whose_own_pr_is_open_ends_as_closed_outside_kandu_and_keeps_its_card_and_pr(self):
+    def test_a_task_whose_own_pr_is_open_is_not_ended_and_keeps_its_card_and_pr(self):
         self.waiting("blocked")
         self.github.open_pr(REPO, 1, SHA1)
         self.close_issue()
         self.cycle()
-        self.assertEqual(self.ended(), [])  # `_record_ends_elsewhere` ends it
-        self.assertEqual(self.events("task_finished")[-1]["outcome"], "issue_closed")
+        self.assertEqual(self.ended(), [])
+        self.assertEqual(self.events("task_finished")[-1]["outcome"], "blocked")  # its PR may still merge
         self.assertEqual((self.github.status(1), self.github.prs[(REPO, 1)]["state"]), ("Blocked", "OPEN"))
-        self.assertEqual(questions.open_questions(self.store), [])
 
     def test_a_task_whose_issue_is_open_is_left_as_it_is(self):
         self.waiting("blocked")
@@ -4993,21 +4992,46 @@ class EndedOutsideKanduTest(Base):
         self.cycle()
         self.assertEqual(len(self.events("task_finished")), 2)  # its end is recorded once
 
-    def test_an_issue_a_person_closed_ends_the_task_as_issue_closed_and_leaves_the_pr(self):
+    def test_an_issue_a_person_closed_with_its_pr_closed_ends_the_task_as_issue_closed(self):
+        self.store.record("task_finished", task=KEY, project="website", outcome="approved")  # not one that waits
+        self.github.prs[(REPO, 1)]["state"] = "CLOSED"
         self.closed_by_a_person()
         self.cycle()
         self.assertEqual(self.outcome(), "issue_closed")
         self.assertEqual(questions.open_questions(self.store), [])
-        self.assertEqual(self.github.prs[(REPO, 1)]["state"], "OPEN")
         self.assertEqual((self.github.status(1), self.github.issue_comments), ("Done", []))
 
+    def test_an_issue_closed_while_its_pr_is_open_does_not_end_the_task(self):
+        self.closed_by_a_person(status="Blocked")
+        self.cycle()
+        self.assertEqual(self.outcome(), "blocked")
+        self.assertEqual(self.ended_elsewhere(), [])
+        self.assertEqual((self.github.prs[(REPO, 1)]["state"], self.github.status(1)), ("OPEN", "Blocked"))
+        self.assertEqual(len(questions.open_questions(self.store)), 2)
+
     def test_an_issue_another_merged_pr_completed_ends_the_task_as_replaced(self):
+        self.store.record("task_finished", task=KEY, project="website", outcome="approved")  # not one that waits
+        self.github.prs[(REPO, 1)]["state"] = "CLOSED"
         self.github.closures[(REPO, 1)] = {"reason": "COMPLETED", "by": {"repo": REPO, "number": 9, "merged": True}}
         self.closed_by_a_person(status="Blocked")
         self.cycle()
         self.assertEqual(self.outcome(), "replaced")
-        self.assertEqual((self.github.prs[(REPO, 1)]["state"], self.github.status(1)), ("OPEN", "Blocked"))
+        self.assertEqual((self.github.prs[(REPO, 1)]["state"], self.github.status(1)), ("CLOSED", "Done"))
         self.assertEqual(self.github.issue_comments, [])
+
+    def test_a_pr_merged_by_hand_while_its_card_waits_in_needs_info_lands_with_its_deploy(self):
+        for column in ("Needs info", "Needs split", "Technical debt"):
+            with self.subTest(column=column):
+                self.setUp()
+                deploy = self.config.projects[0].deploy.command
+                self.config.projects[0].deploy.live_url = ""
+                self.github.set_status(None, f"https://github.com/{REPO}/issues/1", column)
+                self.github.prs[(REPO, 1)]["state"] = "MERGED"
+                self.cycle()
+                self.assertEqual(self.outcome(), "merged")
+                self.assertIn((deploy, True), self.runner.commands)
+                self.assertEqual(self.ended_elsewhere(), [])
+                self.assertEqual(self.github.status(1), "Done")
 
     def test_an_open_task_still_blocked_is_left_as_it_is(self):
         self.cycle()
