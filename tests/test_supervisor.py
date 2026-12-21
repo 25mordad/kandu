@@ -5561,6 +5561,13 @@ class BlockerLoopTest(Base):
         self.cycle()
         self.assertEqual(self.found(), [(KEY, f"{REPO}#2")])
 
+    def test_two_loops_that_share_a_link_ask_about_it_once(self):
+        self.blocked(1, 2)
+        self.blocked(2, 1, 3)
+        self.blocked(3, 1)
+        self.cycle()
+        self.assertEqual(self.found(), [(KEY, f"{REPO}#2")])
+
     def test_a_chain_is_no_loop(self):
         self.blocked(1, 2)
         self.blocked(2, 3)

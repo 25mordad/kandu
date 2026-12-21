@@ -367,9 +367,12 @@ class Supervisor:
         only and costs no agent run, so it does not need `queen_drop_blockers`."""
         cards = [(project, item) for project, item in self._board_items() if not item.closed_at]
         projects = {f"{item.repo}#{item.number}": project.name for project, item in cards}
-        events = queen.all_events(self.store)
+        events, asked = queen.all_events(self.store), set()
         for loop in loops.loops_among([item for _, item in cards]):
             task, blocker = loops.offer(loop)
+            if (task, blocker) in asked:
+                continue  # two loops that share this link: one question frees both
+            asked.add((task, blocker))
             if queen.drop_answer(events, task, blocker) != "blocker_drop_asked":
                 self.store.record("blocker_drop_asked", task=task, project=projects[task], blocker=blocker,
                                   reason=f"these tasks wait on each other for good: {' -> '.join(loop)}")
