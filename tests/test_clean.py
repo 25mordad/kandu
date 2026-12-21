@@ -606,6 +606,15 @@ class SweepTest(Base):
         self.assertEqual(found, {"end-check-review": clean.KEPT_RECENT, "main-check-review": REMOVED,
                                  "deploy-review": clean.KEPT_NOT_KANDUS})
 
+    def test_bazras_checkout_is_never_swept(self):
+        self.folder("bazras-review", used=NOW - 90 * DAY)
+        self.assertEqual(self.sweep(since=None), {"bazras-review": clean.KEPT_NOT_KANDUS})
+        self.assertEqual(self.runner.asked, [])
+
+    def test_a_folder_named_like_a_kanduban_with_no_real_time_stays(self):
+        self.folder("kanduban-20261399-999999")
+        self.assertEqual(self.sweep(since=None), {"kanduban-20261399-999999": clean.KEPT_NOT_KANDUS})
+
     def test_a_stray_folder_or_one_that_is_no_worktree_stays(self):
         self.folder("design-notes")
         self.folder("4-task", worktree=False)
@@ -623,6 +632,47 @@ class SweepTest(Base):
     def test_the_summary_counts_each_outcome(self):
         rows = [("p", REPO, "a", REMOVED), ("p", REPO, "b", REMOVED), ("p", REPO, "c", clean.KEPT_OPEN_TASK)]
         self.assertEqual(clean.summary(rows), [f"   2  {REMOVED}", f"   1  {clean.KEPT_OPEN_TASK}"])
+
+
+class CommandTest(unittest.TestCase):
+    """`python -m kandu.clean` never removes beside a cycle: it takes the supervisor's lock or stops."""
+
+    def run_main(self, root, *args):
+        import fcntl, io, sys
+        from unittest import mock
+        store = StateStore(Path(root) / "state")
+        sweeper = mock.Mock()
+        sweeper.run.return_value = []
+        with mock.patch.object(sys, "argv", ["clean", *args]), \
+                mock.patch("kandu.config.load_config", return_value=SimpleNamespace(projects=[])), \
+                mock.patch("kandu.mirror.open_github"), mock.patch("kandu.runner.Runner"), \
+                mock.patch("kandu.state.StateStore", return_value=store), \
+                mock.patch.object(clean, "Sweeper", return_value=sweeper), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err, \
+                mock.patch("sys.stdout", new_callable=io.StringIO):
+            return clean.main(), err.getvalue(), sweeper, store
+
+    def test_it_refuses_while_a_cycle_holds_the_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "state").mkdir()
+            with open(Path(root) / "state" / "supervisor.lock", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                code, err, sweeper, _ = self.run_main(root)
+            self.assertEqual(code, 1)
+            self.assertIn("a cycle is running", err)
+            sweeper.run.assert_not_called()
+
+    def test_it_sweeps_when_no_cycle_runs_and_a_dry_run_needs_no_lock(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as root:
+            code, _, sweeper, _ = self.run_main(root)
+            self.assertEqual((code, sweeper.run.call_count), (0, 1))
+            (Path(root) / "state").mkdir(exist_ok=True)
+            with open(Path(root) / "state" / "supervisor.lock", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                code, _, sweeper, _ = self.run_main(root, "--dry-run")
+            self.assertEqual((code, sweeper.run.call_count), (0, 1))
 
 
 class StartMarkerTest(unittest.TestCase):

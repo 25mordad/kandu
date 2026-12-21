@@ -41,10 +41,11 @@ FLIGHT_QUIET = "its PR was merged and nothing was written in the session for 120
 # The sweep's folders, by name: a task's (its worker's worktree `<N>-<slug>` and its checkouts `<N>-<slug>-review`,
 # `check-<N>-review`, `size-<N>-review`), a Kanduban's (`kanduban-<UTC stamp>`), and the checkouts each project's
 # checks share and make again when they need one. A deploy's checkout is not among them: what a deploy started may
-# run from it.
+# run from it. Bazras's is not either: it runs in a process of its own, which takes neither the cycle's lock nor
+# this command's.
 TASK_FOLDER = re.compile(r"(?:(?:check|size)-(\d+)-review|(\d+)-[A-Za-z0-9-]+)")
 KANDUBAN_FOLDER = re.compile(r"kanduban-(\d{8}-\d{6})")
-SHARED_CHECKOUTS = ("end-check-review", "live-check-review", "main-check-review", "bazras-review")
+SHARED_CHECKOUTS = ("end-check-review", "live-check-review", "main-check-review")
 UNUSED_DAYS = 14
 KEPT_OPEN_TASK = "its task is open"
 KEPT_TASK_UNREAD = "its task could not be read"
@@ -267,7 +268,10 @@ class Sweeper:
         if found:
             if _open(self.store, kanduban_key(project.name)):
                 return None, KEPT_KANDUBAN, None
-            made = datetime.strptime(found.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+            try:
+                made = datetime.strptime(found.group(1), "%Y%m%d-%H%M%S").replace(tzinfo=timezone.utc).timestamp()
+            except ValueError:  # named like a Kanduban's, but no time Kandu wrote
+                return None, KEPT_NOT_KANDUS, None
             return None, self._later(made), None
         if name in SHARED_CHECKOUTS:
             used = folder.get("used")

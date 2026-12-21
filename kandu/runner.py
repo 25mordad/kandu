@@ -52,6 +52,7 @@ KEPT_UNCOMMITTED = "it has changes that are not committed"
 KEPT_UNPUSHED = "it has commits that are neither in the merged PR nor on GitHub"
 KEPT_NOT_WORKTREE = "it is not a worktree of this copy"
 KEPT_CHECKED_OUT = "it is checked out in a folder that stays"
+KEPT_REFUSED = "git refused to remove it, as for a locked worktree"
 WOULD_REMOVE = "would be removed"  # what a dry run says of a folder that would go
 
 
@@ -556,8 +557,10 @@ class Runner:
             return KEPT_UNPUSHED
         if dry_run:
             return WOULD_REMOVE
-        # Forced only so that ignored files go with it: everything that counts was checked above.
-        host.check(["git", "worktree", "remove", "--force", directory], cwd=path)
+        # Forced only so that ignored files go with it: everything that counts was checked above. One forced
+        # removal leaves a locked worktree alone; that folder stays, and the others still go.
+        if host.run(["git", "worktree", "remove", "--force", directory], cwd=path).returncode != 0:
+            return KEPT_REFUSED
         return REMOVED
 
     def kandu_folders(self, project, repo):
@@ -583,7 +586,9 @@ class Runner:
 
     @staticmethod
     def _last_moved(host, directory):
-        """When the worktree's HEAD last moved, from its reflog: each checkout writes there, even of the same commit."""
+        """When the worktree's HEAD last moved, from its reflog. A checkout of the commit it is already on writes
+        nothing there, so a checkout whose base did not move reads as unused; each check makes it again when it
+        needs it."""
         result = host.run(["git", "log", "-g", "-1", "--date=unix", "--format=%gd", "HEAD"], cwd=directory)
         found = re.search(r"@\{(\d+)\}", result.stdout or "")
         return int(found.group(1)) if result.returncode == 0 and found else None

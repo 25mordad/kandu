@@ -12,7 +12,7 @@ from unittest import mock
 
 from kandu import ghmeter
 from kandu.config import Config, Machine, Project, Setup
-from kandu.runner import (READ_TOOLS, WORK_TOOLS, KEPT_CHECKED_OUT, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, WOULD_REMOVE, Host, LocalWork, Runner,
+from kandu.runner import (READ_TOOLS, WORK_TOOLS, KEPT_CHECKED_OUT, KEPT_REFUSED, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, WOULD_REMOVE, Host, LocalWork, Runner,
                           RunnerError, SCOPE_PROBE, Unreachable, child_env, final_result, repo_path)
 
 import tempfile as _tempfile
@@ -858,6 +858,14 @@ class CleanTaskTest(GitCase):
                                  ("branch", "kandu/1-a", KEPT_CHECKED_OUT)])
         self.assertTrue((self.worktree / "new.txt").exists())
         self.assertFalse(self.review.exists())
+
+    def test_a_locked_worktree_stays_and_the_others_still_go(self):
+        git("worktree", "lock", str(self.review), cwd=self.copy)
+        found = self.clean()
+        self.assertIn(("folder", "1-a-review", KEPT_REFUSED), found)
+        self.assertIn(("folder", "1-a", REMOVED), found)
+        self.assertTrue(self.review.exists())
+        self.assertFalse(self.worktree.exists())
 
     def test_a_commit_not_in_the_pr_and_not_pushed_keeps_the_folder(self):
         (self.worktree / "later.txt").write_text("later")
