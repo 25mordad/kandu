@@ -27,8 +27,8 @@ from pathlib import Path
 from . import agents, clean, debt, intake, loops, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
 from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, load_config
 from .flights import Flights
-from .github import (BLOCKER_MISSING, BLOCKER_PR_CLOSED, BREAKING_LABEL, TOKENS_LABEL, GitHubError, blocker_is_done,
-                     blocker_state, blockers_in, branch_for, task_blockers, transient)
+from .github import (BLOCKER_MISSING, BLOCKER_PR_CLOSED, BLOCKER_UNSEEN, BREAKING_LABEL, TOKENS_LABEL, GitHubError,
+                     blocker_is_done, blocker_state, blockers_in, branch_for, task_blockers, transient)
 from .mirror import open_github
 from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_LIMIT, TESTS_FAIL_IN, WEEKLY_LIMIT,
                      limit_of, notifier_for)
@@ -76,6 +76,8 @@ WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
 WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
 # Why code asks to drop a blocker that can never be done by itself.
 ENDLESS_BLOCKER = {BLOCKER_MISSING: "no issue or PR has this number, so the task would wait for ever",
+                   BLOCKER_UNSEEN: "Kandu cannot see its repo: it does not exist, or it is private and the token has "
+                                   "no access to it, so the task would wait for ever",
                    BLOCKER_PR_CLOSED: "it is a PR closed without a merge, so the task would wait for ever"}
 WAITS_FOR_TEST_RUN = waits.TEST_RUN_BUSY
 ROOT = Path(__file__).resolve().parent.parent

@@ -5,7 +5,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 
 from kandu.config import Board
-from kandu.github import BoardItem, GitHubError, Missing
+from kandu.github import BoardItem, GitHubError, Missing, RepoMissing
 from kandu.mirror import PUSH_SETTLE_TRIES, FRESH_SECONDS, MISSING_CARD_TRIES, MISSING_SECONDS, REPO_EVERY_SECONDS, Mirror
 from kandu.state import StateStore
 from kandu.sync import BOARD_EVERY_SECONDS, sync
@@ -290,7 +290,7 @@ class MirrorTest(unittest.TestCase):
         self.assertNotIsInstance(seen.exception, Missing)
         self.says = "gh api graphql: Could not resolve to a Repository with the name 'acme/app'."
         for read in (self.mirror.issue_is_open, self.mirror.pr, self.mirror.issue_is_open):
-            with self.assertRaises(Missing):
+            with self.assertRaises(RepoMissing):  # a Missing that names the repo, which may only be out of sight
                 read(REPO, 99)
         self.assertEqual(self.names(), ["read_repo", "read_repo"])
 

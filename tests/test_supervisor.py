@@ -19,7 +19,7 @@ from kandu import agents, command, dashboard, merge, notify, queen, questions, r
 from kandu.config import NOTIFY_EVENTS, Rules, load_config
 from kandu.flights import Flights, task_key
 from kandu.notify import Notifier
-from kandu.github import BoardItem, GitHubError, Missing, is_breaking
+from kandu.github import BoardItem, GitHubError, Missing, RepoMissing, is_breaking
 from kandu.runner import WORK_TOOLS, AgentResult, LocalWork, RunnerError, Unreachable
 from kandu.state import StateStore
 from kandu.supervisor import CycleStop, Supervisor, read_tasks
@@ -76,6 +76,7 @@ class FakeGitHub:
         self.opened = []
         self.bodies = []
         self.not_issues = set()  # each (repo, number) that is a PR, or nothing at all
+        self.unseen_repos = set()  # repos GitHub answers for as if they did not exist
         self.trouble = set()  # each (repo, number) whose read fails on its way to GitHub
 
     def add(self, number, status="Ready", repo=REPO, labels=("agent",), body="", priority="Medium", size="Small", deadline="",
@@ -140,6 +141,8 @@ class FakeGitHub:
     def issue_is_open(self, repo, number):
         if (repo, number) in self.trouble:
             raise GitHubError("gh api graphql: HTTP 502")
+        if repo in self.unseen_repos:
+            raise RepoMissing(f"{repo}: no such repo, or one the token cannot see")
         if (repo, number) in self.not_issues:
             raise Missing(f"{repo}#{number}: no such issue")
         return (repo, number) in self.open_issues
@@ -1066,6 +1069,16 @@ class BlockerKindTest(Base):
         self.assertEqual(self.asks(), [(KEY, "website", self.BLOCKER)])
         self.assertIn("no issue or PR", self.events("blocker_drop_asked")[0]["reason"])
         self.assertEqual([a["blocker"] for a in queen.drop_asks(queen.all_events(self.store))], [self.BLOCKER])
+
+    def test_a_blocker_in_a_repo_kandu_cannot_see_says_so_when_it_asks(self):
+        hidden = "acme/private-lib"
+        self.github.unseen_repos.add(hidden)
+        self.github.items[0].body = f"## Blocked by\n{hidden}#5\n"
+        self.cycle()
+        self.assertEqual((self.runner.runs, self.github.status(1)), ([], "Ready"))
+        reason = self.events("blocker_drop_asked")[0]["reason"]
+        self.assertIn("cannot see its repo", reason)
+        self.assertNotIn("no issue or PR", reason)
 
     def test_a_missing_number_in_one_project_leaves_the_other_project_working(self):
         self.github.add(2, repo=OTHER_REPO)

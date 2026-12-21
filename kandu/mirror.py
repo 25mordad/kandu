@@ -22,7 +22,8 @@ from pathlib import Path
 
 from .config import DEADLINE_FIELD
 from .github import (AGENT_LABEL, BREAKING_DESCRIPTION, BREAKING_LABEL, BY_HAND_LABEL, NOT_THERE, TOKENS_LABEL, BoardItem,
-                     GitHub, GitHubError, Missing, closure, for_assignee, is_breaking, is_companion, transient)
+                     GitHub, GitHubError, Missing, RepoMissing, closure, for_assignee, is_breaking, is_companion,
+                     transient)
 
 MIRROR_DIR = Path(__file__).resolve().parent.parent / "state" / "mirror"
 FRESH_SECONDS = 60            # a copy younger than this is not read again: a burst of wakes costs GitHub one read
@@ -223,14 +224,14 @@ class Mirror:
     def _repo_of_number(self, repo):
         """The repo's copy, for a look at one number in it: Missing when GitHub has no such repo."""
         if self._is_missing(repo) and not self._path("repos", repo).exists():
-            raise Missing(f"{repo}: no such repo")
+            raise RepoMissing(f"{repo}: no such repo, or one the token cannot see")
         try:
             return self._repo(repo)
         except GitHubError as e:
             if NOT_THERE not in str(e):
                 raise
             self._missing[(repo,)] = self.clock()
-            raise Missing(str(e)) from e
+            raise RepoMissing(str(e)) from e
 
     def refresh_repo(self, repo, max_age=0, mark=None):
         """Reads what changed in the repo. With its probe's `mark` (`refresh`), a copy read whole within

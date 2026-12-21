@@ -129,6 +129,7 @@ UPSTREAM_ISSUE_LIMIT = 100
 RELEASE_LIMIT = 30  # the releases read for the version badge: enough to cover an install far behind
 NOT_THERE = "Could not resolve to a"  # GitHub's words for no such issue, PR or repo; not those of a failed connection
 BLOCKER_OPEN, BLOCKER_DONE, BLOCKER_PR_CLOSED, BLOCKER_MISSING = "open", "done", "pr_closed", "missing"
+BLOCKER_UNSEEN = "unseen"  # its repo: GitHub answers the same for one that does not exist and one the token cannot see
 CONTENT_QUERY = costed("query($url: URI!) { resource(url: $url) { ... on Issue { id } ... on PullRequest { id } } }")
 ADD_ITEM = ("mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: {projectId: $project, contentId: $content}) "
             "{ item { id } } }")
@@ -140,6 +141,10 @@ class GitHubError(Exception):
 
 class Missing(GitHubError):
     """GitHub answered that there is no such issue, PR or repo. A call that failed on its way is never this."""
+
+
+class RepoMissing(Missing):
+    """GitHub answered that there is no such repo: it may exist and be private to a token that cannot see it."""
 
 
 def for_assignee(board, items):
@@ -317,7 +322,8 @@ def task_blockers(body, repo, blocked_by=()):
 
 
 def blocker_state(github, repo, number):
-    """What a task's blocker is now, as `BLOCKER_OPEN`, `BLOCKER_DONE`, `BLOCKER_PR_CLOSED` or `BLOCKER_MISSING`.
+    """What a task's blocker is now, as `BLOCKER_OPEN`, `BLOCKER_DONE`, `BLOCKER_PR_CLOSED`, `BLOCKER_MISSING` or,
+    for a number in a repo Kandu cannot see, `BLOCKER_UNSEEN`.
 
     An issue is done once it is closed and a PR once it is merged. The last two never end by themselves: a PR closed
     without a merge, and a number that is no issue and no PR. A read that fails on its way to GitHub raises
@@ -325,6 +331,8 @@ def blocker_state(github, repo, number):
     """
     try:
         return BLOCKER_OPEN if github.issue_is_open(repo, number) else BLOCKER_DONE
+    except RepoMissing:
+        return BLOCKER_UNSEEN
     except Missing:
         pass  # it may be a PR's number
     try:
