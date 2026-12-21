@@ -13,7 +13,7 @@ from unittest import mock
 from kandu import ghmeter
 from kandu import runner as runner_module
 from kandu.config import AgentMemory, Config, Machine, Project, Setup
-from kandu.runner import (READ_TOOLS, WORK_TOOLS, KEPT_CHECKED_OUT, KEPT_REFUSED, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, WOULD_REMOVE, Host, LocalWork, Runner,
+from kandu.runner import (READ_TOOLS, WORK_TOOLS, KEPT_CHECKED_OUT, KEPT_REFUSED, KEPT_NOT_WORKTREE, KEPT_UNCOMMITTED, KEPT_UNPUSHED, REMOVED, WOULD_REMOVE, Host, LocalWork, Runner, memory_properties,
                           RunnerError, SCOPE_PROBE, Unreachable, child_env, final_result, repo_path)
 
 import tempfile as _tempfile
@@ -764,6 +764,22 @@ class RunnerTest(GitCase):
                 self.runner.run_command(self.project(), str(self.home), "exit 137", "run-killed")
         self.assertIn("memory ceiling", str(seen.exception))
         self.assertIsInstance(seen.exception, RunnerError)
+
+    @unittest.skipUnless(subprocess.run(["sh", "-c", SCOPE_PROBE]).returncode == 0, "needs a user systemd")
+    def test_a_real_kill_at_the_ceiling_is_told_from_a_failed_test(self):
+        self.runner.memory = AgentMemory(enabled=True, high="64M", max="64M")
+        no_swap = lambda memory: memory_properties(memory) + ["--property=MemorySwapMax=0"]  # or it swaps, not dies
+        hog = "python3 -c 'b = []\nwhile True: b.append(bytearray(8 << 20))'"
+        with mock.patch("kandu.runner.memory_properties", no_swap):
+            with self.assertRaises(runner_module.MemoryCeiling):
+                self.runner.run_command(self.project(), str(self.home), hog, "run-hog")
+        self.assertIn(runner_module.MEMORY_CEILING_LINE, self.runner.log_text("run-hog"))
+
+    def test_with_no_user_systemd_nothing_reads_a_count_of_kills(self):
+        script = Host.scoped(["true"], "kandu-t", AgentMemory(enabled=True), watch=True)[2]
+        self.assertIn("memory.events", script[:script.index("; fi;")])  # inside the scope's branch
+        self.assertNotIn("memory.events", script[script.index("; fi;"):])  # not where there is no scope
+        self.assertNotIn("memory.events", Host.scoped(["true"], "kandu-t", AgentMemory(enabled=True))[2])
 
     @unittest.skipUnless(subprocess.run(["sh", "-c", SCOPE_PROBE]).returncode == 0, "needs a user systemd")
     def test_under_the_ceiling_a_failing_test_keeps_its_code_and_its_log(self):

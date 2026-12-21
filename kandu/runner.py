@@ -90,7 +90,9 @@ def memory_properties(memory):
     nothing while it is off."""
     if not memory.enabled:
         return []
-    return [f"--property=MemoryHigh={memory.high}", f"--property=MemoryMax={memory.max}"]
+    # OOMPolicy=continue: a kill at the ceiling ends only the process the kernel chose, not the whole scope, so
+    # the watcher of a test or check (`_CEILING_WATCH`) lives to say the ceiling killed it
+    return [f"--property=MemoryHigh={memory.high}", f"--property=MemoryMax={memory.max}", "--property=OOMPolicy=continue"]
 
 
 # Written to a command's log, from inside its scope, when the kernel killed a process of it at the memory ceiling.
@@ -141,12 +143,14 @@ class Host:
         return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", self.ssh_target, script]
 
     @staticmethod
-    def scoped(command, unit, memory):
+    def scoped(command, unit, memory, watch=False):
         """`command` in its own systemd scope named `unit`, under the ceiling `memory` (the config's `agent_memory`);
-        as it is where the machine has no user systemd."""
+        as it is where the machine has no user systemd. `watch`: under a ceiling, the scope's own count of kills at
+        it is read once the command ends (`_CEILING_WATCH`); with no scope there is no count of its own to read."""
+        watcher = f"sh -c {shlex.quote(_CEILING_WATCH)} sh " if watch and memory.enabled else ""
         script = (f'if {SCOPE_PROBE}; then exec systemd-run --user --scope --quiet --collect '
                   f'--property=TimeoutStopSec={STOP_GRACE_SECONDS} {shlex.join(memory_properties(memory))} '
-                  f'--unit={shlex.quote(unit)} -- "$@"; fi; exec "$@"')
+                  f'--unit={shlex.quote(unit)} -- {watcher}"$@"; fi; exec "$@"')
         return ["sh", "-c", script, "sh", *command]
 
     def stop_scope(self, unit):
@@ -666,9 +670,7 @@ class Runner:
         if folder:
             argv = Host.in_run_folder(argv, folder)
         if unit:
-            if self.memory.enabled:
-                argv = ["sh", "-c", _CEILING_WATCH, "sh", *argv]
-            argv = Host.scoped(argv, unit, self.memory)
+            argv = Host.scoped(argv, unit, self.memory, watch=True)
         self.logs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         fd = os.open(self.logs_dir / f"{log_name}.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as log, \
