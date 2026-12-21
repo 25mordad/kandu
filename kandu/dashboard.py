@@ -2349,6 +2349,7 @@ def main():
     upstream.tick_forever(api.watchdog_tick, every=digest.TICK_SECONDS)  # nothing while `watchdog.enabled` is off
     threading.Thread(target=api.bot.run_forever, daemon=True).start()  # Telegram's buttons; idle without a token
     server = ThreadingHTTPServer((bind, port), make_handler(api))
+    api.store.write_dashboard_address(bind, port)  # the watchdog asks here, not a port changed since and not yet in use
     print(f"dashboard: http://{bind}:{port}")
     server.serve_forever()
     return 0

@@ -5,9 +5,11 @@ import contextlib
 import io
 import shutil
 import subprocess
+import tempfile
 import unittest
 import warnings
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -69,7 +71,7 @@ class Base(QueueBase):
 
     def look(self, minutes=0):
         """One pass, so many minutes after noon."""
-        return watchdog.Pass(self.config, self.store, NOON + timedelta(minutes=minutes), lambda config: self.answers).run()
+        return watchdog.Pass(self.config, self.store, NOON + timedelta(minutes=minutes), lambda config, store: self.answers).run()
 
     def events(self, kind):
         return [e for day in self.store.days() for e in self.store.events(day) if e["type"] == kind]
@@ -230,6 +232,15 @@ class AnswerTest(unittest.TestCase):
         config = SimpleNamespace(settings=SimpleNamespace(dashboard=SimpleNamespace(bind=bind, port=8790)))
         with mock.patch("urllib.request.urlopen", **urlopen) as opened:
             return watchdog.dashboard_answers(config), opened.call_args.args[0]
+
+    def test_it_asks_where_the_running_dashboard_listens_not_a_port_changed_since(self):
+        with tempfile.TemporaryDirectory() as root:
+            store = StateStore(Path(root))
+            config = SimpleNamespace(settings=SimpleNamespace(dashboard=SimpleNamespace(bind="0.0.0.0", port=8791)))
+            store.write_dashboard_address("127.0.0.1", 8790)
+            with mock.patch("urllib.request.urlopen", return_value=mock.MagicMock()) as opened:
+                self.assertTrue(watchdog.dashboard_answers(config, store))
+            self.assertEqual(opened.call_args.args[0], "http://127.0.0.1:8790/api/v1/days")
 
     def test_it_asks_the_dashboards_own_address_on_this_machine(self):
         self.assertEqual(self.ask("0.0.0.0", return_value=mock.MagicMock()), (True, "http://127.0.0.1:8790/api/v1/days"))

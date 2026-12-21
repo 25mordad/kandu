@@ -296,6 +296,7 @@ class StateStore:
         self.upstream_seen_file = self.root / "upstream-issues-seen.json"  # Issue numbers Didban lists no more, by repo.
         self.watchdog_file = self.root / "watchdog.json"  # What the watchdog's next pass must know of the last one.
         self.heartbeat_file = self.root / "watchdog-heartbeat"  # When the watchdog last ran every check to its end.
+        self.dashboard_address_file = self.root / "dashboard-address"  # Where the running dashboard listens.
         self.listeners = []  # Called with each event once it is in the log.
         self._read_days = {}  # Each day file as last read: what it looked like then, and its events.
         self._read_lock = threading.Lock()  # Pages that ask at once wait for one read, not one each.
@@ -608,6 +609,17 @@ class StateStore:
 
     def write_watchdog_memory(self, memory):
         self._write_private(self.root, self.watchdog_file.name, json.dumps(memory) + "\n")
+
+    def dashboard_address(self):
+        """(bind, port) the running dashboard listens on, as it wrote when it started; None before that."""
+        try:
+            kept = json.loads(self.dashboard_address_file.read_text(encoding="utf-8"))
+            return str(kept["bind"]), int(kept["port"])
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            return None
+
+    def write_dashboard_address(self, bind, port):
+        self._write_private(self.root, self.dashboard_address_file.name, json.dumps({"bind": bind, "port": port}) + "\n")
 
     def heartbeat(self):
         """When the watchdog last ran every check to its end, or None."""

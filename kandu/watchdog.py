@@ -30,12 +30,14 @@ NO_ANSWER = "no answer"  # why a running dashboard is restarted
 GIVEN_UP, STOPPED = "given up", "stopped"  # what the memory says stands on a unit
 
 
-def dashboard_answers(config):
-    """Whether the dashboard answers on its own address; any HTTP answer counts."""
-    bind = config.settings.dashboard.bind
+def dashboard_answers(config, store=None):
+    """Whether the dashboard answers on its own address; any HTTP answer counts. The address is the one the running
+    dashboard wrote when it started: a port or bind changed in the config since is not in use until its restart."""
+    bind, port = (store and store.dashboard_address()) or (config.settings.dashboard.bind,
+                                                           config.settings.dashboard.port)
     host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(bind, bind)
     host = f"[{host}]" if ":" in host else host
-    url = f"http://{host}:{config.settings.dashboard.port}/api/v1/days"
+    url = f"http://{host}:{port}/api/v1/days"
     try:
         with urllib.request.urlopen(url, timeout=ANSWER_SECONDS):
             return True
@@ -87,7 +89,7 @@ class Pass:
     def _check_dashboard(self, unit, state, silent_at):
         """The dashboard's process is there: does it answer? One that crashes and is started again by `systemd` is here
         too, between two starts. A late digest alone never restarts it: a restart ends what the dashboard runs."""
-        if not self.answers(self.config):
+        if not self.answers(self.config, self.store):
             if silent_at is not None and self.now - silent_at <= SILENT:  # the pass before this one, not an old one
                 self._mend(unit, NO_ANSWER, timer.restart_unit)
             else:
