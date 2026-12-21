@@ -779,11 +779,12 @@ class Supervisor:
         self._decide(task, "internal_error", reason)
         self._halt(CUT_OFF)
 
-    def _wait_for_queen(self, task, role):
+    def _wait_for_queen(self, task, role, why=None):
         """While the queen's daily limit holds, no agent run starts: the task stops before this run and waits for a
         cycle after the limit, with a decision that says which run it waits for. The decision is recorded once while
         it stays the same, so a task that waits all evening has one line, not one a cycle."""
-        why = f"its {role} run waits: {self.queen_held}, so no agent run starts until the day ends or the limit is raised"
+        why = why or f"its {role} run waits: {self.queen_held}, so no agent run starts until the day ends or the " \
+                     f"limit is raised"
         last = self.store.last_event("decision", task=task.key)
         if last is None or (last["decision"], last["reason"]) != ("queen_limit_waits", why):
             self._decide(task, "queen_limit_waits", why)
@@ -1831,7 +1832,14 @@ class Supervisor:
         return False
 
     def _land(self, task):
-        """Takes a merged PR to `Done`. A step already done is not repeated after a restart."""
+        """Takes a merged PR to `Done`. A step already done is not repeated after a restart.
+
+        At the queen's daily limit a deploy not yet run waits for a cycle after it: its live check is an agent run,
+        and a deploy no one checks is not left live for the evening."""
+        if task.project.deploy is not None and self.queen_held is not None \
+                and self.store.last_event("deployed", task=task.key) is None:
+            self._wait_for_queen(task, "deploy", f"its deploy waits: {self.queen_held}, so it runs once the day "
+                                                 f"ends or the limit is raised")
         self._pick(task)
         if task.project.deploy is not None:
             deployed = self.store.last_event("deployed", task=task.key)
@@ -2929,7 +2937,7 @@ class Supervisor:
             self.store.record("copy_not_read", detail="; ".join(failed))
         reason = self._gate()
         # At her daily limit the queen sleeps and no agent run starts, yet what needs no model still happens: a PR
-        # the user approved at its head merges, cards of closed issues close, tests and deploys run (DESIGN §5).
+        # the user approved at its head merges and cards of closed issues close; deploys wait for her (DESIGN §5).
         self.queen_held = None if reason is not None else self._queen_limit()
         if reason is None:
             try:

@@ -2217,12 +2217,30 @@ class QueenLimitLetsDecidedWorkThroughTest(Base):
         self.assertEqual(self.cycle(), self.LIMIT)
         self.assertEqual(self.github.merges, [SHA1])
         self.assertEqual(self.runner.runs, [])
-        self.assertIn((self.config.projects[0].deploy.command, True), self.runner.commands)
-        # the live check is an agent run: it waits, and the card says why
+        # its deploy waits for a cycle after the limit, and the card says why
+        self.assertNotIn((self.config.projects[0].deploy.command, True), self.runner.commands)
         waits = self.decisions("queen_limit_waits")
         self.assertEqual(len(waits), 1)
-        self.assertIn("live_check run waits", waits[0]["reason"])
+        self.assertIn("its deploy waits", waits[0]["reason"])
         self.assertIn(self.LIMIT, self.events("supervisor_slept")[-1]["reason"])
+        self.assertEqual(self.github.status(1), "In review")
+        self.cycle()  # still at her limit: nothing new, and the same wait is not written again
+        self.assertEqual(len(self.decisions("queen_limit_waits")), 1)
+        self.assertEqual(self.runner.commands, [])
+        self.config.settings.supervisor.queen_daily_token_limit = 10 ** 9  # the limit is raised
+        self.config.settings.supervisor.queen = False
+        self.config.projects[0].deploy.live_url = ""
+        self.cycle()
+        self.assertIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+
+    def test_a_merged_task_with_no_deploy_lands_at_her_limit(self):
+        self.config.projects[0].deploy = None
+        self.reviewed_and_waiting()
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.queen_at_her_limit()
+        self.cycle()
+        self.assertEqual(self.github.merges, [SHA1])
+        self.assertEqual(self.github.status(1), "Done")
 
     def test_a_task_that_waits_is_told_once(self):
         self.reviewed_and_waiting()
