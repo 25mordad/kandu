@@ -182,8 +182,9 @@ const USE = `(async () => { const $ = id => document.getElementById(id), wait = 
 // width, and what the layout shows during the first-run setup and before the page has its words.
 const FRAME = `(async () => { const find = name => document.querySelector(name), wait = ms => new Promise(done => setTimeout(done, ms)), fetched = window.fetch;
   const seen = el => !!el && el.getClientRects().length > 0, was = lastState, own = token;
-  renderStats({...was, github_refused: {at: new Date(Date.now() + 6e5).toISOString()}});
-  const bar = find(".refused-bar"), refused = {shown: seen(bar) && !!bar.closest("header.top"), said: bar.textContent === githubRefused({github_refused: {at: new Date(Date.now() + 6e5).toISOString()}}) && !!bar.textContent, past: bar.scrollWidth - bar.clientWidth};
+  const limited = {github_refused: {at: new Date(Date.now() + 6e5).toISOString()}};  // read once: a minute may end between two reads
+  renderStats({...was, ...limited});
+  const bar = find(".refused-bar"), refused = {shown: seen(bar) && !!bar.closest("header.top"), said: bar.textContent === githubRefused(limited) && !!bar.textContent, past: bar.scrollWidth - bar.clientWidth};
   renderStats(was); refused.gone = !seen(bar);
   const sent = []; token = "x"; lastState = {...was, limits: {...was.limits, session: 50, week: 80}};
   window.fetch = (url, how) => { if (how?.method !== "POST") return new Promise(() => {}); const asked = new URL(url, location.href).searchParams; sent.push(asked.get("session") + "/" + asked.get("week"));
