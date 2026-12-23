@@ -17,7 +17,8 @@ from . import intake, text, theme as themes, waits
 from .queen import COULD_NOT_FINISH
 
 TIMEOUT_SECONDS = 10
-QUIET_SLEEPS = ("nothing ready", "tasks ran out", "waiting for a machine", "cycle time is up",
+QUIET_SLEEPS = ("nothing ready", "tasks ran out", "waiting for a machine", "waiting for memory on a machine",
+                "cycle time is up",
                 "cycle time ran out while an agent was running",
                 "stopped while an agent was running",
                 "systemd ended the cycle")  # The three before the last: the next cycle resumes the task; the third

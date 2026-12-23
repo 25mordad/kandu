@@ -151,8 +151,9 @@ EVENT_FIELDS = {
     "machine_down": ("machine", "since"),                   # it stopped answering: an outage starts
     "machine_unreachable": ("machine", "since", "waiting"),  # the outage is long and tasks wait: the user hears
     "machine_up": ("machine", "since", "told"),              # it answers again: the outage ends
+    "memory_wait": ("machine", "used", "limit", "waiting"),  # too little memory free there for one more worker
     "machine_added": ("machine",),
-    "machine_changed": ("machine", "ssh", "always_on"),
+    "machine_changed": ("machine", "ssh", "always_on", "max_memory_percent"),
     "machine_removed": ("machine",),
     "upstream_checked": ("remote", "branch", "behind", "ahead"),
     "upstream_check_failed": ("remote", "branch", "reason"),

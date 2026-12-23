@@ -110,6 +110,25 @@ class HostTest(unittest.TestCase):
         self.assertIn(ghmeter.CALLER_ENV, env)
 
 
+class MemoryTest(unittest.TestCase):
+    """How full a machine's memory is, from what its `/proc/meminfo` says."""
+
+    def used(self, stdout="", returncode=0, trouble=None):
+        host = mock.Mock()
+        host.run.side_effect = trouble or (lambda *a, **k: subprocess.CompletedProcess(a, returncode, stdout, ""))
+        runner = Runner.__new__(Runner)
+        runner.hosts = {"server": host}
+        return runner.memory_used("server")
+
+    def test_the_file_cache_does_not_count_as_used(self):
+        self.assertEqual(self.used("MemTotal:       16000 kB\nMemFree:          500 kB\nMemAvailable:    4000 kB\n"), 75)
+
+    def test_what_cannot_be_read_is_none(self):
+        self.assertIsNone(self.used(returncode=1))  # no Linux
+        self.assertIsNone(self.used("MemTotal:       16000 kB\n"))
+        self.assertIsNone(self.used(trouble=Unreachable("no answer")))
+
+
 class RepoPathTest(unittest.TestCase):
     def project(self, repos):
         return mock.Mock(path="~/w/site", repos=repos)

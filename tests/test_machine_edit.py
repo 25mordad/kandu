@@ -62,6 +62,21 @@ class EditTest(Base):
         self.probe.assert_not_called()
         self.assertTrue(load_config(self.local).machine("laptop").always_on)
 
+    def test_the_memory_limit_is_set_and_taken_away(self):
+        self.assertEqual(self.machines()["spare"]["max_memory_percent"], 0)
+        status, body = self.post("/api/v1/machines/spare/edit?max_memory_percent=85", answers=False)
+        self.assertEqual((status, body["max_memory_percent"], body["ssh"]), (200, 85, "spare"))
+        self.assertEqual(load_config(self.local).machine("spare").max_memory_percent, 85)
+        self.assertEqual(self.api.store.last_event("machine_changed")["max_memory_percent"], 85)
+        self.assertEqual(self.post("/api/v1/machines/spare/edit?max_memory_percent=0")[1]["max_memory_percent"], 0)
+        self.assertEqual(load_config(self.local).machine("spare").max_memory_percent, 0)
+
+    def test_a_memory_limit_that_is_no_percent_changes_nothing(self):
+        before = self.kandu_yaml()
+        for wrong in ("101", "-1", "half"):
+            self.assertEqual(self.post(f"/api/v1/machines/spare/edit?max_memory_percent={wrong}")[0], 400, wrong)
+        self.assertEqual(self.kandu_yaml(), before)
+
     def test_a_new_alias_that_does_not_answer_is_not_saved(self):
         before = self.kandu_yaml()
         status, body = self.post("/api/v1/machines/spare/edit?ssh=gone&always_on=true", answers=False)

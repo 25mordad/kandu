@@ -2515,6 +2515,58 @@ class GateTest(Base):
         self.assertEqual(self.store.read_current()["waiting_for_machine"], [f"{REPO}#1"])
         self.assertEqual(self.github.status(1), "Ready")
 
+    def full(self, *used):
+        """The machine's memory in use at each look, the last one for good, with its limit at 80%."""
+        looks = list(used)
+        self.config.machine("server").max_memory_percent = 80
+        self.runner.memory_used = mock.Mock(side_effect=lambda machine: looks.pop(0) if len(looks) > 1 else looks[0])
+
+    def test_a_machine_too_full_starts_no_worker_and_says_why(self):
+        self.full(91)
+        self.assertEqual(self.cycle(), "waiting for memory on a machine")
+        self.assertEqual((self.runner.runs, self.github.status(1)), ([], "Ready"))
+        self.assertEqual(self.store.read_current()["short_of_memory"],
+                         [{"machine": "server", "used": 91, "limit": 80, "tasks": [f"{REPO}#1"]}])
+        waits = self.events("memory_wait")
+        self.assertEqual([(e["machine"], e["used"], e["limit"], e["waiting"]) for e in waits], [("server", 91, 80, 1)])
+
+    def test_at_its_limit_or_with_memory_that_cannot_be_read_it_starts(self):
+        for used in (80, None):
+            with self.subTest(used=used):
+                self.full(used)
+                self.github.set_status(self.config.projects[0].board, f"https://github.com/{REPO}/issues/1", "Ready")
+                self.runner.runs.clear()
+                self.runner.steps = ['{"status": "blocked", "reason": "r"}']
+                self.assertEqual(self.cycle(), "tasks ran out")
+                self.assertEqual(len(self.runner.runs), 1)
+                self.assertEqual(self.store.read_current()["short_of_memory"], [])
+
+    def test_without_a_limit_no_machine_is_asked(self):
+        self.runner.memory_used = mock.Mock(side_effect=AssertionError("must not be read"))
+        self.runner.steps = ['{"status": "blocked", "reason": "r"}']
+        self.assertEqual(self.cycle(), "tasks ran out")
+
+    def test_a_task_that_waited_starts_in_the_same_cycle_once_memory_is_free(self):
+        self.github.add(2)
+        self.config.settings.supervisor.max_parallel_workers = 1
+        self.full(50, 95, 60)  # room for the first, none after it, then room again
+        self.github.add(3, status="In review")
+        started = []
+        self.sup._what_she_released = lambda seen, busy=(): []
+        self.sup._run_task = lambda task: started.append(task.key)
+        self.sup._schedule(read_tasks(self.config, self.github))
+        self.assertEqual(sorted(started), [f"{REPO}#{n}" for n in (1, 2, 3)])
+
+    def test_a_review_starts_on_a_full_machine(self):
+        self.full(95)
+        self.github.add(2, status="In review")
+        started = []
+        self.sup._what_she_released = lambda seen, busy=(): []
+        self.sup._run_task = lambda task: started.append(task.key)
+        self.sup._schedule(read_tasks(self.config, self.github))
+        self.assertEqual(started, [f"{REPO}#2"])
+        self.assertEqual(self.sup.short_of_memory["server"]["tasks"], [f"{REPO}#1"])
+
     def test_an_outage_is_logged_once_and_shown_with_the_tasks_that_wait(self):
         self.runner.down.add("server")
         self.cycle()

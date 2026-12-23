@@ -211,8 +211,8 @@ def _machine(config, name):
     return machine
 
 
-def change_machine(name, ssh_alias=None, always_on=None, local_dir=DEFAULT_LOCAL_DIR, probe=None):
-    """Changes a machine's SSH alias, whether it is always on, or both, in its entry in `kandu.yaml`, keeping the
+def change_machine(name, ssh_alias=None, always_on=None, local_dir=DEFAULT_LOCAL_DIR, probe=None, max_memory=None):
+    """Changes a machine's SSH alias, whether it is always on, its memory limit (0: none), or all, in its entry in `kandu.yaml`, keeping the
     file's comments. A new alias is saved only after the machine answers on it, and the whole config is checked on a
     copy first, so nothing is written on any problem. Answers the machine as it now is."""
     machine = _machine(load_config(local_dir), name)
@@ -227,18 +227,22 @@ def change_machine(name, ssh_alias=None, always_on=None, local_dir=DEFAULT_LOCAL
             values["reach"] = f"ssh {ssh_alias}"
     if always_on is not None and always_on is not machine.always_on:
         values["always_on"] = always_on
+    if max_memory is not None and max_memory != machine.max_memory_percent:
+        values["max_memory_percent"] = max_memory
     if values:
         path = Path(local_dir) / "kandu.yaml"
         text = _set_machine_values(path.read_text(encoding="utf-8"), name, values)
         written = _machine(_validate_copy(local_dir, kandu_text=text), name)
         if written.reach != values.get("reach", machine.reach) or written.always_on is not values.get(
-                "always_on", machine.always_on):
+                "always_on", machine.always_on) or written.max_memory_percent != values.get(
+                "max_memory_percent", machine.max_memory_percent):
             raise AddError(f"{name}: could not be written; change it in kandu.yaml by hand")
         if "reach" in values and not (probe or _answers)(written):
             raise AddError(f"{name} did not answer over SSH on {ssh_alias!r}; nothing was saved")
         _write(path, text)
         machine = written
-    return {"name": name, "reach": machine.reach, "always_on": machine.always_on, "changed": sorted(values)}
+    return {"name": name, "reach": machine.reach, "always_on": machine.always_on,
+            "max_memory_percent": machine.max_memory_percent, "changed": sorted(values)}
 
 
 def remove_machine(name, local_dir=DEFAULT_LOCAL_DIR):

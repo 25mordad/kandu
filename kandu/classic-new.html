@@ -573,6 +573,7 @@ body.first-run > header.top, body.first-run > main { display:none; }
   <h2><span data-t="machine_edit_title"></span> · <bdi id="machineboxname"></bdi></h2><p class="muted" data-t="machine_edit_why"></p>
   <label class="limit-field"><span data-t="ssh_alias"></span><input id="machinessh" type="text" dir="ltr" placeholder="laptop"></label>
   <label class="limit-field"><span data-t="always_on"></span><input id="machinealways" type="checkbox"></label>
+  <label class="limit-field"><span data-t="max_memory"></span><input id="machinememory" type="number" min="0" max="100" step="1" dir="ltr"></label>
   <div class="actions"><button class="btn primary" value="yes" data-t="save"></button><button class="btn" value="no" formnovalidate data-t="cancel"></button></div>
 </form></dialog>
 <dialog id="runtmpbox" class="small"><form method="dialog" class="dialog-body">
@@ -1260,7 +1261,7 @@ function upstreamCard(u) {
 // The machines: each one's SSH alias and whether it is always on change in a pop-up; removing one asks on the
 // button itself, and the second click acts. The brain refuses while a project runs there, and for its own machine.
 function machinesCard(machines) {
-  const rows = machines.map(m => `<div class="pace-row"><span>${bdi(m.name)}</span><span class="muted">${m.ssh ? `<bdi dir="ltr">ssh ${esc(m.ssh)}</bdi>` : esc(t("machine_local"))}${m.always_on ? ` · ${esc(t("machine_always_on"))}` : ""}</span><span><button class="btn small" data-machine-edit="${esc(m.name)}">${t("change")}</button> <button class="btn small danger" data-machine-remove="${esc(m.name)}">${t("machine_remove")}</button></span></div>`);
+  const rows = machines.map(m => `<div class="pace-row"><span>${bdi(m.name)}</span><span class="muted">${m.ssh ? `<bdi dir="ltr">ssh ${esc(m.ssh)}</bdi>` : esc(t("machine_local"))}${m.always_on ? ` · ${esc(t("machine_always_on"))}` : ""}${m.max_memory_percent ? ` · ${esc(t("machine_max_memory").replace("{limit}", num(m.max_memory_percent)))}` : ""}</span><span><button class="btn small" data-machine-edit="${esc(m.name)}">${t("change")}</button> <button class="btn small danger" data-machine-remove="${esc(m.name)}">${t("machine_remove")}</button></span></div>`);
   return `<h2 class="card-title" title="${esc(t("machines_why"))}">${t("machines_title")}</h2>${rows.join("")}`;
 }
 
@@ -1272,11 +1273,12 @@ function editMachine(button) {
   $("machinessh").value = m.ssh || "";
   $("machinessh").disabled = !m.ssh;
   $("machinealways").checked = Boolean(m.always_on);
+  $("machinememory").value = m.max_memory_percent || 0;
   box.returnValue = "no";
   box.addEventListener("close", async () => {
     if (box.returnValue !== "yes") return;
     const ssh = $("machinessh").value.trim();
-    const query = new URLSearchParams({always_on: $("machinealways").checked, ...(m.ssh && ssh ? {ssh} : {})});
+    const query = new URLSearchParams({always_on: $("machinealways").checked, max_memory_percent: $("machinememory").value || 0, ...(m.ssh && ssh ? {ssh} : {})});
     if (await act(button, `/machines/${encodeURIComponent(name)}/edit?${query}`)) {
       toast(fillIn("machine_saved", {machine: name}));
       refreshState().catch(() => {});
@@ -1374,6 +1376,13 @@ function unreachableMachines(s) {
     return `<div class="ask"><div class="ask-text"><div class="ask-who" dir="auto">${t("machine_off").replace("{machine}", bdi(m.machine)).replace("{since}", esc(when(m.since)))}</div>
     <div dir="auto">${m.tasks.length ? `${t("machine_waits")} ${tasks}` : t("machine_waits_none")}</div></div></div>`;
   }).join("");
+}
+
+// A machine with too little memory free for one more worker, and the tasks that wait for it.
+function fullMachines(s) {
+  return (s.short_of_memory || []).map(m =>
+    `<div class="ask"><div class="ask-text"><div class="ask-who" dir="auto">${t("machine_full").replace("{machine}", () => bdi(m.machine)).replace("{used}", num(m.used)).replace("{limit}", num(m.limit))}</div>
+    <div dir="auto">${t("machine_full_waits")} ${m.tasks.map(task => `${bdi(repoOf(task))} ${numberOf(task)}`).join(", ")}</div></div></div>`).join("");
 }
 
 // The stop and each pause that a piece of work made, or that has a reason or an end: who, why and until when. A plain
@@ -1483,7 +1492,7 @@ async function refreshState() {
   $("resume").hidden = !s.stop_requested;
   $("keepstopped").hidden = !s.stop_requested || !s.digest_at;  // it answers the daily digest, so only with one
   $("keepstopped").setAttribute("aria-pressed", Boolean(s.stop_kept));
-  $("machines").innerHTML = holdsShown(s) + unreachableMachines(s);
+  $("machines").innerHTML = holdsShown(s) + unreachableMachines(s) + fullMachines(s);
   $("machines").hidden = !$("machines").innerHTML;
   const marked = Object.keys(s.over_limit || {}).sort().join();
   if (marked !== renderLegend.marked) { renderLegend.marked = marked; renderLegend(); }  // It explains the red while it shows.

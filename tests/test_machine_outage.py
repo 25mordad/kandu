@@ -56,7 +56,7 @@ class PageTest(unittest.TestCase):
     def test_the_page_lists_each_machine_that_does_not_answer_in_both_languages(self):
         page = (ROOT / "kandu" / "classic-new.html").read_text(encoding="utf-8")
         self.assertIn('<div id="machines" class="list" hidden></div>', page)
-        self.assertIn('$("machines").innerHTML = holdsShown(s) + unreachableMachines(s);', page)
+        self.assertIn('$("machines").innerHTML = holdsShown(s) + unreachableMachines(s) + fullMachines(s);', page)
         for key in ("machine_off", "machine_waits", "machine_waits_none"):
             self.assertEqual(sum(key in words()[lang] for lang in ("en", "fa")), 2, key)
 

@@ -23,6 +23,7 @@ machines:
     run_tmp: false             # optional; true = each agent run, test and setup here gets its own temporary folder
                                # inside run_tmp_dir, removed when the run ends. Off until you turn it on, here or in the dashboard
     run_tmp_dir: ~/kandu-tmp   # a folder on that machine's own disk, for a machine whose /tmp is small or in memory
+    max_memory_percent: 0      # optional; 85 = no new worker starts here while more than 85% of its memory is in use. 0 = no check
 
 claude:
   auth: subscription           # subscription | api_key (api_key: set ANTHROPIC_API_KEY in local/.env)

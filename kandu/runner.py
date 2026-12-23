@@ -327,6 +327,18 @@ class Runner:
         except RunnerError:
             return False
 
+    def memory_used(self, machine):
+        """How much of the machine's memory is in use now, in percent, or None where it cannot be read (no Linux, or no
+        answer). What the system can take back at once, as its file cache, does not count as used."""
+        try:
+            result = self.hosts[machine].run(["cat", "/proc/meminfo"], timeout=PROBE_TIMEOUT_SECONDS)
+        except RunnerError:
+            return None
+        sizes = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+) kB$", result.stdout, flags=re.MULTILINE))
+        if result.returncode != 0 or len(sizes) != 2 or not int(sizes["MemTotal"]):
+            return None
+        return round(100 * (1 - int(sizes["MemAvailable"]) / int(sizes["MemTotal"])))
+
     def _ensure_copy(self, host, project, repo):
         path = host.absolute(repo_path(project, repo))
         if host.succeeds(["test", "-e", ".git"], cwd=path):

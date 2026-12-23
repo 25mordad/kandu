@@ -1619,17 +1619,21 @@ class Api:
             raise ApiError(404, f"no machine named {name}")
 
     def change_machine(self, query, name):
-        """Changes a machine's SSH alias or whether it is always on, through the config. A new alias is saved only
+        """Changes a machine's SSH alias, whether it is always on, or its memory limit, through the config. A new alias is saved only
         after the machine answers on it."""
         self._known_machine(name)
         always_on = query.get("always_on", [None])[0]
         if always_on not in (None, "true", "false"):
             raise ApiError(400, "give always_on=true or always_on=false")
+        memory = query.get("max_memory_percent", [None])[0]
+        if memory is not None and not re.fullmatch(r"\d{1,3}", memory):
+            raise ApiError(400, "give max_memory_percent as a whole number from 1 to 100, or 0 for no check")
         ssh = query.get("ssh", [None])[0]
         try:
             with self._add_lock:
                 result = add.change_machine(name, ssh if ssh else None,
-                                            None if always_on is None else always_on == "true", self.local_dir)
+                                            None if always_on is None else always_on == "true", self.local_dir,
+                                            max_memory=None if memory is None else int(memory))
         except ConfigError as e:
             raise ApiError(400, e.problems[0]) from None
         except add.AddError as e:
@@ -1637,7 +1641,7 @@ class Api:
         self.refresh_config()
         if result["changed"]:
             self.store.record("machine_changed", machine=name, ssh=_ssh_alias(result["reach"]),
-                              always_on=result["always_on"])
+                              always_on=result["always_on"], max_memory_percent=result["max_memory_percent"])
         return next(m for m in self._machines() if m["name"] == name)
 
     def remove_machine(self, query, name):
@@ -2077,7 +2081,8 @@ class Api:
         """Each machine, and since when it has not answered, as the supervisor last saw it, or null while it does."""
         down = {m["machine"]: m["since"] for m in self.store.read_current().get("unreachable_machines") or []}
         return [{"name": m.name, "ssh": _ssh_alias(m.reach), "always_on": m.always_on, "down_since": down.get(m.name),
-                 "run_tmp": m.run_tmp, "run_tmp_dir": m.run_tmp_dir}
+                 "run_tmp": m.run_tmp, "run_tmp_dir": m.run_tmp_dir,
+                 "max_memory_percent": m.max_memory_percent}
                 for m in self.config.settings.machines]
 
     def _project_tokens(self):

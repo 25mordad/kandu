@@ -78,6 +78,7 @@ class Machine:
     # folder inside `run_tmp_dir` as its temporary directory, removed when the run ends. Off until the owner turns it on.
     run_tmp: bool = False
     run_tmp_dir: str | None = None   # a folder on the machine's own disk: absolute, or starting with ~/
+    max_memory_percent: int = 0      # no worker starts there while more of its memory than this is in use; 0: no check
 
 
 @dataclass
@@ -470,6 +471,9 @@ def _check_settings(s, problems):
         if m.reach != "local" and not SSH_REACH.fullmatch(m.reach):
             problems.append(f"machines[{i}].reach: must be 'local' or 'ssh <alias>', got {m.reach!r}")
         _check_run_tmp(m.run_tmp, m.run_tmp_dir, f"machines[{i}]", problems)
+        if not 0 <= m.max_memory_percent <= 100:
+            problems.append(f"machines[{i}].max_memory_percent: must be between 1 and 100, or 0 for no check, "
+                            f"got {m.max_memory_percent}")
 
     brain = next((m for m in s.machines if m.name == s.brain.machine), None)
     if brain is None:

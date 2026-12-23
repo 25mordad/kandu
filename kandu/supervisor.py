@@ -65,6 +65,7 @@ RETRY_POLL_SECONDS = 5  # how often a wait for the next try looks for a stop or 
 ALREADY_MERGED = "already merged"
 STOPPED_BY_USER = "stopped by the user"
 CUT_OFF = "cycle time ran out while an agent was running"
+MEMORY_FULL = "waiting for memory on a machine"
 TIME_UP = "cycle time is up"
 KILLED = "systemd ended the cycle: it ran past its time"  # SIGTERM at the unit's TimeoutStartSec (timer.py)
 ENDED = "systemd ended the cycle: a stop or a shutdown"  # SIGTERM before the deadline
@@ -315,6 +316,8 @@ class Supervisor:
         self.workers = {}
         self.waiting = []
         self.seen = {}  # machine -> whether it answered when last asked this cycle
+        self.memory_told = set()  # the machines whose wait for memory is logged this cycle
+        self.short_of_memory = {}  # machine -> its memory in use, its limit, and the tasks that wait for it this cycle
         self.waiting_on = defaultdict(set)  # machine -> the tasks that wait for it this cycle, to be sized or worked
         self.unreachable = []  # what the dashboard shows of each machine that does not answer
         self.merged = Counter()
@@ -606,6 +609,7 @@ class Supervisor:
             self.store.write_current({
                 "supervisor": supervisor, "last_reason": reason, "next_wake": next_wake, "usage": usage,
                 "workers": list(self.workers.values()), "waiting_for_machine": self.waiting,
+                "short_of_memory": list(self.short_of_memory.values()),
                 "unreachable_machines": self.unreachable,
                 "queen_run": self.queen_run,
             })
@@ -2836,6 +2840,30 @@ class Supervisor:
                 self.waiting_on[task.project.machine].add(task.key)
         return [t for t in tasks if t.project.machine in reachable]
 
+    def _look_at_memory(self, pending):
+        """The machines too full for one more worker now, each with the tasks of `pending` that wait for it (DESIGN §7).
+        A machine is asked only while its `max_memory_percent` is set and a task to build waits there; one whose
+        memory cannot be read holds nothing back. The first wait of a cycle on each machine is logged."""
+        waiting = defaultdict(list)
+        for task in pending:
+            if task.status != IN_REVIEW and self.config.machine(task.project.machine).max_memory_percent:
+                waiting[task.project.machine].append(task.key)
+        short = {}
+        for machine, tasks in waiting.items():
+            limit, used = self.config.machine(machine).max_memory_percent, self.runner.memory_used(machine)
+            if used is None or used <= limit:
+                continue
+            short[machine] = {"machine": machine, "used": used, "limit": limit, "tasks": sorted(tasks)}
+            if machine not in self.memory_told:
+                self.memory_told.add(machine)
+                self.store.record("memory_wait", machine=machine, used=used, limit=limit, waiting=len(tasks))
+        changed = short != self.short_of_memory
+        with self._lock:
+            self.short_of_memory = short
+        if changed:
+            self._snapshot("awake")
+        return short
+
     def _outage(self, machine):
         """When the machine's open outage began, or None while it answers."""
         down = self.store.last_event("machine_down", machine=machine)
@@ -2988,6 +3016,9 @@ class Supervisor:
             while pending or running or self._waits_for_retry():
                 if pending and self.queen_held is None:  # held already, the cycle drives only what needs no agent
                     self.halt_reason = self.halt_reason or self._queen_limit()
+                short = {}
+                if pending and self.halt_reason is None and not self._stopping():
+                    short = self._look_at_memory(pending)
                 for task in list(pending):
                     if self.halt_reason is not None or self._stopping():
                         break
@@ -2998,6 +3029,8 @@ class Supervisor:
                         if in_project >= task.project.max_parallel_workers:
                             continue
                         if task.status == READY and self._no_place_until_merged(task, open_now):
+                            continue
+                        if task.project.machine in short:
                             continue
                     pending.remove(task)
                     if self._over_budget(task):
@@ -3037,6 +3070,8 @@ class Supervisor:
         self.retrying.clear()
         self.seen.clear()
         self.waiting_on.clear()
+        self.short_of_memory = {}
+        self.memory_told.clear()
         self.left.clear()
         self.no_agent.clear()
         self.moved = 0
@@ -3163,7 +3198,7 @@ class Supervisor:
         if not tasks:
             return "waiting for a machine"
         self._schedule(tasks)
-        return self.halt_reason or "tasks ran out"
+        return self.halt_reason or (MEMORY_FULL if self.short_of_memory else "tasks ran out")
 
     def dry_run(self):
         """Shows what a cycle would do. Starts no agent and writes nothing."""
