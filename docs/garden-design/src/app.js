@@ -1,17 +1,15 @@
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],dig=s=>String(s).replace(/\d/g,x=>"۰۱۲۳۴۵۶۷۸۹"[x]).replace(/(?<=[۰-۹])\.(?=[۰-۹])/g,"٫"),esc=s=>String(s).replace(/[&<>"']/g,x=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[x]);
 const num=(v,a,b,d)=>v!==""&&v!=null&&Number.isFinite(+v)?Math.min(b,Math.max(a,+v)):d;
-const FONTS=["Lalezar","Vazirmatn","Readex Pro","Markazi Text","Noto Kufi Arabic"],BASE={h:82,r:20,font:"Lalezar"},DEF={style:"soft",pal:"aurora"};
+const FONTS=["Lalezar","Vazirmatn"],BASE={h:82,r:20,font:"Lalezar"},DEF={style:"soft",pal:"aurora"};
 const FL={h:"رنگ پایهٔ صفحه",r:"گردی گوشه",font:"فونت تیتر",style:"سبک شکل‌ها",pal:"پالت رنگ",hue:"رنگ",form:"فرم",petal:"گلبرگ",n:"تعداد گلبرگ",sign:"علامت",extra:"چیز اضافه",frame:"قاب",tool:"ابزار",wing:"بال",fam:"رنگ",k:"اندازه",ok:"نظر تو",note:"یادداشت",fa:"نام",say:"معنی",v:"شدت رنگ",rule:"قاعدهٔ هماهنگی",ln:"ضخامت خط",pick:"انتخاب مسیر",name:"نام مسیر",words:"سه واژه",idea:"توضیح مسیر",en:"نام لاتین"};
-// Values from the first two versions of this page, kept so the old log rows stay readable.
-const OLD={duo:"دو رنگ",tint:"کم‌رنگ",honey:"عسلی",full:"سایه‌دار",comp:"مکمل",split:"مکمل شکسته",analog:"همسایه",triad:"سه‌تایی",A:"شانه",B:"باغ",C:"قلمکار"},OKS={"":"هنوز ندیده‌ای",yes:"تأیید شد",no:"باید عوض شود"};
+const OKS={"":"هنوز ندیده‌ای",yes:"تأیید شد",no:"باید عوض شود"};
 const FIELDS={task:["form","petal","n","sign","extra"],size:["form","n","sign"],mark:["frame","sign"],bee:["tool","wing"],bed:["sign"],hive:[]};
 const usable=(s,k)=>!(["petal","n"].includes(k)&&!["full","double"].includes(s.form))&&!(k==="sign"&&s.form==="grass"&&s.g!=="mark");
-let G={...DEF},B={...BASE},FAMV={},SH={},night=false,sel="yours",flt="all",fam="",sheet=false,LOG=[],db=null,state="wait",busy=0,before=null;
+let G={...DEF},B={...BASE},FAMV={},SH={},night=false,sel="yours",flt="all",fam="",sheet=false,LOG=[],before=null;
 const P=x=>({...B,style:G.style,pal:G.pal,fam:FAMV,sh:SH,...x}),spec=id=>SH[id]||SHAPES[id];
 const cleanB=x=>({h:Math.round(num(x.h,0,359,BASE.h)),r:Math.round(num(x.r,0,32,BASE.r)),font:FONTS.includes(x.font)?x.font:BASE.font});
 const cleanSh=(id,x={})=>{const b=SHAPES[id],o={...b};for(const k of["form","petal","sign","extra","frame","tool","wing"])if(OPT[k][x[k]])o[k]=x[k];if(FAMS[x.fam])o.fam=x.fam;o.n=Math.round(num(x.n,3,9,b.n));o.k=num(x.k,.6,1.5,b.k);o.ok=["yes","no"].includes(x.ok)?x.ok:"";for(const[k,m]of[["say",160],["note",600]])if(typeof x[k]==="string"&&(k==="note"||x[k].trim()))o[k]=x[k].slice(0,m);return o};
 const cleanV=(pal,f,x)=>{const d=PALS[pal].v[f];return Array.isArray(x)?[num(x[0],0,359,d[0]),num(x[1],.2,.95,d[1]),num(x[2],0,.26,d[2])]:d};
-const say=()=>{const e=$("#save");e.className=state==="err"?"bad":"";e.textContent={ok:"ذخیره شد",busy:"در حال ذخیره…",err:"ذخیره نشد؛ صفحه را دوباره باز کن",off:"این نسخه ذخیره نمی‌کند",wait:"در حال وصل شدن…"}[state]};
 const cssOf=(b,p)=>`--bg:${b.bg};--card:${b.card};--sunk:${b.sunk};--line:${b.line};--ink:${b.ink};--mut:${b.mut};--brand:${b.brand};--on:${b.on};--ground:${b.ground};--sky:${b.sky};--r:${p.r}px;--hf:'${p.font}',Vazirmatn,Tahoma,sans-serif`;
 const dark=()=>{const t=document.documentElement.dataset.theme;return t?t==="dark":matchMedia("(prefers-color-scheme:dark)").matches};
 const pageB=()=>base(P(),dark());
@@ -36,26 +34,24 @@ const editor=()=>{const p=P(),b=pageB(),d=base(p,false),n=base(p,true),s=spec(se
  <div><span class="lab">${FL.fam}</span><div class="dots">${FK.map(f=>{const q=coat(f,b,p);return`<button data-set="fam" data-v="${f}" class="${s.fam===f?"on":""}" aria-pressed="${s.fam===f}" aria-label="${FAMS[f][0]}" title="${FAMS[f][0]}"><i style="background:linear-gradient(${q.lite},${q.main})"></i></button>`}).join("")}</div></div>
  ${FIELDS[s.g].filter(k=>usable(s,k)).map(k=>`<div><span class="lab">${FL[k]}</span>${chips(k,k==="n"?[3,4,5,6,7,8,9]:k==="form"&&s.g==="size"?["bud","half","full","double"]:Object.keys(OPT[k]))}</div>`).join("")}
  ${s.g==="task"||s.g==="size"?`<div><label for="s-k">${FL.k}</label><input type="range" id="s-k" min=".6" max="1.5" step=".02" value="${s.k}"></div>`:""}<button id="s-reset">برگشت به شکل اول</button>`};
-const when=t=>{const d=new Date(t);return isNaN(d)?"":dig(d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Copenhagen"})+"، "+d.toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit",timeZone:"Europe/Copenhagen"}))};
-// A target is style, pal, base, fam:<palette>:<family> or B:<shape>. Anything else is a row from an earlier version.
+const when=t=>{const d=new Date(t);return isNaN(d)?"":dig(d.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})+"، "+d.toLocaleDateString("en-GB",{day:"2-digit",month:"2-digit"}))};
+// A target is style, pal, base, fam:<palette>:<family> or B:<shape>.
 const parse=t=>{const[a,x,y]=String(t).split(":");return a==="style"||a==="pal"||a==="base"?{a}:a==="fam"&&PALS[x]&&FAMS[y]?{a,pal:x,f:y}:a==="B"&&SHAPES[x]?{a:"sh",id:x}:null};
-const show=(k,v)=>Array.isArray(v)?`<i class="dot" style="background:${hue(v.map(Number))}"></i>`:k==="h"?`<i class="dot" style="background:${lch(.74,.15,num(v,0,359,0))}"></i>${esc(dig(v))}`:esc(k==="style"?STYLES[v]?.[0]||OLD[v]||v:k==="pal"?PALS[v]?.fa||v:k==="fam"?FAMS[v]?.[0]||v:k==="ok"?OKS[v]||OKS[""]:OPT[k]?.[v]||(["pick","rule"].includes(k)&&OLD[v])||(v===""||v==null?"خالی":typeof v==="number"?dig(v):v));
-const where=e=>{const t=parse(e.dir),[a,x]=String(e.dir).split(":");return t?.a==="sh"?` «${esc(SHAPES[t.id].fa)}»`:t?.a==="fam"?` «${FAMS[t.f][0]}» در پالت ${PALS[t.pal].fa}`:!t&&FAMS[x]?` «${FAMS[x][0]}»`:!t&&OLD[a]?` در مسیر «${OLD[a]}»`:""};
-const can=e=>{const t=parse(e.dir);return t&&!(t.a==="style"&&!STYLES[e.from])};
-const drawLog=()=>{const rows=LOG.slice(0,drawLog.all?999:8);$("#log").innerHTML=rows.map(e=>`<li><time>${when(e.at)}</time><div><b>${esc(FL[e.f]||e.f)}</b>${where(e)}<br><span class="ft"><s>${show(e.f,e.from)}</s> ← ${show(e.f,e.to)}</span></div><input type="text" data-why="${esc(e.id)}" aria-label="چرا؟" placeholder="چرا؟" maxlength="300" value="${esc(e.why||"")}">${can(e)?`<button data-back="${esc(e.id)}">برگردان</button>`:"<span></span>"}</li>`).join("")+(LOG.length>rows.length?`<li class="more"><button data-more>همهٔ ${dig(LOG.length)} تغییر</button></li>`:"")||'<li class="mut">هنوز چیزی عوض نکرده‌ای.</li>'};
+const show=(k,v)=>Array.isArray(v)?`<i class="dot" style="background:${hue(v.map(Number))}"></i>`:k==="h"?`<i class="dot" style="background:${lch(.74,.15,num(v,0,359,0))}"></i>${esc(dig(v))}`:esc(k==="style"?STYLES[v]?.[0]||v:k==="pal"?PALS[v]?.fa||v:k==="fam"?FAMS[v]?.[0]||v:k==="ok"?OKS[v]||OKS[""]:OPT[k]?.[v]||(v===""||v==null?"خالی":typeof v==="number"?dig(v):v));
+const where=e=>{const t=parse(e.dir);return t?.a==="sh"?` «${esc(SHAPES[t.id].fa)}»`:t?.a==="fam"?` «${FAMS[t.f][0]}» در پالت ${PALS[t.pal].fa}`:""};
+const drawLog=()=>{const rows=LOG.slice(0,drawLog.all?999:8);$("#log").innerHTML=rows.map(e=>`<li><time>${when(e.at)}</time><div><b>${esc(FL[e.f]||e.f)}</b>${where(e)}<br><span class="ft"><s>${show(e.f,e.from)}</s> ← ${show(e.f,e.to)}</span></div><input type="text" data-why="${esc(e.id)}" aria-label="چرا؟" placeholder="چرا؟" maxlength="300" value="${esc(e.why||"")}"><button data-back="${esc(e.id)}">برگردان</button></li>`).join("")+(LOG.length>rows.length?`<li class="more"><button data-more>همهٔ ${dig(LOG.length)} تغییر</button></li>`:"")||'<li class="mut">هنوز چیزی عوض نکرده‌ای.</li>'};
 const keep=(e,h)=>{const y=e.scrollTop;e.innerHTML=h;e.scrollTop=y};
-const draw=()=>{const p=P(),b=pageB();document.documentElement.style.cssText=cssOf(b,p);$("#demo").innerHTML=demo();$("#styles").innerHTML=styleCards();$("#pals").innerHTML=palCards();$("#fams").innerHTML=famRow();$("#basics").innerHTML=basics();$("#gal").innerHTML=gallery();$("#logo").innerHTML=logo();keep($("#panel"),editor());drawLog();say();$$("[data-night]").forEach(x=>{const on=(x.dataset.night==="1")===night;x.classList.toggle("on",on);x.setAttribute("aria-pressed",on)});$$("[data-flt]").forEach(x=>{const on=x.dataset.flt===flt;x.classList.toggle("on",on);x.setAttribute("aria-pressed",on)})};
+const draw=()=>{const p=P(),b=pageB();document.documentElement.style.cssText=cssOf(b,p);$("#demo").innerHTML=demo();$("#styles").innerHTML=styleCards();$("#pals").innerHTML=palCards();$("#fams").innerHTML=famRow();$("#basics").innerHTML=basics();$("#gal").innerHTML=gallery();$("#logo").innerHTML=logo();keep($("#panel"),editor());drawLog();$("#audit").innerHTML=checks();$$("[data-night]").forEach(x=>{const on=(x.dataset.night==="1")===night;x.classList.toggle("on",on);x.setAttribute("aria-pressed",on)});$$("[data-flt]").forEach(x=>{const on=x.dataset.flt===flt;x.classList.toggle("on",on);x.setAttribute("aria-pressed",on)})};
+// The contrast of every pair of text and ground, by day and by night, for the colours chosen now.
+const checks=()=>audit(P()).map(m=>`<div><b>${m.dark?"شب":"روز"}</b>${m.pairs.map(([n,v])=>`<span class="${v<4.5?"low":""}">${n} <i>${dig(v.toFixed(1))}</i></span>`).join("")}</div>`).join("");
 const logo=()=>{const p=P(),i=z=>`<div class="app" style="width:${z}">${logoSvg(p)}</div>`;return i("100%")+'<div class="word">کندو<small dir="ltr">Kandu</small></div>'+`<div class="sizes">${["64px","40px","24px"].map(i).join("")}</div>`};
-let chain=Promise.resolve();
-const write=f=>{if(!db){return}busy++;state="busy";say();chain=chain.then(f).then(()=>{state=--busy?"busy":"ok"},()=>{busy--;state="err"}).then(say)};
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 // Every change goes through here. Moves of one control within two minutes stay one row: first value, last value.
 function change(target,f,to,why=""){const t=parse(target);if(!t)return;
  const now=()=>t.a==="style"||t.a==="pal"?G[t.a]:t.a==="base"?B[f]:t.a==="fam"?famV({pal:t.pal,fam:FAMV},t.f):spec(t.id)[f],from=now();if(String(from)===String(to))return;
  if(t.a==="style"){if(!STYLES[to])return;G.style=to}else if(t.a==="pal"){if(!PALS[to])return;G.pal=to}else if(t.a==="base")B=cleanB({...B,[f]:to});else if(t.a==="fam")FAMV={...FAMV,[t.pal]:{...FAMV[t.pal],[t.f]:cleanV(t.pal,t.f,to)}};else SH={...SH,[t.id]:cleanSh(t.id,{...spec(t.id),[f]:to})};
  const at=new Date().toISOString(),L=LOG[0],join=L&&L.dir===target&&L.f===f&&!L.why&&!why&&Date.parse(at)-Date.parse(L.at)<12e4&&f!=="ok",e=join?Object.assign(L,{to:now(),at}):{id:newId(),at,dir:target,f,from,to:now(),why};if(!join)LOG.unshift(e);
- const{id,...rec}=JSON.parse(JSON.stringify(e)),[path,doc]=t.a==="style"||t.a==="pal"?["identity/"+t.a,{[t.a]:G[t.a]}]:t.a==="base"?["identity/base",{...B}]:t.a==="fam"?["families/"+t.pal+"-"+t.f,{v:FAMV[t.pal][t.f]}]:["shapes/M-"+t.id,{...SH[t.id]}];
- write(async()=>{await db.doc(path).set({...doc,at});await db.doc("changes/"+id).set(rec)});draw()}
+ draw()}
 const goSel=(id,open)=>{sel=id;if(open)openSheet(true);$("#gal").innerHTML=gallery();$("#panel").innerHTML=editor();$("#panel").scrollTop=0};
 const openSheet=o=>{sheet=o;document.body.classList.toggle("sheet",o);if(!o)$(`#gal [data-sel="${sel}"]`)?.focus({preventScroll:true})};
 document.addEventListener("click",ev=>{const t=ev.target.closest("button,#veil");if(!t)return;const x=t.dataset,ids=Object.keys(SHAPES),T="B:"+sel;
@@ -69,14 +65,8 @@ document.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&sheet)openSheet(f
 document.addEventListener("input",ev=>{const t=ev.target;if(t.dataset.fi){const v=[...famV(P(),fam)];before??=[...v];v[+t.dataset.fi]=+t.value;FAMV={...FAMV,[G.pal]:{...FAMV[G.pal],[fam]:v}};const q=coat(fam,pageB(),P());$(`#fams [data-fam="${fam}"] i`).style.background=`linear-gradient(${q.lite},${q.main})`;$("#demo").innerHTML=demo()}else if(t.id==="c-h"||t.id==="c-r"){before??={...B};B=cleanB({...B,[t.id[2]]:t.value});document.documentElement.style.cssText=cssOf(pageB(),P());$("#demo").innerHTML=demo()}});
 document.addEventListener("change",ev=>{const t=ev.target,id=t.id;if(t.dataset.fi){const v=[...famV(P(),fam)];v[+t.dataset.fi]=+t.value;if(before)FAMV={...FAMV,[G.pal]:{...FAMV[G.pal],[fam]:before}};before=null;change(`fam:${G.pal}:${fam}`,"hue",v);$("#"+id)?.focus({preventScroll:true})}
  else if(id==="c-h"||id==="c-r"){if(before)B=before;before=null;change("base",id[2],+t.value);$("#"+id).focus({preventScroll:true})}else if(id==="c-font")change("base","font",t.value);else if(id==="s-k")change("B:"+sel,"k",+t.value);else if(id==="s-note")change("B:"+sel,"note",t.value.trim());
- else if(t.dataset.why){const e=LOG.find(r=>r.id===t.dataset.why);if(e){e.why=t.value.trim();write(()=>db.doc("changes/"+e.id).update({why:e.why}))}}});
+ else if(t.dataset.why){const e=LOG.find(r=>r.id===t.dataset.why);if(e)e.why=t.value.trim()}});
 $("#panel").addEventListener("focusout",ev=>{const k=ev.target.dataset?.sf;if(!k)return;const v=ev.target.textContent.replace(/\s+/g," ").trim();v?change("B:"+sel,k,v):$("#panel").innerHTML=editor()});
 document.documentElement.dataset.js=1;document.head.insertAdjacentHTML("beforeend",`<style>.hue{background:linear-gradient(to left,${Array.from({length:13},(_,i)=>lch(.76,.14,i*30)).join()})}</style>`);
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change",draw);new MutationObserver(draw).observe(document.documentElement,{attributeFilter:["data-theme"]});
 night=dark();draw();
-const idle=()=>!busy&&!before&&!document.activeElement?.dataset?.sf&&!document.activeElement?.dataset?.why&&document.activeElement?.id!=="s-note";
-(async()=>{db=await window.claude?.use?.("db")??null;if(!db){state="off";say();return}const bad=()=>{state="err";say()},on=(r,f)=>r.onSnapshot(s=>{if(idle()){f(s);state="ok";draw()}},bad);
- on(db.collection("identity"),s=>{const m=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));G={style:STYLES[m.style?.style]?m.style.style:DEF.style,pal:PALS[m.pal?.pal]?m.pal.pal:DEF.pal};B=cleanB(m.base||{})});
- on(db.collection("families"),s=>{FAMV={};for(const d of s.docs){const[a,f]=d.id.split("-");if(PALS[a]&&FAMS[f])FAMV[a]={...FAMV[a],[f]:cleanV(a,f,d.data().v)}}});
- on(db.collection("shapes"),s=>{SH={};for(const d of s.docs){const id=d.id.slice(2);if(d.id[0]==="M"&&SHAPES[id])SH[id]=cleanSh(id,d.data())}});
- on(db.collection("changes").orderBy("at","desc").limit(1000),s=>{LOG=s.docs.map(d=>({...d.data(),id:d.id}))})})();

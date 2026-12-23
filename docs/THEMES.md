@@ -19,7 +19,7 @@ The folder holds:
 
 - `theme.json`: the theme's own name in each language (`names`) and its colours (`colors`, with a `light` and a `dark` set of CSS custom properties). Both colour sets must be there.
 - `vocabulary/<code>.json`: the word for each of Kandu's roles and things in that language, such as `"queen": "foreman"`. Keep every key; change only the words. A word you leave out is Hive's.
-- `overview.js` and `overview.css`: the overview picture and the icons. Leave them out to use Hive's.
+- `overview.js` and `overview.css`: the overview picture and the icons. Leave them out to use Hive's, unless the theme keeps Garden's `page.js`: that layout also draws with `picture`, `shapeOf`, `marksOf` and `colour`, which only Garden's `overview.js` gives.
 - `logo.svg`: the page's icon. Leave it out to use Hive's.
 - `page.css`, `page.js` and `heading.ttf`: a layout of the theme's own (ADR 0004), as Garden has: a side rail in place of the tabs, its own pages and a heading font. A theme without them keeps the page's own layout. `page.js` moves the page's own parts; it never makes a second copy of a control, so each action still has one owner. A shipped theme's words are in the language files, as `lay_` keys, never in its script; read them once the page has its words (`applyLanguage`). Garden's colours, shapes and logo are made in [docs/garden-design](garden-design/README.md).
 - `scheme` in `theme.json`: `"dark"` opens the page dark whatever the browser prefers. Leave it out to follow the browser.

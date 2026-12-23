@@ -121,6 +121,9 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .garden #stats, .garden #asks { display:none; }
 .stopped-bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 18px; border-radius:var(--round); background:color-mix(in srgb, var(--bad) 14%, var(--surface)); border:1px solid color-mix(in srgb, var(--bad) 45%, transparent); }
 .stopped-bar strong { flex:1 1 240px; font-size:16px; }
+.refused-bar { display:flex; align-items:center; gap:8px; padding:0 calc(var(--edge) + 14px) 18px; color:var(--bad); font-size:14px; font-weight:600; line-height:1.5; } .refused-bar[hidden] { display:none; }
+/* Before the page has its words, and while the first-run setup is the whole page, the layout shows nothing of its own. */
+body.garden:not(.worded) > :is(.rail, .dock, header.top, main), body.first-run > :is(.rail, .dock) { display:none; } body.garden.first-run { padding-inline-start:0; }
 .home { display:grid; gap:20px; }
 .columns { display:grid; grid-template-columns:minmax(0, 1fr) 20px minmax(0, var(--side, 312px)); align-items:start; }
 .columns:is(.alone, .alone.below) { grid-template-columns:minmax(0, 1fr); } .columns.alone > .column-line { display:none; }
@@ -179,7 +182,7 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .garden .cell b { font-size:13px; font-weight:750; line-height:1.25; }
 .garden .cell > bdi { direction:ltr; max-width:80%; padding:1px 0; font-weight:600; line-height:1.12; }
 .garden .cell small.ago { overflow:visible; font-size:9.5px; word-spacing:-.6px; white-space:nowrap; font-weight:400; line-height:1.35; opacity:1; }
-.garden .cell:focus-visible { background:var(--focus); color:#fff; }
+.garden .cell:focus-visible { background:var(--focus); color:var(--surface); }
 .cell-lines { position:absolute; inset:0; pointer-events:none; }
 .cell-lines path { fill:none; stroke:var(--combink); stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; } .cell-lines path.old { stroke:var(--combink-old); }
 
@@ -200,7 +203,7 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .pop .brief { font-size:13.5px; line-height:1.75; white-space:pre-line; overflow-wrap:anywhere; }
 .decided { padding-top:10px; border-top:1px solid var(--line); } .decided > small { font-size:12.5px; color:var(--muted); } .decided p { margin:3px 0 0; font-size:14px; line-height:1.75; }
 .decided summary { display:flex; align-items:center; gap:6px; margin-top:8px; font-size:13.5px; font-weight:600; cursor:pointer; list-style:none; } .decided summary .ico { width:16px; height:16px; } .decided details[open] summary .ico { transform:rotate(180deg); }
-/* What she can be told: a drawing and a word each. What it does shows on pointing at it, and under it where nothing points. */
+/* What she can be told: a drawing and a word each, and under it what it does. */
 .pop-queen { padding:12px 14px; } .pop-queen h2 { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:4px; font-size:16px; } .pop-queen h2 small { font:400 12px/1.5 var(--sans); color:var(--muted); }
 .pop-queen h2 span { display:block; } .pop-queen h2 span::first-letter { text-transform:uppercase; }
 .pop-queen .at-work { min-height:0; padding:3px 0; } .pop-queen .at-work button svg:not(.ico) { width:28px; height:28px; } .pop-queen .at-work strong { font-size:13px; } .pop-queen .at-work small { font-size:12px; }
@@ -225,7 +228,7 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .menu-item:hover { background:var(--sunken); } .menu-item .ico { margin-top:3px; color:var(--muted); }
 .menu-item small { display:block; font-size:12.5px; font-weight:400; line-height:1.5; color:var(--muted); }
 .menu-item.on .ico { color:var(--pri2); } .menu-item.danger, .menu-item.danger .ico { color:var(--bad); }
-.menu-item.phone, .menu-item.never { display:none; }
+.menu-item.phone, .menu-item.narrow, .menu-item.never { display:none; }
 .pop-bell { inset-block:0; inset-inline-end:0; width:min(480px, 100vw); max-height:none; padding:0 20px 28px; border:0; border-inline-start:1px solid var(--line2); border-radius:0; }
 .pop-bell .pop-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; justify-content:space-between; padding:16px 0 10px; background:var(--surface); } .pop-bell h2 { margin:0; }
 .pop-bell h3 { margin-top:14px; padding-bottom:4px; font-size:13.5px; font-weight:600; color:var(--muted); }
@@ -298,6 +301,9 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .now .confirm { padding:0; border:0; background:none; } .now .confirm .actions { margin-top:10px; } .now .actions:has(> .confirm) { margin-top:8px; } .facts dd::first-letter { text-transform:uppercase; }
 .garden dialog input[type="checkbox"] { flex:none; position:relative; appearance:none; box-sizing:border-box; width:44px; height:26px; min-height:0; padding:0; margin:0; border:0; border-radius:13px; background:var(--off); cursor:pointer; } .garden dialog input[type="checkbox"]::before { content:""; position:absolute; top:3px; inset-inline-start:3px; width:20px; height:20px; border-radius:50%; background:#fff; } .garden dialog input[type="checkbox"]:checked { background:var(--good); } .garden dialog input[type="checkbox"]:checked::before { inset-inline-start:21px; } .garden dialog input[type="checkbox"]:disabled { opacity:.5; }
 
+/* What a card's button does shows on pointing at it, and under its words where nothing points. */
+@media (hover: none) { .pop-bell .btn[data-does]:not([data-does=""]) { flex:1 1 100%; flex-wrap:wrap; padding-block:7px; } .pop-bell .btn[data-does]:not([data-does=""])::after { content:attr(data-does); flex:1 0 100%; font-size:12px; font-weight:400; line-height:1.5; white-space:normal; } }
+
 /* ---- Edit page. */
 .handles { display:flex; align-items:center; gap:2px; }
 .handles button { display:grid; place-items:center; width:34px; height:34px; border:0; border-radius:9px; background:none; color:var(--muted); cursor:pointer; } .handles button:hover { background:var(--sunken2); color:var(--ink); } .garden .handles .ico { width:17px; height:17px; }
@@ -335,7 +341,7 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
   .columns, .columns.below { grid-template-columns:minmax(0, 1fr); row-gap:20px; } .column-line { display:none; } .side-zone { grid-template-columns:repeat(auto-fit, minmax(270px, 1fr)); }
   .window.lesser { display:none; } .tools-bar { gap:6px; } .garden .tool { width:34px; } .version-button, .gap-button { padding:0 7px; } .garden .version-button .ico { display:none; }
 }
-@media (max-width: 860px) { .version-button:not(.newer) { display:none; } .gap-button { border-inline-start:1px solid var(--line2); border-radius:12px; } .window small { display:none; } }
+@media (max-width: 860px) { .version-button:not(.newer) { display:none; } .menu-item.narrow { display:flex; } .gap-button { border-inline-start:1px solid var(--line2); border-radius:12px; } .window small { display:none; } }
 @media (max-width: 700px) {
   :root { --rail:0px; --edge:12px; }
   .editing { --rail:0px; }

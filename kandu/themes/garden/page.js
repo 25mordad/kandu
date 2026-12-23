@@ -119,6 +119,9 @@ resume.innerHTML = `${icon("play")}<span data-t="resume"></span>`;
 resume.removeAttribute("data-t"); resume.removeAttribute("data-t-attr");
 stopped.append(resume, $("keepstopped"));
 main.prepend(stopped);
+// While GitHub refuses calls the header says so, and when Kandu tries again (DESIGN §7).
+const refused = make(`<div class="refused-bar" role="status" hidden></div>`);
+bar.after(refused);
 
 const meadow = main.querySelector('[data-panel="meadow"]'), work = main.querySelector('[data-panel="work"]'), days = main.querySelector('[data-panel="days"]');
 meadow.className = "home";
@@ -207,6 +210,9 @@ function drawFrame(s) {
   }
   stopped.hidden = !s.stop_requested;
   stopped.querySelector("strong").textContent = `${stopWord(s)}. ${t("lay_nothing_new")}`;
+  const refusal = githubRefused(s);
+  refused.hidden = !refusal;
+  if (refused.said !== refusal) { refused.said = refusal; refused.innerHTML = `${icon("warn")}<span>${esc(refusal)}</span>`; }
   // Claude's use: each window as a ring that fills, its limit marked on it.
   const shown = windows(s).filter(([, value]) => !dash(value)), top = shown.reduce((a, b) => !a || b[1] / b[2] > a[1] / a[2] ? b : a, null);
   const claude = tools.querySelector(".claude-button");
@@ -298,7 +304,7 @@ const POPS = {
     const pages = Object.keys(PAGES).filter(name => name !== "settings"), onDock = ["meadow", "projects", "work", "days"], working = $("wake").dataset.mode === "stop";
     const page = name => item(`data-tab="${name}"`, name, PAGES[name](), "", onDock.includes(name) ? "never" : layout.hidden.includes(name) ? "" : "phone");
     const b = s.backup, saved = b && (b.enabled ? t("backup_daily_at").replace("{at}", num(b.at)) : t("backup_off")) + (b.last?.type === "backup_failed" ? ` · ${t("backup_last_failed")}` : "");
-    return `${pages.map(page).join("")}${item("data-edit", "edit", t("lay_edit_page"), "", "phone")}
+    return `${pages.map(page).join("")}${item("data-edit", "edit", t("lay_edit_page"), "", "phone")}${item('data-open="version"', "out", t("release_version"), $("version").title, "narrow")}
       ${item('data-press="wake"', "crown", $("wakelabel").textContent, t(working ? "hint_stop_queen" : "hint_wake"))}${item('data-press="reload"', "board", t("read_board"), t("hint_reload"))}
       ${s.notify ? item('data-press="telegram"', "telegram", t("telegram"), t("lay_telegram_why")) : ""}${item('data-press="calm"', "calm", t("calm"), t("lay_calm_why"), calm ? "on" : "")}
       ${b ? item("data-backup", "copy", t("backup"), saved, b.last?.type === "backup_failed" ? "danger" : "") : ""}
@@ -314,7 +320,7 @@ const POPS = {
         <header>${item ? `<i>${OVERVIEW.picture(OVERVIEW.shapeOf(item))}</i>` : icon(entry.stuck ? "warn" : "ask")}<strong>${bdi(entry.project)}</strong>${item?.url ? `<a class="wait-number" href="${esc(item.url)}" target="_blank" rel="noopener" title="${onGitHub}" aria-label="${onGitHub} ${number}">${number}${icon("out")}</a>` : `<button class="wait-number" data-review="${esc(entry.task)}">${number}</button>`}<span class="pill ${entry.stuck ? "bad" : "warn"}">${esc(entry.kind)}</span></header>
         <button class="textlink" data-review="${esc(entry.task)}" dir="${writes(entry.title || entry.task)}">${esc(entry.title || entry.task)}</button>
         ${cardText(entry.line || "", entry.task)}
-        <span class="row-actions">${entry.actions.map(a => `<button class="btn small${a.primary ? " primary" : ""}" ${a.attrs} title="${does(a.attrs, item?.column === "Needs split")}">${a.attrs.startsWith("data-review=") ? t("lay_see_task") : esc(a.label)}</button>`).join("")}</span></article>`;
+        <span class="row-actions">${entry.actions.map(a => `<button class="btn small${a.primary ? " primary" : ""}" ${a.attrs} title="${does(a.attrs, item?.column === "Needs split")}" data-does="${does(a.attrs, item?.column === "Needs split")}">${a.attrs.startsWith("data-review=") ? t("lay_see_task") : esc(a.label)}</button>`).join("")}</span></article>`;
     };
     const mine = list.filter(entry => !entry.stuck), problems = list.filter(entry => entry.stuck);
     return `<header class="pop-head"><h2>${t("lay_waiting_for_you")}</h2><button class="tool" data-open="" aria-label="${t("close")}">${icon("x")}</button></header>
@@ -353,7 +359,7 @@ renderRequests = function (projects) {
       <header>${icon("chat")}<strong>${item.project ? bdi(item.project) : t("no_project_yet")}</strong><span class="pill${count ? " warn" : ""}">${state}</span></header>
       ${cardText(text, `request:${item.id}`)}${count ? `<ul class="asks">${item.asked.map(step).join("")}</ul>` : ""}
       ${settled.length ? `<details data-request="${esc(item.id)}"${openRequests.has(item.id) ? " open" : ""}><summary>${settled.map(([name]) => `${num(item.map[name].length)} ${t("map_" + name)}`).join(" · ")}</summary>${settled.map(([name]) => `<h4>${t("map_" + name)}</h4><ul class="asks">${item.map[name].map(step).join("")}</ul>`).join("")}</details>` : ""}
-      <span class="row-actions"><button class="btn small${count ? " primary" : ""}" data-fly="didban" title="${count ? t("lay_request_answer_hint") : t("lay_request_go_on_hint")}"${item.project ? ` data-focus="${esc(item.project)}"` : ""}>${count ? t("lay_request_answer") : t("lay_request_go_on")}</button></span></article>`;
+      <span class="row-actions"><button class="btn small${count ? " primary" : ""}" data-fly="didban" title="${count ? t("lay_request_answer_hint") : t("lay_request_go_on_hint")}" data-does="${count ? t("lay_request_answer_hint") : t("lay_request_go_on_hint")}"${item.project ? ` data-focus="${esc(item.project)}"` : ""}>${count ? t("lay_request_answer") : t("lay_request_go_on")}</button></span></article>`;
   };
   $("requests").innerHTML = `<h3>${t("open_requests")} <span>${num(all.length)}</span></h3>${all.length ? `<p class="about">${t("lay_requests_about")}</p>${all.map(card).join("")}` : `<p class="muted">${t("no_requests")}</p>`}`;
 };
@@ -386,7 +392,7 @@ document.addEventListener("click", e => {
   const near = name => e.target.closest?.(`[data-${name}]`), opens = near("open"), press = near("press"), step = near("limit-step");
   if (near("edit")) { setOpen(null); editing = !editing; drawEdit(); return; }
   if (near("move")) { moveBlock(near("move").dataset.move); return; }
-  if (opens) { setOpen(opens.dataset.open || null, opens); return; }
+  if (opens) { setOpen(opens.dataset.open || null, opens.closest("#pop") ? opener : opens); return; }  // a pop-up opened from another stands where that one did
   if (near("mode-switch")) { switchMode(); return; }
   if (near("wide")) { widenField(); return; }
   if (near("whole-wait")) { const task = near("whole-wait").dataset.wholeWait; if (!wholeWaits.delete(task)) wholeWaits.add(task); const at = $("pop").scrollTop; if (task.startsWith("request:")) renderRequests(askedFor); else drawPop(); $("pop").scrollTop = at; return; }
@@ -395,9 +401,8 @@ document.addEventListener("click", e => {
   if (near("project-filter")) { projectFilter = near("project-filter").dataset.projectFilter; drawProjects(); return; }
   if (near("add")) { $("addopen").click(); return; }
   if (step) {
-    const [key, by] = step.dataset.limitStep.split(":"), limits = {session: lastState.limits.session, week: lastState.limits.week};
-    limits[key] = Math.min(100, Math.max(1, limits[key] + Number(by)));
-    act(step, `/limits?session=${limits.session}&week=${limits.week}`);
+    const [key, by] = step.dataset.limitStep.split(":");
+    saveLimits(step, ({session, week}) => { const limits = {session, week}; limits[key] = Math.min(100, Math.max(1, limits[key] + Number(by))); return limits; });
     return;
   }
   if (near("budget")) {
@@ -666,6 +671,7 @@ const drawTitle = () => { bar.querySelector("h1").textContent = PAGES[tab]?.() |
 const pageLanguage = applyLanguage;
 applyLanguage = function () {
   if (editing) nameBlocks(); else placeBlocks();
+  document.body.classList.add("worded");
   pageLanguage();
   drawTitle();
   for (const button of document.querySelectorAll(".rail [data-tab], .dock [data-tab]")) { const name = PAGES[button.dataset.tab](); button.querySelector("span").textContent = name; button.title = button.closest(".dock") ? "" : name; button.setAttribute("aria-label", name); }
@@ -761,12 +767,12 @@ function drawLimits() {
   if (limitsCard.drawn !== html) { limitsCard.drawn = html; limitsCard.innerHTML = html; }
 }
 
-const dayUse = new Map();  // a day that is over never changes, so it is read once
+const dayUse = new Map(), unfinished = new Set();  // a day that is over never changes, so it is read once; one read while it ran is read again
 let chartDays = [];
 async function loadChart(list) {
   const days = list.slice(-14);
   // A day that cannot be read now says so in its place, and is asked for again the next time.
-  await Promise.all(days.map(async day => { if (!dayUse.has(day) || day === days.at(-1)) await get("/days/" + day).then(used => dayUse.set(day, used), () => {}); }));
+  await Promise.all(days.map(async day => { const runs = day === days.at(-1); if (!dayUse.has(day) || runs || unfinished.has(day)) await get("/days/" + day).then(used => { dayUse.set(day, used); if (runs) unfinished.add(day); else unfinished.delete(day); }, () => {}); }));
   chartDays = days;
   drawChart();
 }

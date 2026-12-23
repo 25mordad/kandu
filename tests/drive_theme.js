@@ -170,11 +170,35 @@ const USE = `(async () => { const $ = id => document.getElementById(id), wait = 
   const latest = shown(); $("day").value = "2026-01-01"; $("day").dispatchEvent(new Event("change", {bubbles: true})); await wait(300);
   const chosen = shown(), bars = [...document.querySelectorAll(".chart-day")].map(el => el.querySelectorAll(".bars i").length);
   const unread = [...document.querySelectorAll(".chart-day")].map(el => (el.title || el.dataset.tip || "").includes(t("lay_day_unread")));
+  // A new day begins: the day read while it ran is read once more, and then no more.
+  const reads = [], answered = window.fetch; answers["/api/v1/days/2026-01-04"] = day("2026-01-04", 44);
+  window.fetch = (url, ...rest) => { if (/days.2026-01-0[2-9]/.test(url)) reads.push(String(url).slice(-2)); return answered(url, ...rest); };
+  answers["/api/v1/days"] = {days: ["2026-01-01", "2026-01-03", "2026-01-04"]};
+  for (const _ of [1, 2]) { await refreshDays(); await wait(100); }
   window.fetch = fetched;
   renderRequests([{project: "shop", requests: [{id: "a", text: "shop:", map: null}, {id: "b", text: "shop: wrap the gifts", map: null}]}]);
   const requests = [...document.querySelectorAll("#requests .wait p")].map(p => p.textContent);
   renderRequests([]); await press("meadow");
-  return {board, all, found, stopped, both, latest, chosen, bars, unread, requests}; })()`;
+  return {board, all, found, stopped, both, latest, chosen, bars, unread, reads, requests}; })()`;
+// What the header says while GitHub refuses calls, two quick presses on the two limits, the way to the version on every
+// width, and what the layout shows during the first-run setup and before the page has its words.
+const FRAME = `(async () => { const find = name => document.querySelector(name), wait = ms => new Promise(done => setTimeout(done, ms)), fetched = window.fetch;
+  const seen = el => !!el && el.getClientRects().length > 0, was = lastState, own = token;
+  renderStats({...was, github_refused: {at: new Date(Date.now() + 6e5).toISOString()}});
+  const bar = find(".refused-bar"), refused = {shown: seen(bar) && !!bar.closest("header.top"), said: bar.textContent === githubRefused({github_refused: {at: new Date(Date.now() + 6e5).toISOString()}}) && !!bar.textContent, past: bar.scrollWidth - bar.clientWidth};
+  renderStats(was); refused.gone = !seen(bar);
+  const sent = []; token = "x"; lastState = {...was, limits: {...was.limits, session: 50, week: 80}};
+  window.fetch = (url, how) => { if (how?.method !== "POST") return new Promise(() => {}); const asked = new URL(url, location.href).searchParams; sent.push(asked.get("session") + "/" + asked.get("week"));
+    return new Promise(done => setTimeout(() => done(new Response(JSON.stringify({limits: {session: +asked.get("session"), week: +asked.get("week")}}))), 200)); };
+  find('[data-open="claude"]').click(); find('[data-limit-step="session:5"]').click(); find('[data-limit-step="week:5"]').click(); await wait(700);
+  window.fetch = fetched; token = own; limitsNow = null; lastState = was; document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+  if (seen(find(".version-button"))) find(".version-button").click(); else { find('.tools-bar [data-open="menu"]').click(); find('#pop [data-open="version"]').click(); }
+  const box = $("pop").getBoundingClientRect(), version = seen(find("#pop [data-release]")) && box.left >= 0 && box.right <= innerWidth && box.top > 20;
+  document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+  const parts = () => [".rail", ".dock", "header.top", "main"].filter(name => seen(find(name)));
+  document.body.classList.add("first-run"); const setup = parts(); document.body.classList.remove("first-run");
+  document.body.classList.remove("worded"); const wordless = parts(); document.body.classList.add("worded");
+  return {refused, sent, version, setup, wordless}; })()`;
 // A layout this browser kept: the page opens with it, and leaves out a part it does not know.
 const KEPT = {nav: ["work", "meadow", "projects", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["legend", "comb", "gone"], side: ["flights"], hidden: [], width: 0};
 const ORDER = `({rail: [...document.querySelectorAll(".rail .tabs [data-tab]")].map(el => el.dataset.tab), blocks: [...document.querySelectorAll(".zone [data-block]")].map(el => el.dataset.block)})`;
@@ -236,6 +260,7 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
       if (seen.sheets) {
         seen.layout = await evaluate(LAYOUT);
         seen.use = await evaluate(USE);
+        seen.frame = await evaluate(FRAME);
         await evaluate(`localStorage.setItem("kandu-garden-layout", ${JSON.stringify(JSON.stringify(KEPT))})`);
         await send("Page.navigate", {url: base + "/"}); await sleep(1200);
         seen.reopened = await evaluate(ORDER);

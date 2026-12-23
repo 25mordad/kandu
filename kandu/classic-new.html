@@ -1054,6 +1054,20 @@ function meter(label, value, limit) {
     <div class="meter${over}"><i style="width:${Math.min(value, 100)}%"></i><b style="inset-inline-start:${limit}%"></b></div><small>${t("limit")} ${pct(limit)}${edit}</small></div>`;
 }
 
+// Both limits are saved as one set, so a change waits for the one before it and starts from what that one saved.
+// `change` gives the limits to save from the ones that hold when its turn comes.
+let limitsSaved = Promise.resolve(), limitsNow = null;
+function saveLimits(button, change) {
+  const turn = limitsSaved.then(async () => {
+    const {session, week, today} = change(limitsNow || lastState.limits);
+    const done = await act(button, `/limits?session=${session}&week=${week}${today === undefined ? "" : `&today=${encodeURIComponent(today)}`}`);
+    if (done?.limits) limitsNow = done.limits;  // until the page's next reading of the state
+    return done;
+  });
+  limitsSaved = turn.catch(() => {});
+  return turn;
+}
+
 function changeLimits(button) {
   const box = $("limitsbox");
   $("limitsession").value = lastState.limits.session;
@@ -1066,8 +1080,8 @@ function changeLimits(button) {
   }
   box.returnValue = "no";
   box.addEventListener("close", () => {
-    const own = today ? `&today=${encodeURIComponent($("limittoday").value)}` : "";
-    if (box.returnValue === "yes") act(button, `/limits?session=${$("limitsession").value}&week=${$("limitweek").value}${own}`);
+    const asked = {session: $("limitsession").value, week: $("limitweek").value, ...(today ? {today: $("limittoday").value} : {})};
+    if (box.returnValue === "yes") saveLimits(button, () => asked);
   }, {once: true});
   box.showModal();
 }
@@ -1413,8 +1427,9 @@ function renderUpgrade(u) {
 
 async function refreshState() {
   stateReadAt = Date.now();
-  const s = await get("/state");
+  const limitsBefore = limitsNow, s = await get("/state");
   lastState = s;
+  if (limitsNow === limitsBefore) limitsNow = null;  // asked after the last save, so it holds that save
   if (!saved(LANGUAGE_KEY) && LANGUAGES[s.language] && s.language !== lang) setLanguage(s.language);  // The browser's choice wins.
   renderVersion(s.version_badge);
   renderUpgrade(s.upgrade);

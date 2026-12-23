@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from kandu import dashboard, text, theme
@@ -314,6 +315,36 @@ class ThemeFilesTest(Served):
             body = (SHIPPED / "garden" / path).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"@import|url\(['\"]?https?:|(src|href)=['\"]https?:", body), path)
 
+    def test_gardens_text_reads_on_every_ground_it_stands_on(self):
+        def light(colour):
+            red, green, blue = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+            return .2126 * red + .7152 * green + .0722 * blue
+        grounds = ("bg", "surface", "sunken", "sunken2")
+        pairs = [(ink, ground) for ink in ("ink", "muted") for ground in grounds] + [(ink, "surface") for ink in ("good", "warn", "bad", "pri2")] + [
+            ("on-pri", "pri"), ("on-honey", "honey"), ("combink", "comb"), ("combink-old", "comb-old"), ("surface", "focus")]
+        for mode, colours in theme.describe("garden")["colors"].items():
+            for ink, ground in pairs:
+                low, high = sorted((light(colours[ink]), light(colours[ground])))
+                self.assertGreaterEqual((high + .05) / (low + .05), 4.5, (mode, ink, ground))
+
+    def test_the_signs_from_other_icon_sets_carry_their_licences(self):
+        for folder in (SHIPPED / "garden", ROOT / "docs" / "garden-design"):
+            licence = (folder / "icons-LICENSE.txt").read_text(encoding="utf-8")
+            for owner in ("Lucide Icons and Contributors", "Cole Bemis"):
+                self.assertIn(owner, licence)
+
+    @unittest.skipUnless(NODE, "needs node to build the page")
+    def test_the_design_page_is_the_build_of_its_sources_and_loads_nothing_from_outside(self):
+        kept = ROOT / "docs" / "garden-design"
+        with tempfile.TemporaryDirectory() as folder:
+            built = Path(folder) / "garden-design"
+            shutil.copytree(kept, built)
+            subprocess.run([NODE, str(built / "build.mjs")], check=True, capture_output=True, timeout=60)
+            for name in ("index.html", "export/logo.svg", "export/colors.json"):
+                self.assertEqual((built / name).read_bytes(), (kept / name).read_bytes(), name)
+        page = (kept / "index.html").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"@import|url\(['\"]?https?:|(src|href)=['\"]https?:|timeZone", page))
+
     def test_no_other_file_of_the_folder_is_served(self):
         for path in ("/theme/theme.json", "/theme/vocabulary/en.json", "/theme/../theme.py"):
             with self.assertRaises(urllib.error.HTTPError, msg=path) as caught:
@@ -374,8 +405,9 @@ class ThemeBrowserTest(Served):
 
     def test_garden_puts_every_page_in_a_side_rail_opens_dark_and_fits_every_width(self):
         choose(self.root / "local", "garden")
-        asked = ["en/light/1280", "fa/light/1280", "en/light/1024", "fa/light/390", "en/light/2400"]
-        seen = self.drive(asked)
+        asked = ["en/light/1280", "fa/light/1280", "en/light/1024", "en/light/800", "fa/light/390", "en/light/2400"]
+        with ThreadPoolExecutor(2) as browsers:  # two browsers side by side: one through every width takes over a minute
+            seen = {case: page for part in browsers.map(self.drive, (asked[::2], asked[1::2])) for case, page in part.items()}
         dark = theme.describe("garden")["colors"]["dark"]["bg"]
         for case in asked:
             page = seen[case]
@@ -416,7 +448,10 @@ class ThemeBrowserTest(Served):
             digits = {"11": "۱۱", "33": "۳۳"} if case.startswith("fa") else {"11": "11", "33": "33"}
             self.assertEqual((use["latest"], use["chosen"]), tuple({"days": [f"a/shop#{n}"], "tables": 0, "tokens": digits[n]} for n in ("33", "11")), case)
             self.assertEqual((use["bars"], use["unread"]), ([1, 0, 1], [False, True, False]), case)  # one unread day leaves the rest drawn
+            self.assertEqual(use["reads"], ["03", "04", "04"], case)  # yesterday once more after it ended, then only today
             self.assertEqual(use["requests"], ["shop:", "Wrap the gifts"], case)
+            self.assertEqual(page["frame"], {"refused": {"shown": True, "said": True, "past": 0, "gone": True}, "sent": ["55/80", "55/85"],
+                                             "version": True, "setup": [], "wordless": []}, case)
             self.assertEqual(page["reopened"], {"rail": ["work", "meadow", "projects", "days", "sessions", "bazras", "activity"], "blocks": ["field", "legend", "comb", "flights"]}, case)
             self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
         self.assertEqual(seen["fa/light/1280"]["dir"], "rtl")
