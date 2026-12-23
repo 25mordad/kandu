@@ -91,11 +91,11 @@ state/
 | `digest_skipped` | `day`: nothing waited for the user at `notify.digest_at`, so no digest went that day. A digest that went is a `notification_sent` of kind `digest`, key `digest:<day>` |
 | `stop_kept` | `since`: the user keeps the stop that began then, so no digest goes only to show it |
 | `unit_started` | `unit`, `why` (`failed`, `never ran` or `no answer`): the watchdog started, or restarted, one of Kandu's own units; three in 24 hours is the limit |
-| `unit_given_up` | `unit`, `why`: the unit needed a start past that limit, so the watchdog stopped trying; the user hears once |
+| `unit_given_up` | `unit`, `why`: the unit needed a start past that limit, so the watchdog stopped trying; the user hears once, and a text that could not go is tried again each half hour while it stands |
 | `unit_stopped` | `unit`: an enabled unit that a person stopped; the next digest names it once |
 | `unit_clear` | `unit`: a unit given up or stopped runs well again, or is no longer enabled |
 | `watchdog_started` | `since`: the dashboard started the timer of a watchdog whose last heartbeat was then (null: never), once per silence |
-| `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence |
+| `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence, and a text that could not go is tried again each half hour while it lasts |
 | `project_paused` | `project` |
 | `project_resumed` | `project` |
 | `machine_down` | `machine`, `since`: the machine stopped answering; an outage starts |

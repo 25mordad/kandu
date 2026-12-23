@@ -17,7 +17,7 @@ import yaml
 
 from kandu import timer, watchdog
 from kandu.config import load_config
-from kandu.notify import Notifier
+from kandu.notify import Notifier, NotifyError
 from kandu.state import StateStore
 from tests.test_dashboard import TOKEN, dispatch
 from tests.test_waiting_queue import Adapter, QueueBase
@@ -142,6 +142,75 @@ class UnitsTest(Base):
         self.assertEqual(self.systemctl.asked, [])
         self.assertEqual(self.store.days(), [])  # nothing logged, nothing told
         self.assertEqual(self.store.heartbeat(), NOON + timedelta(minutes=50))
+
+
+class UnsentTextTest(Base):
+    """Telegram is out of reach when the text goes: it is tried again while the trouble stands, and sent once."""
+
+    def setUp(self):
+        super().setUp()
+        self.tries, self.reachable = 0, False
+        send = self.adapter.send
+
+        def try_to_send(text, buttons=None):
+            self.tries += 1
+            if not self.reachable:
+                raise NotifyError("could not reach Telegram: URLError")
+            send(text, buttons)
+        self.adapter.send = try_to_send
+        clock = mock.patch("kandu.state.datetime", wraps=datetime)
+        self.clock = clock.start()
+        self.addCleanup(clock.stop)
+
+    def passes(self, first, last):
+        for minutes in range(first, last, 10):
+            self.clock.now.return_value = NOON + timedelta(minutes=minutes)
+            watchdog.Pass(self.config, self.store, NOON + timedelta(minutes=minutes), lambda *_: True,
+                          tell=self.notifier.on_event).run()
+
+    def ticks(self, first, last):
+        for minute in range(first, last):
+            self.clock.now.return_value = NOON + timedelta(minutes=minute)
+            self.api.watchdog_tick(NOON + timedelta(minutes=minute))
+
+    def test_a_given_up_unit_is_told_once_telegram_answers(self):
+        self.systemctl.units[SYNC] = FAILED
+        self.passes(0, 210)  # given up at 30 minutes, then a try each half hour
+        self.assertEqual((self.tries, self.adapter.sent), (6, []))
+        self.reachable = True
+        self.passes(210, 3 * 24 * 60)
+        self.assertEqual((self.tries, len(self.adapter.sent)), (7, 1))
+        self.assertIn(SYNC, self.adapter.sent[0])
+
+    def test_a_unit_that_came_back_first_is_no_text(self):
+        self.systemctl.units[SYNC] = FAILED
+        self.passes(0, 40)
+        self.systemctl.units[SYNC] = RUNNING
+        self.reachable = True
+        self.passes(40, 300)
+        self.assertEqual((self.tries, self.adapter.sent), (1, []))
+
+    def watch_silence(self):
+        self.api.refresh_config = lambda: None
+        telling = mock.patch("kandu.dashboard.notifier_for", return_value=self.notifier)
+        telling.start()
+        self.addCleanup(telling.stop)
+        self.store.listeners[:] = []
+        self.store.beat(NOON)
+        self.ticks(0, 100)  # told at 46 minutes, tried again at 76
+        self.assertEqual((self.tries, self.adapter.sent), (2, []))
+        self.reachable = True
+
+    def test_a_silent_watchdog_is_told_once_telegram_answers(self):
+        self.watch_silence()
+        self.ticks(100, 600)
+        self.assertEqual((self.tries, len(self.adapter.sent)), (3, 1))
+
+    def test_a_watchdog_that_came_back_first_is_no_text(self):
+        self.watch_silence()
+        self.store.beat(NOON + timedelta(minutes=100))
+        self.ticks(100, 125)
+        self.assertEqual((self.tries, self.adapter.sent), (2, []))
 
 
 class StoppedInTheDigestTest(Base):

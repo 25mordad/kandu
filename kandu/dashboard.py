@@ -703,7 +703,7 @@ class Api:
 
     def watchdog_tick(self, now=None):
         """The dashboard's own clock: notices a watchdog whose heartbeat is old (watchdog.py). Returns the event it
-        logged, or None."""
+        told of, or None."""
         self.refresh_config()
         if not self.config.settings.watchdog.enabled:
             self._watchdog_on_since = None
