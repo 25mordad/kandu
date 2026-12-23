@@ -113,7 +113,7 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   find('.rail [data-open="queen"]').click(); lastState.queen.brief = "Nothing new.\\n\\nWaiting: a lot"; lastState.queen.limit = 2e6; renderStats(lastState);
   const sent = [], save = changeInstall; changeInstall = async (_, key, values) => { sent.push(key, ...values); };
   $("pop").querySelectorAll("[data-budget]")[1].click(); changeInstall = save;
-  const queen = {hints: [...$("pop").querySelectorAll(".tile")].every(b => b.title && b.querySelector("svg") && b.nextElementSibling.textContent === b.title), first: find("#pop .decided > p").textContent, folded: !find("#pop .decided details").open, sent};
+  const queen = {hints: [...$("pop").querySelectorAll("[data-press]")].every(b => (b.title || b.dataset.tip) && b.closest(".queen-row").querySelector("small").textContent), presses: $("pop").querySelectorAll("[data-press]").length, whole: $("pop").scrollHeight <= $("pop").clientHeight + 1, first: find("#pop .decided > p").textContent, folded: !find("#pop .decided details").open, sent};
   document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
   // The note under the pointer: a task's title in its own direction inside a page of the other, its signs in words, and
   // a plain hint with both scripts, each part in its own direction.

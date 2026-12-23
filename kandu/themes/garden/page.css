@@ -196,27 +196,24 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .decided { padding-top:10px; border-top:1px solid var(--line); } .decided > small { font-size:12.5px; color:var(--muted); } .decided p { margin:3px 0 0; font-size:14px; line-height:1.75; }
 .decided summary { display:flex; align-items:center; gap:6px; margin-top:8px; font-size:13.5px; font-weight:600; cursor:pointer; list-style:none; } .decided summary .ico { width:16px; height:16px; } .decided details[open] summary .ico { transform:rotate(180deg); }
 /* What she can be told: a drawing and a word each. What it does shows on pointing at it, and under it where nothing points. */
-.tiles { display:grid; grid-template-columns:repeat(var(--tiles), minmax(0, 1fr)); gap:8px; margin-top:10px; }
-.tile { display:grid; justify-items:center; align-content:center; gap:7px; min-height:84px; padding:12px 8px; border:1px solid var(--line2); border-radius:16px; background:var(--sunken); color:inherit; font:inherit; font-size:14px; font-weight:600; cursor:pointer; transition:background .15s, border-color .15s; }
-.tile .ico { width:26px; height:26px; } .tile.go { border-color:transparent; background:var(--honey); color:var(--on-honey); } .tile.danger .ico { color:var(--bad); }
-.tile:hover, .tile:focus-visible { border-color:var(--pri2); } .tile.danger:hover, .tile.danger:focus-visible { border-color:var(--bad); }
-.tiles small { display:none; font-size:12.5px; line-height:1.6; color:var(--muted); }
-@media (hover:none) { .tiles { grid-template-columns:minmax(0, 1fr); } .tile { min-height:52px; grid-auto-flow:column; justify-content:center; } .tiles small { display:block; margin-bottom:6px; } }
+.pop-queen { padding:12px 14px; } .pop-queen h2 { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin-bottom:4px; font-size:16px; } .pop-queen h2 small { font:400 12px/1.5 var(--sans); color:var(--muted); }
+.pop-queen h2 span { display:block; } .pop-queen h2 span::first-letter { text-transform:uppercase; }
+.pop-queen .at-work { min-height:0; padding:3px 0; } .pop-queen .at-work button svg:not(.ico) { width:28px; height:28px; } .pop-queen .at-work strong { font-size:13px; } .pop-queen .at-work small { font-size:12px; }
+.queen-row { display:flex; align-items:center; gap:10px; min-height:46px; padding:5px 0; } .queen-row + .queen-row { border-top:1px solid var(--line); } .queen-row > .ico { flex:none; width:18px; height:18px; color:var(--muted); }
+.queen-row > span:not(.stepper) { flex:1; min-width:0; } .queen-row strong { display:block; font-size:13.5px; font-weight:600; line-height:1.5; } .queen-row small { display:block; font-size:12px; line-height:1.5; color:var(--muted); } .queen-row small b { color:var(--ink); font-weight:650; }
+.queen-row .btn { flex:none; min-width:64px; } .pop-queen > .line { height:5px; margin:1px 0 4px; }
+.pop .queen-facts { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; margin:8px 0; } .pop .queen-facts div { display:block; padding:6px 4px; border:0; border-radius:10px; background:var(--sunken); text-align:center; } .queen-facts dd { text-align:center; font-size:14px; font-weight:650; line-height:1.4; } .queen-facts dt { font-size:11.5px; line-height:1.4; }
+.pop-queen .decided { padding-top:7px; } .pop-queen .decided > small { font-size:12px; } .pop-queen .decided p { margin-top:1px; font-size:13px; line-height:1.6; } .pop-queen .decided summary { margin-top:4px; font-size:12.5px; }
 .pop .problem { color:var(--bad); }
 .pair { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; } .pair > .btn { flex:1 1 auto; }
 .pop p.small { margin-top:12px; }
-.queen-tokens { margin-top:10px; padding:10px 14px 13px; border-radius:14px; background:var(--sunken); }
-.queen-tokens > span { font-size:13.5px; color:var(--muted); }
-.queen-tokens > div { display:flex; justify-content:space-between; align-items:baseline; margin:1px 0 7px; } [dir="rtl"] .queen-tokens > div { flex-direction:row; }
-.queen-tokens b { font-size:24px; font-weight:750; line-height:1.35; } .queen-tokens small { font-size:15px; color:var(--muted); }
 .line { display:block; height:8px; border-radius:8px; background:var(--sunken2); overflow:hidden; }
 .line > i { display:block; height:100%; border-radius:8px; background:var(--honey); } .line > i.over { background:var(--bad); }
 .limit-row { display:flex; align-items:center; gap:14px; padding:12px 0; border-top:1px solid var(--line); } h2 + .limit-row { border-top:0; }
 .limit-row > div { flex:1; min-width:0; } .limit-row strong { display:block; font-size:14.5px; } .limit-row small { display:block; font-size:12.5px; line-height:1.5; color:var(--muted); }
 .limit-row > div > span { display:flex; align-items:center; justify-content:space-between; margin-top:6px; font-size:13px; color:var(--muted); }
-.queen-tokens .budget { align-items:center; margin:10px 0 0; font-size:14px; } .queen-tokens output { min-width:86px; text-align:center; font-weight:600; }
-:is(.limit-row, .queen-tokens) .stepper { display:inline-flex; align-items:center; gap:0; border:1px solid var(--line2); border-radius:12px; color:var(--ink); }
-:is(.limit-row, .queen-tokens) .stepper button { width:38px; height:38px; border:0; background:none; color:inherit; font-size:18px; line-height:1; cursor:pointer; } :is(.limit-row, .queen-tokens) .stepper button:hover { background:var(--sunken); }
+:is(.limit-row, .queen-row) .stepper { display:inline-flex; align-items:center; gap:0; border:1px solid var(--line2); border-radius:12px; color:var(--ink); }
+:is(.limit-row, .queen-row) .stepper button { width:38px; height:38px; border:0; background:none; color:inherit; font-size:18px; line-height:1; cursor:pointer; } :is(.limit-row, .queen-row) .stepper button:hover { background:var(--sunken); }
 .limit-row output { min-width:44px; text-align:center; font-size:14px; font-weight:600; }
 .pop-menu { padding:6px; } .pop-menu hr { margin:6px; border:0; border-top:1px solid var(--line); }
 .menu-item { display:flex; gap:12px; width:100%; padding:8px 10px; border:0; border-radius:12px; background:none; color:inherit; font-size:14px; font-weight:500; text-align:start; cursor:pointer; }

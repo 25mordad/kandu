@@ -390,7 +390,7 @@ class ThemeBrowserTest(Served):
             own = "rtl" if case.startswith("fa") else "ltr"
             self.assertEqual(layout["note"], {"hidden": False, "title": ["Sell gifts", "ltr"], "why": own, "signs": 2,
                                               "hint": ["ltr", "rtl"]}, case)
-            self.assertEqual(layout["queen"], {"hints": True, "first": "Nothing new.", "folded": True,
+            self.assertEqual(layout["queen"], {"hints": True, "presses": 2, "whole": True, "first": "Nothing new.", "folded": True,
                                                "sent": ["supervisor.queen_daily_token_limit", "2500000"]}, case)
             if case.rpartition("/")[2] in ("1024", "2400"):  # every project is seen at once in a laptop's short window
                 self.assertGreaterEqual(layout["seven"]["spare"], 0, (case, layout["seven"]))
