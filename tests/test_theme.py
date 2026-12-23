@@ -255,6 +255,14 @@ class ThemeRouteTest(Base):
         self.assertEqual(shown["vocabulary"]["en"]["queen"], "queen")
         self.assertEqual(shown["colors"]["light"]["honey"], "#f5b301")
 
+    def test_a_page_left_open_learns_that_its_files_changed(self):
+        api = self.api
+        before = api.page_stamp()
+        self.assertEqual((api.page_stamp(), api.state({})["page"]), (before, before))
+        choose(self.local, "garden")
+        api.refresh_config()
+        self.assertNotEqual(api.page_stamp(), before)
+
     def test_a_chosen_theme_that_is_not_present_serves_hive(self):
         choose(self.local, "gone")
         self.assertEqual(self.get("/api/v1/theme")[1]["theme"]["name"], "hive")
@@ -420,6 +428,7 @@ class ThemeBrowserTest(Served):
             self.assertLess(top["height"], 90, case)  # one row, a session open or not
             self.assertEqual((top["past"], top["sessions"], task["past"], settings["past"]), (0, 1, 0, 0), case)
             self.assertEqual(top["ways"], {"opens": ["didban"], "closes": ["zanbourdar"]}, case)  # at every width
+            self.assertEqual(top.get("asks"), [True, False, True] if case.endswith("/390") else None, case)
             self.assertTrue(task["title"] and task["now"] and task["flight"] and task["close"], (case, task))
             self.assertTrue(settings["kept"] and settings["flipped"] and settings["save"], (case, settings))
             self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)

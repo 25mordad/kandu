@@ -554,6 +554,7 @@ body.first-run > header.top, body.first-run > main { display:none; }
 <dialog id="tokenbox" class="small"><form method="dialog" class="dialog-body" id="tokenform">
   <h2 data-t="control_token"></h2><p class="muted" data-t="token_why"></p>
   <input id="token" type="password" autocomplete="off" dir="ltr" data-t-attr="aria-label" data-t="control_token">
+  <label class="keep-token"><input id="keeptoken" type="checkbox"><span data-t="token_keep"></span></label>
   <div class="actions"><button class="btn primary" value="yes" data-t="continue"></button><button class="btn" value="no" data-t="cancel"></button></div>
 </form></dialog>
 <dialog id="limitsbox" class="small"><form method="dialog" class="dialog-body">
@@ -651,6 +652,8 @@ const flightsWarned = new Set();
 let field = "active", lang = "en", tab = "meadow", shownRun = null, shownTask = null, confirming = false, sendingBack = false, live = [], token = "";
 let lastState = null, lastQueue = null, sceneKey = null, listKey = null, briefOpen = false, closed = new Set();
 const saved = key => { try { return localStorage.getItem(key); } catch { return null; } };
+const keepToken = value => { try { value ? localStorage.setItem("kandu-control-token", value) : localStorage.removeItem("kandu-control-token"); } catch { /* a browser that keeps nothing asks again */ } };
+token = saved("kandu-control-token") || "";
 const save = (key, value) => { try { localStorage.setItem(key, value); } catch {} };
 // Calm: this browser's choice to stop all motion and live updates, kept in its storage. Nothing flies then, as with
 // reduced motion.
@@ -767,14 +770,17 @@ function toast(text) {
   toast.timer = setTimeout(() => { $("toast").hidden = true; }, 6000);
 }
 
-// The token stays in memory only, and is asked for when a control first needs it.
+// The token is asked for when a control first needs it. It stays in memory only, unless the user has this browser keep it.
+const tokenKept = () => Boolean(saved("kandu-control-token"));
+function dropToken() { token = ""; keepToken(""); }
+
 function askToken() {
   return new Promise(resolve => {
     const box = $("tokenbox");
     $("token").value = "";
     box.returnValue = "no";
     box.addEventListener("close", () => {
-      if (box.returnValue === "yes") token = $("token").value;
+      if (box.returnValue === "yes") { token = $("token").value; if ($("keeptoken").checked) keepToken(token); }
       resolve(Boolean(box.returnValue === "yes" && token));
     }, {once: true});
     box.showModal();
@@ -786,7 +792,7 @@ async function post(path, form) {
   if (!token && !await askToken()) return false;
   const r = await fetch("/api/v1" + path, {method: "POST", ...(form ? {body: new URLSearchParams(form)} : {}),
     headers: {Authorization: "Bearer " + token, ...(form ? {"Content-Type": "application/x-www-form-urlencoded"} : {})}});
-  if (r.status === 403) token = "";
+  if (r.status === 403) dropToken();
   post.failed = r.ok ? null : await r.json().catch(() => ({}));  // What went wrong, for a caller that offers a next step.
   if (!r.ok) toast(r.status === 403 ? t("token_required") : tr(post.failed.error) || t("request_failed"));
   refresh();
@@ -1472,10 +1478,18 @@ function renderUpgrade(u) {
   box.hidden = false;
 }
 
+// A page left open after an update goes on with the old buttons: it loads itself again, never while the user is in the middle of something.
+let pageRead = null;
+function renewPage(now) {
+  pageRead ??= now;
+  if (now && now !== pageRead && !document.querySelector("dialog[open], .editing") && !document.activeElement?.matches("input, textarea, select") && !$("pop")?.checkVisibility()) location.reload();
+}
+
 async function refreshState() {
   stateReadAt = Date.now();
   const limitsBefore = limitsNow, s = await get("/state");
   lastState = s;
+  renewPage(s.page);
   if (limitsNow === limitsBefore) limitsNow = null;  // asked after the last save, so it holds that save
   if (!saved(LANGUAGE_KEY) && LANGUAGES[s.language] && s.language !== lang) setLanguage(s.language);  // The browser's choice wins.
   renderVersion(s.version_badge);
@@ -1673,7 +1687,7 @@ async function sendForm(button, path, fields) {
   return busy(button, async () => {
     const r = await fetch("/api/v1" + path, {method: "POST", body: new URLSearchParams(fields),
       headers: {Authorization: "Bearer " + token, "Content-Type": "application/x-www-form-urlencoded"}});
-    if (r.status === 403) token = "";
+    if (r.status === 403) dropToken();
     const answer = await r.json().catch(() => ({}));
     if (!r.ok) { toast(r.status === 403 ? t("token_required") : tr(answer.error) || t("request_failed")); return false; }
     return answer;
@@ -1862,7 +1876,7 @@ async function changeInstall(control, key, values) {
   try {
     const r = await fetch("/api/v1/settings", {method: "POST", body: new URLSearchParams(values.map(v => [key, v])),
       headers: {Authorization: "Bearer " + token, "Content-Type": "application/x-www-form-urlencoded"}});
-    if (r.status === 403) token = "";
+    if (r.status === 403) dropToken();
     answer = await r.json().catch(() => ({}));
     ok = r.ok;
     if (!ok) toast(r.status === 403 ? t("token_required") : tr(answer.error) || t("request_failed"));
@@ -3154,7 +3168,7 @@ function renderFirstRun() {
 async function frPost(path, form) {
   const r = await fetch("/api/v1" + path, {method: "POST", body: form,
     headers: {Authorization: "Bearer " + token, "Content-Type": "application/x-www-form-urlencoded"}});
-  if (r.status === 403) token = "";
+  if (r.status === 403) dropToken();
   return [r.ok, await r.json().catch(() => ({})), r.status];
 }
 async function frContinue(button) {

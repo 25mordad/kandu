@@ -74,6 +74,9 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
     button.click();
     const presses = name => [...$("pop").querySelectorAll("[data-" + name + "]")].filter(el => el.getClientRects().length).map(el => el.dataset[name]);
     top.ways = {opens: presses("fly"), closes: presses("land")};
+    $("pop").querySelector('[data-fly="didban"]').click();  // asks for the control token over the box, which stays
+    top.asks = [$("tokenbox").open, $("keeptoken").checked, $("pop").checkVisibility()];
+    $("tokenbox").close("no"); await new Promise(done => setTimeout(done, 50));
     button.click();
   } else top.ways = {opens: [...bar.querySelectorAll("[data-fly]")].map(el => el.dataset.fly), closes: shut.getClientRects().length ? [shut.dataset.land] : []};
   flights.open.splice(flights.open.indexOf(session), 1); renderFlights();

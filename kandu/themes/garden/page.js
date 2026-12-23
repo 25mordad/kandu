@@ -252,7 +252,7 @@ function atWork(s) {
 }
 // The sessions open now, each with the way in and the way to close it.
 const sessionRow = (f, fresh = f.key) => { const kind = kindOfSession(f), about = f.task ? `${bdi(repoOf(f.task))} ${numberOf(f.task)}` : f.project ? bdi(f.project) : "";
-    return `<div class="open-session"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${t("lay_open_since")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, fresh, t("lay_open"), t("lay_open"), t("close"))}</span></div>`; };
+    return `<div class="open-session"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${t("lay_open_since")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, fresh, t("lay_open"), t("lay_enter"), t("close"))}</span></div>`; };
 function drawOpenSessions() {
   const up = ["didban", "zanbourdar"].filter(kind => flights.open.some(f => f.kind === kind && f.status === "open")), button = sessionsBar.querySelector(".session-button");
   const sign = (up.length ? up : ["didban"]).map(kind => `<i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon("eye")}</i>`).join("");
@@ -319,7 +319,8 @@ const POPS = {
       ${s.notify ? item('data-press="telegram"', "telegram", t("telegram"), t("lay_telegram_why")) : ""}${item('data-press="calm"', "calm", t("calm"), t("lay_calm_why"), calm ? "on" : "")}
       ${b ? item("data-backup", "copy", t("backup"), saved, b.last?.type === "backup_failed" ? "danger" : "") : ""}
       ${s.show_requests !== undefined ? item(`data-requests="${!s.show_requests}"`, "ask", t("open_requests"), t(s.show_requests ? "requests_shown" : "drop_off"), s.show_requests ? "on" : "") : ""}
-      ${s.drop_blockers !== undefined ? item(`data-drops="${!s.drop_blockers}"`, "link", t("drop_blockers"), t(s.drop_blockers ? "drop_on" : "drop_off"), s.drop_blockers ? "on" : "") : ""}<hr>
+      ${s.drop_blockers !== undefined ? item(`data-drops="${!s.drop_blockers}"`, "link", t("drop_blockers"), t(s.drop_blockers ? "drop_on" : "drop_off"), s.drop_blockers ? "on" : "") : ""}
+      ${tokenKept() ? item("data-forget-token", "out", t("token_forget"), t("token_forget_why")) : ""}<hr>
       ${item('data-press="restart"', "restart", t("restart_kandu"), t("hint_restart"))}${s.stop_requested ? item('data-press="resume"', "play", t("resume"), t("hint_resume")) : item('data-press="stop"', "stop", t("lay_stop_kandu"), t("hint_stop"), "danger")}`;
   },
   bell(s) {
@@ -410,6 +411,7 @@ document.addEventListener("click", e => {
   if (near("filter")) { filter = near("filter").dataset.filter; keep("kandu-garden-filter", filter); listKey = null; renderProjects(); return; }
   if (near("project-filter")) { projectFilter = near("project-filter").dataset.projectFilter; drawProjects(); return; }
   if (near("add")) { $("addopen").click(); return; }
+  if (near("forget-token")) { dropToken(); setOpen(null); toast(t("token_forgotten")); return; }
   if (step) {
     const [key, by] = step.dataset.limitStep.split(":");
     saveLimits(step, ({session, week}) => { const limits = {session, week}; limits[key] = Math.min(100, Math.max(1, limits[key] + Number(by))); return limits; });
@@ -421,6 +423,7 @@ document.addEventListener("click", e => {
     return;
   }
   if (press) $(press.dataset.press).click();
+  if (open === "sessions" && e.target.closest?.("[data-fly], [data-land], #tokenbox")) return;  // its box stays, and shows the session open or close
   if (open && (press || !e.target.closest?.("#pop") || near("review") || near("tab") || near("run") || near("limits") || near("parallel") || near("backup") || near("release") || near("fly"))) setOpen(null);
 });
 document.addEventListener("keydown", e => {
@@ -787,6 +790,8 @@ async function loadChart(list) {
   chartDays = days;
   drawChart();
 }
+// The months the days are in, each with how many of them: a day's number alone does not say which month it is.
+const monthsOf = days => days.reduce((all, day) => { const name = new Date(day + "T12:00").toLocaleDateString(dateLocale(), {month: "long"}); if (all.at(-1)?.name === name) all.at(-1).days++; else all.push({name, days: 1}); return all; }, []);
 function drawChart() {
   if (!chartDays.length) return;
   const rows = chartDays.map(day => {
@@ -795,8 +800,10 @@ function drawChart() {
   });
   const top = Math.max(...rows.map(row => row.total), 1), unit = 10 ** Math.floor(Math.log10(top)), step = [.25, .5, 1, 2, 2.5].map(n => n * unit).find(n => top / n <= 4) || unit * 2.5, most = Math.ceil(top / step) * step;
   const lines = Array.from({length: Math.round(most / step) + 1}, (_, i) => i * step), date = (day, options) => new Date(day + "T12:00").toLocaleDateString(dateLocale(), options);
+  const months = monthsOf(chartDays);
   const html = cardHead(t("lay_tokens_each_day")) + `<div class="chart" role="img" aria-label="${t("lay_tokens_each_day")}"><div class="chart-lines">${lines.reverse().map(value => `<span><small>${esc(value ? tokenShort(value) : num(0))}</small></span>`).join("")}</div>
     <div class="chart-days">${rows.map(row => `<div class="chart-day" tabindex="0" title="${esc([dayName(row.day), dayUse.has(row.day) ? `${t("total")}: ${tokenLong(row.total)}` : t("lay_day_unread"), ...row.parts.filter(part => part[2]).map(part => `${part[1]}: ${tokenLong(part[2])}`)].join("\n"))}"><span class="bars">${row.parts.filter(part => part[2]).reverse().map(part => `<i style="height:${(100 * part[2] / most).toFixed(2)}%; background:var(--${part[0]})"></i>`).join("")}</span><small>${esc(date(row.day, {day: "numeric"}))}</small></div>`).join("")}</div></div>
+    <div class="chart-months" aria-hidden="true">${months.map(({name, days}) => `<span style="flex:${days}"><b>${esc(name)}</b></span>`).join("")}</div>
     <div class="keys">${SERIES.map(([color, name]) => `<span><i style="background:var(--${color})"></i>${esc(name())}</span>`).join("")}</div>`;
   if (chartCard.drawn !== html) { chartCard.drawn = html; chartCard.innerHTML = html; }
 }

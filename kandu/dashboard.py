@@ -463,7 +463,13 @@ class Api:
             "upgrade": self.releases.upgrade(self.store, self.config.settings.upstream),
             "github_refused": self._github_refused(),
             "version": version.read(),
+            "page": self.page_stamp(),
         }
+
+    def page_stamp(self):
+        """Changes when the page's own files do, so a page left open knows it is old."""
+        files = CLASSIC_NEW_PAGE.read_bytes(), *(self.theme_file(THEME_FILES[key])[0] for key in ("page", "page_style", "overview", "style"))
+        return hashlib.sha256(b"\0".join(files)).hexdigest()[:12]
 
     def _github_refused(self):
         """While GitHub refuses Kandu for a rate limit: when Kandu calls it again, and what GitHub said."""

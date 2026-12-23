@@ -202,6 +202,15 @@ class CalendarTest(unittest.TestCase):
         self.assertTrue(seen["en"][3].startswith("2 Dey 1405"), seen["en"][3])
         self.assertEqual(seen["fa"], ["۲ دی ۱۴۰۵", "۲ دی ۱۴۰۵", "۲۳ دسامبر ۲۰۲۶", "۲ دی ۱۴۰۵"])
 
+    def test_the_usage_chart_names_each_month_under_its_own_days(self):
+        garden = (ROOT / "kandu" / "themes" / "garden" / "page.js").read_text(encoding="utf-8")
+        script = "".join(line(PAGE, start) for start in ("const locale = ", "const dateLocale = ")) + line(garden, "const monthsOf = ")
+        for lang, calendar, months in (("en", "gregorian", [("November", 1), ("December", 2)]), ("fa", "gregorian", [("نوامبر", 1), ("دسامبر", 2)]),
+                                       ("fa", "persian", [("آذر", 2), ("دی", 1)])):
+            seen = run_js(f"let lang = {json.dumps(lang)};\n" + languages_js() + script + f"LANGUAGES[lang].language.calendar = {json.dumps(calendar)};"
+                          'console.log(JSON.stringify(monthsOf(["2026-11-30", "2026-12-01", "2026-12-22"])));')
+            self.assertEqual([(month["name"], month["days"]) for month in seen], months)
+
 
 @unittest.skipUnless(NODE and browser(), "needs node and a Chromium to open the page")
 class BrowserTest(Served):
