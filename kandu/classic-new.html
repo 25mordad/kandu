@@ -2935,9 +2935,16 @@ async function openAddress() {
   }
 }
 addEventListener("popstate", () => { openAddress(); });
-$("modal").addEventListener("close", () => { shownRun = null; markView(); });
-$("sheet").addEventListener("close", () => { shownTask = null; confirming = sendingBack = false; markView(); });
-$("setsheet").addEventListener("close", () => { setEdit = null; markView(); });
+// The browser tells of a closed pop-up later than it closes, on a busy machine half a second later: by then the user may
+// have opened another view in it, which that news would take away. So the page forgets a view as it closes it, and the
+// news of that one changes nothing more; only a pop-up the browser closed itself, as on Escape, is forgotten by its news.
+for (const [name, forget] of [["modal", () => { shownRun = null; }], ["setsheet", () => { setEdit = null; }],
+                              ["sheet", () => { shownTask = null; confirming = sendingBack = false; }]]) {
+  const box = $(name), shut = box.close.bind(box), ended = () => { forget(); markView(); };
+  let known = 0;
+  box.close = () => { if (!box.open) return; known++; shut(); ended(); };
+  box.addEventListener("close", () => { if (known) known--; else ended(); });
+}
 $("upgraderead").onclick = async e => {
   if (await act(e.currentTarget, "/upgrade/read?version=" + encodeURIComponent($("upgrade").dataset.read))) $("upgrade").hidden = true;
 };
