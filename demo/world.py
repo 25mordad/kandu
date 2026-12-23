@@ -231,7 +231,8 @@ class World:
             self.finished(repo, number, "splitter", self.run_id(), tokens(1800, 900, 21000, SMALL_MODEL), 1, at=at(0))
         queen = self.run_id()
         self.finished(None, None, "queen", queen, tokens(4200, 1300, 38000), 1, at=at(0.1))
-        self.record("queen_finished", at=at(0.1), run_id=queen, brief=self.text["queen_yesterday"], backlog=[])
+        self.record("queen_finished", at=at(0.1), run_id=queen, brief=self.text["queen_yesterday"], backlog=[],
+                    by_hand=[], splits=[])
         for hours, (repo, number, brief, head) in enumerate(((NOTES, 12, "brief_12", "c41e9a2"),
                                                               (NOTES, 14, "brief_14", "d07b3f1"),
                                                               (TEA, 5, "brief_5", "e5a90c4")), start=1):
@@ -289,7 +290,7 @@ class World:
             self.github.move(NOTES, number, "Ready")
         self.finished(None, None, "queen", self.queen_run, tokens(5100, 1500, 41000), 1)
         self.record("queen_finished", run_id=self.queen_run, brief=self.text["queen_release"],
-                    backlog=[f"{NOTES}#19", f"{TEA}#9", f"{TEA}#10"])
+                    backlog=[f"{NOTES}#19", f"{TEA}#9", f"{TEA}#10"], by_hand=[], splits=[])
         self.queen_run = None
         self.snapshot()
 
