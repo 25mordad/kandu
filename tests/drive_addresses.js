@@ -64,6 +64,9 @@ async function seen() {
 }
 const keep = () => evaluate("window.kept = true; $('toast').hidden = true;");
 const step = async (expression) => { await evaluate(expression); await settled(); return seen(); };
+// The browser tells of a closed sheet or a step back later than the call that made it, and on a busy machine much later.
+const told = (target, event, action) => `new Promise(done => { ${target}.addEventListener("${event}", () => done(), {once: true}); ${action}; })`;
+const back = () => step(told("window", "popstate", "history.back()"));
 
 async function open(look, address) {
   await send("Network.clearBrowserCookies");
@@ -110,17 +113,17 @@ async function run() {
     await load(() => send("Page.reload"));
     s.run_reloaded = await seen();
     await keep();
-    s.run_back = await step("history.back()");
-    s.task_back = await step("history.back()");
-    s.task_forward = await step("history.forward()");
-    s.task_closed = await step('$("sheet").close()');
+    s.run_back = await back();
+    s.task_back = await back();
+    s.task_forward = await step(told("window", "popstate", "history.forward()"));
+    s.task_closed = await step(told('$("sheet")', "close", '$("sheet").close()'));
     s.settings = await step('showTab("settings")');
     s.project = await step(`openSettings(${JSON.stringify(plan.project)})`);
     await load(() => send("Page.reload"));
     s.project_reloaded = await seen();
     await keep();
-    s.project_back = await step("history.back()");
-    s.settings_back = await step("history.back()");
+    s.project_back = await back();
+    s.settings_back = await back();
     for (const each of Object.values(s)) addresses.add(each.address);
     walks[look] = s;
   }
