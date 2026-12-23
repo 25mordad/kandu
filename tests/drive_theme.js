@@ -6,11 +6,9 @@
 // CSS pixels, "fa/light/390", read as a phone below 600; without one the browser's own window is used. A fourth part
 // names the overview's field to open, "en/light//all"; without one the page opens its own.
 // It talks to the browser over the DevTools protocol, with no library.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, languagesJson] = process.argv.slice(2);
 const languages = JSON.parse(languagesJson);
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 120000);
 const endpoint = new Promise((resolve, reject) => {

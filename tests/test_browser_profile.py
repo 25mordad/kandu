@@ -1,5 +1,6 @@
 """A browser test's Chrome profile is removed cleanly (#233): each driver waits for its browser to exit before it
-exits, on success and on failure, and the test removes the profile even when a late write lands in it."""
+exits, on success and on failure, and the test removes the profile even when a late write lands in it. A driver that is
+killed takes its browser along, and the browser's temporary files stay in the profile."""
 import os
 import signal
 import subprocess
@@ -9,7 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
-from tests.test_looks import NODE, ROOT, chrome_profile, remove_profile
+from tests.test_looks import NODE, ROOT, browser, chrome_profile, remove_profile
 
 # A browser that ignores the polite stop, as a busy Chrome can for a while; it says its pid and lives a minute.
 STUBBORN = """
@@ -65,6 +66,43 @@ class DriverStopTest(unittest.TestCase):
         self.assertIn("the page broke", done.stderr)
         self.assertFalse(alive(pid), "the browser outlived the driver")
         self.assertLess(took, 10)
+
+
+# Starts the browser as each driver does, says its pid once it listens, and stays.
+STARTS = """
+const browser = require(%s)(process.argv[2], process.argv[3]);
+browser.stderr.on("data", said => { if (String(said).includes("DevTools listening")) console.log(browser.pid); });
+"""
+
+
+class BrowserStartTest(unittest.TestCase):
+    def test_every_driver_starts_its_browser_in_the_one_shared_place(self):
+        drivers = sorted((ROOT / "tests").glob("drive_*.js"))
+        self.assertTrue(drivers)
+        for driver in drivers:
+            with self.subTest(driver.name):
+                said = driver.read_text(encoding="utf-8")
+                self.assertIn('require("./browser_start")(', said)
+                self.assertNotIn("child_process", said)
+
+    @unittest.skipUnless(NODE and browser(), "needs node and a Chromium")
+    def test_a_killed_driver_takes_its_browser_along_and_leaves_no_temporary_file(self):
+        with tempfile.TemporaryDirectory() as tmp, chrome_profile() as profile:
+            script = STARTS % repr(str(ROOT / "tests" / "browser_start.js"))
+            driver = subprocess.Popen([NODE, "-e", script, "driver", browser(), profile], stdout=subprocess.PIPE,
+                                      stderr=subprocess.DEVNULL, text=True, env=os.environ | {"TMPDIR": tmp})
+            self.addCleanup(driver.stdout.close)
+            self.addCleanup(driver.wait)
+            self.addCleanup(driver.kill)
+            pid = int(driver.stdout.readline())
+            self.addCleanup(lambda: alive(pid) and os.kill(pid, signal.SIGKILL))
+            self.assertTrue(alive(pid))
+            driver.kill()
+            until = time.monotonic() + 10
+            while alive(pid) and time.monotonic() < until:
+                time.sleep(0.1)
+            self.assertFalse(alive(pid), "the browser outlived its killed driver")
+            self.assertEqual(os.listdir(tmp), [])
 
 
 class RemoveProfileTest(unittest.TestCase):

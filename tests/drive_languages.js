@@ -3,11 +3,9 @@
 // then presses the switch once and says which language the page went to.
 // Usage: node drive_languages.js <browser> <dashboard url> <empty profile folder> <languages as JSON>
 // It talks to the browser over the DevTools protocol, with no library.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, languagesJson] = process.argv.slice(2);
 const languages = JSON.parse(languagesJson);
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 120000);
 const endpoint = new Promise((resolve, reject) => {

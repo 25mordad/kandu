@@ -4,11 +4,9 @@
 // whether the notice is hidden there too. Prints what each step shows as JSON.
 // Usage: node drive_upgrade.js <browser> <dashboard url> <empty profile folder> <token> <plan as JSON>
 // The plan is {cases: [{look, lang}], press}. It talks to the browser over the DevTools protocol, with no library.
-const {spawn} = require("child_process");
 const [chromiumFile, base, profile, apiToken, planJson] = process.argv.slice(2);
 const plan = JSON.parse(planJson);
-const browser = spawn(chromiumFile, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(chromiumFile, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 150000);
 

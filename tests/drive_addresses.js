@@ -2,12 +2,10 @@
 // step showed as JSON. Usage: node drive_addresses.js <browser> <dashboard url> <empty profile folder> <plan as JSON>
 // The plan is {looks, task, project, run, lost}: in each look it opens the task, a project and a run log, reloads, goes
 // Back and Forward, then opens each address it saw in every look, and each lost address once.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, planJson] = process.argv.slice(2);
 const plan = JSON.parse(planJson);
 
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 170000);
 
