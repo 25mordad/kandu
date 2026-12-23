@@ -75,6 +75,7 @@ GOES_ON = "work waits: the next cycle starts at once"  # the dashboard's word fo
 RETRYING = "GitHub refused the merge for a moment; Kandu tries it again by itself"
 USER_ANSWERS_ONE_WAY = "the user answers this project's one-way merges"  # why code refuses her yes to such a head
 HER_OWN_ASK = "only the user's answer settles it"  # ends why code refuses her yes to a head she asked the user about
+GITHUB_REFUSED = "GitHub did not take it"  # passes by itself, so a second one stops no task
 WAITS_FOR_BLOCKER = "blocker {} is not merged yet"
 WAITS_TO_START = "blocker {} is not done yet"  # why a `Ready` task waits to start (`start_waits`)
 # Why code asks to drop a blocker that can never be done by itself.
@@ -2519,7 +2520,8 @@ class Supervisor:
 
     def _finish_look(self, run_id, brief, decisions, events, keys, hand_keys, split_keys):
         refused, released = self._carry_out(decisions, events)
-        brief = "\n".join([brief, *[f"Refused: {reason}" for reason in refused]])
+        # First, as her own text was written before code checked her decisions and may tell of them as done.
+        brief = "\n".join([*[f"Refused, so not done: {reason}" for reason in refused], brief])
         self.store.record("queen_finished", run_id=run_id, brief=brief, backlog=[k for k in keys if k not in released],
                           by_hand=hand_keys, splits=split_keys)
 
@@ -2561,6 +2563,7 @@ class Supervisor:
                 why = self._park(project, item, task, decision, events)
                 if why is not None:
                     refused.append(f"park of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                 continue
             if action == "release":
                 self._at_project_limit(project)  # a limit raised since the cycle began counts
@@ -2570,6 +2573,7 @@ class Supervisor:
                     self._first_in_line(project, items, backlog, released), split.held(self.store, task))
                 if why is not None:
                     refused.append(f"release of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                     continue
                 self.github.set_status(project.board, item.url, READY)
                 released.append(task)
@@ -2579,6 +2583,7 @@ class Supervisor:
                                          pr is not None and pr["state"] == "MERGED", split.current_size(self.store, task))
                 if why is not None:
                     refused.append(f"retry of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                     continue
                 self.github.set_status(project.board, item.url,
                                        BACKLOG if queen.last_outcome(events, task) == "sizing_failed" else READY)
@@ -2586,21 +2591,25 @@ class Supervisor:
                 why = self._send_on(project, item, task, decision)
                 if why is not None:
                     refused.append(f"{action} of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                     continue
             if action == "drop_blocker":
                 why = self._ask_to_drop(project, item, task, decision, events)
                 if why is not None:
                     refused.append(f"drop_blocker of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                     continue
             if action == "defer_criterion":
                 why = self._defer_criterion(project, item, task, decision)
                 if why is not None:
                     refused.append(f"defer_criterion of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                     continue
             if action == "accept_split":
                 why = self._accept_split(project, task, decision)
                 if why is not None:
                     refused.append(f"accept_split of {task}: {why}")
+                    self._refused(project, item, task, action, why, events)
                     continue
             if action == "approve":
                 why = queen.why_no_step(events, task, action, limit) or self._queen_approve(project, item, task,
@@ -2636,7 +2645,7 @@ class Supervisor:
         # A head that waits for the user's answer already waits for them: no stop moves it to `Blocked`, and the
         # same refusal is shown to her once, not once a cycle.
         waits_for_user = why == USER_ANSWERS_ONE_WAY or why.endswith(HER_OWN_ASK)
-        again = queen.refused_before(events, task, head, why)
+        again = queen.refused_before(events, task, "approve", why, head)
         if waits_for_user and again:
             return
         events.append(self.store.record("queen_refused", task=task, project=project.name, action="approve",
@@ -2644,6 +2653,23 @@ class Supervisor:
         if again:
             self._loop_stop(project, item, task, "approve", f"her yes to head {head[:7]} was refused twice: {why}",
                             events)
+
+    def _refused(self, project, item, task, action, why, events):
+        """Code refused a decision of hers other than an `approve`: her next look shows it among her steps, once for
+        each reason. The same step refused again for the same reason on a task that stands still is her going round:
+        the task stops, and the user hears of it once. A task that is not stopped goes on, so its refusal, such as a
+        `release` past the project's daily limit, never stops it, nor does a reason that passes by itself."""
+        if queen.waits_after_loop(events, task):
+            return
+        again = queen.refused_before(events, task, action, why)
+        stops = (action in queen.LIMITED and item.status in (BLOCKED, NEEDS_INFO)
+                 and not why.startswith((merge.TESTS_WAIT, GITHUB_REFUSED)))
+        if again and not stops:
+            return
+        events.append(self.store.record("queen_refused", task=task, project=project.name, action=action,
+                                        head_sha=None, reason=why))
+        if again:
+            self._loop_stop(project, item, task, action, f"her {action} was refused twice: {why}", events)
 
     def _loop_stop(self, project, item, task, action, why, events):
         """Past a step's limit she is going round: the task stops, and the user hears of it once."""
@@ -2709,8 +2735,10 @@ class Supervisor:
             url = tasks.create_task(self.config, self.github, project.name, item.repo, decision["title"],
                                     body, self.local_dir, *fields, by_hand=decision.get("by_hand") is True,
                                     store=self.store)
-        except (TaskError, GitHubError) as e:
+        except TaskError as e:
             return str(e)
+        except GitHubError as e:
+            return f"{GITHUB_REFUSED}: {e}"
         key = f"{item.repo}#{url.rsplit('/', 1)[-1]}"
         self.store.record("queen_opened", task=task, project=project.name, url=url)
         if takes is not None:

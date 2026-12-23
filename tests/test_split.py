@@ -330,7 +330,7 @@ class HoldTest(Base):
                    for t in p["backlog"]]
         self.assertEqual(backlog, [f"{REPO}#2"])
         self.assertEqual(self.github.status(1), "Backlog")
-        self.assertIn(f"Refused: release of {self.key}", self.events("queen_finished")[0]["brief"])
+        self.assertIn(f"Refused, so not done: release of {self.key}", self.events("queen_finished")[0]["brief"])
 
     def test_a_released_task_is_sized_again(self):
         self.hold()
