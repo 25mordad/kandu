@@ -1,0 +1,40 @@
+{
+ "light": {
+  "bg": "#f9f7f3",
+  "card": "#ffffff",
+  "sunk": "#f3f0e9",
+  "line": "#e3dfd8",
+  "ink": "#1e1910",
+  "mut": "#666055",
+  "brand": "#febf32",
+  "on": "#241803",
+  "ground": "#efe1c9",
+  "sky": "#faf3e6",
+  "fam-wait": "#9da8c4",
+  "fam-go": "#fc85c9",
+  "fam-work": "#2e7cfa",
+  "fam-you": "#fea242",
+  "fam-bad": "#f23d5b",
+  "fam-done": "#ffcf45",
+  "fam-debt": "#213b15"
+ },
+ "dark": {
+  "bg": "#100e0a",
+  "card": "#1c1914",
+  "sunk": "#28251f",
+  "line": "#38352f",
+  "ink": "#f5f3ef",
+  "mut": "#b5b0a9",
+  "brand": "#fcbf3c",
+  "on": "#1d1506",
+  "ground": "#2c261a",
+  "sky": "#221d14",
+  "fam-wait": "#9da8c4",
+  "fam-go": "#fc85c9",
+  "fam-work": "#2e7cfa",
+  "fam-you": "#fea242",
+  "fam-bad": "#f23d5b",
+  "fam-done": "#ffcf45",
+  "fam-debt": "#405c34"
+ }
+}
