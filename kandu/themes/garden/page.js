@@ -19,6 +19,7 @@ const ICONS = {
   activity: '<circle cx="12" cy="12" r="2"/><path d="M8 16a5.700 5.700 0 0 1 0-8M16 8a5.700 5.700 0 0 1 0 8M5.500 18.500a9.200 9.200 0 0 1 0-13M18.500 5.500a9.200 9.200 0 0 1 0 13"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   edit: '<path d="M5 19l1-4L16.500 4.500l3 3L9 18z"/>',
+  chat: '<path d="M5 5h14v11H11l-4 3.500V16H5z"/><path d="M9 9h6M9 12h4"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
   more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
   x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -300,12 +301,12 @@ const POPS = {
   bell(s) {
     const list = waits(s), tasks = new Map(fields(s, lastQueue).flatMap(p => p.tasks).map(item => [item.task, item]));
     const card = entry => {
-      const item = tasks.get(entry.task), number = numberOf(entry.task), line = entry.line || "", long = line.length > 170, whole = !long || wholeWaits.has(entry.task), onGitHub = say("Open on GitHub", "باز کردن در گیت‌هاب");
+      const item = tasks.get(entry.task), number = numberOf(entry.task), onGitHub = say("Open on GitHub", "باز کردن در گیت‌هاب");
       return `<article class="wait${entry.stuck ? " bad" : ""}">
         <header>${item ? `<i>${OVERVIEW.picture(OVERVIEW.shapeOf(item))}</i>` : icon(entry.stuck ? "warn" : "ask")}<strong>${bdi(entry.project)}</strong>${item?.url ? `<a class="wait-number" href="${esc(item.url)}" target="_blank" rel="noopener" title="${onGitHub}" aria-label="${onGitHub} ${number}">${number}${icon("out")}</a>` : `<button class="wait-number" data-review="${esc(entry.task)}">${number}</button>`}<span class="pill ${entry.stuck ? "bad" : "warn"}">${esc(entry.kind)}</span></header>
         <button class="textlink" data-review="${esc(entry.task)}" dir="${writes(entry.title || entry.task)}">${esc(entry.title || entry.task)}</button>
-        ${line ? `<p dir="${writes(line)}"${whole ? "" : ' class="cut"'}>${esc(line).replace(/`([^`]+)`/g, '<code dir="ltr">$1</code>')}</p>` : ""}${long ? `<button class="textlink more" data-whole-wait="${esc(entry.task)}" aria-expanded="${whole}">${icon("down")}${whole ? say("Show less", "کوتاه‌تر") : say("Read all of it", "خواندن همه")}</button>` : ""}
-        <span class="row-actions">${entry.actions.map(a => `<button class="btn small${a.primary ? " primary" : ""}" ${a.attrs}>${esc(a.label)}</button>`).join("")}</span></article>`;
+        ${cardText(entry.line || "", entry.task)}
+        <span class="row-actions">${entry.actions.map(a => `<button class="btn small${a.primary ? " primary" : ""}" ${a.attrs} title="${does(a.attrs, item?.column === "Needs split")}">${a.attrs.startsWith("data-review=") ? say("See the task", "دیدن تسک") : esc(a.label)}</button>`).join("")}</span></article>`;
     };
     const mine = list.filter(entry => !entry.stuck), problems = list.filter(entry => entry.stuck);
     return `<header class="pop-head"><h2>${say("Waiting for you", "منتظر تو")}</h2><button class="tool" data-open="" aria-label="${t("close")}">${icon("x")}</button></header>
@@ -313,7 +314,41 @@ const POPS = {
       ${list.length + openAsks(s).length ? "" : `<p class="muted">${say("Nothing waits for you", "چیزی منتظر تو نیست")}</p>`}`;
   },
 };
-const wholeWaits = new Set();  // the waiting tasks whose long text is shown whole
+const wholeWaits = new Set();  // the waiting tasks and requests whose long text is shown whole
+// A text of a card: cut to three lines when it is long, with the rest one press away.
+function cardText(line, id) {
+  const long = line.length > 170, whole = !long || wholeWaits.has(id);
+  return line && `<p dir="${writes(line)}"${whole ? "" : ' class="cut"'}>${esc(line).replace(/`([^`]+)`/g, '<code dir="ltr">$1</code>')}</p>${long ? `<button class="textlink more" data-whole-wait="${esc(id)}" aria-expanded="${whole}">${icon("down")}${whole ? say("Show less", "کوتاه‌تر") : say("Read all of it", "خواندن همه")}</button>` : ""}`;
+}
+// What a card's button does, shown while the pointer rests on it.
+const DOES = [
+  ["data-review=", () => say("Shows the task: its text, its state and what was done so far. Nothing changes.", "خود تسک را نشان می‌دهد: متنش، وضعیتش و کارهایی که تا حالا شده. چیزی عوض نمی‌شود.")],
+  ['data-fly="didban"', () => say("Opens a session with Didban on this project. Answer its question there, or tell it what you want.", "یک جلسه با دیدبان روی همین پروژه باز می‌کند. آنجا جواب سؤالش را بده یا بگو چه می‌خواهی.")],
+  ["data-fly=", () => say("Opens a session on this task with full access, so you do it yourself with an agent. The bees go on with their own work.", "یک جلسه با دسترسی کامل روی همین تسک باز می‌کند تا خودت با کمک ایجنت انجامش بدهی. زنبورها کار خودشان را ادامه می‌دهند.")],
+  ["data-back-open=", () => say("Sends the task back to the bees: they review it again or fix what was found. Nothing is merged. It asks you first.", "تسک را به زنبورها برمی‌گرداند تا دوباره بازبینی یا درستش کنند. چیزی ادغام نمی‌شود. اول از تو می‌پرسد.")],
+  ["data-approve-open=", split => split ? say("Makes a task of each proposed slice. It asks you first.", "از هر تکهٔ پیشنهادی یک تسک می‌سازد. اول از تو می‌پرسد.") : say("Your yes to this work: the tests run, then it is merged and deployed. It asks you first.", "یعنی این کار را قبول داری: تست‌ها اجرا می‌شوند، بعد ادغام و مستقر می‌شود. اول از تو می‌پرسد.")],
+  ["data-drop=", () => say("The task stops waiting for that blocker. This happens at once.", "تسک دیگر منتظر آن مانع نمی‌ماند. همان لحظه انجام می‌شود.")],
+];
+const does = (attrs, split) => esc(DOES.find(([mark]) => attrs.includes(mark))?.[1](split) || "");
+// The open requests, as cards like the waiting tasks: what the user asked for that is not a task yet, the questions still
+// open first, and the way to answer them.
+let askedFor = [];
+renderRequests = function (projects) {
+  askedFor = projects;
+  const all = projects.flatMap(p => p.requests.map(request => ({...request, project: p.project, asked: request.map?.asked || []}))).sort((a, b) => Boolean(b.asked.length) - Boolean(a.asked.length));
+  const card = item => {
+    const own = item.project && item.text.toLowerCase().startsWith(`${item.project}:`) ? item.text.slice(item.project.length + 1).trim() : item.text, text = own[0].toUpperCase() + own.slice(1);
+    const count = item.asked.length, state = count ? count === 1 ? say("1 question for you", "۱ سؤال از تو") : `${num(count)} ${say("questions for you", "سؤال از تو")}` : item.map ? say("Not finished", "هنوز کامل نشده") : say("Not looked at yet", "هنوز بررسی نشده");
+    const settled = MAP_MARKS.filter(([name]) => name !== "asked" && item.map?.[name].length);
+    const step = entry => { const at = entry.lastIndexOf(" › ") + 1, words = at ? entry.slice(at + 2) : entry; return `<li dir="${writes(words)}">${at ? `<small>${esc(entry.slice(0, at - 1))}</small>` : ""}${esc(words)}</li>`; };
+    return `<article class="wait">
+      <header>${icon("chat")}<strong>${item.project ? bdi(item.project) : t("no_project_yet")}</strong><span class="pill${count ? " warn" : ""}">${state}</span></header>
+      ${cardText(text, `request:${item.id}`)}${count ? `<ul class="asks">${item.asked.map(step).join("")}</ul>` : ""}
+      ${settled.length ? `<details data-request="${esc(item.id)}"${openRequests.has(item.id) ? " open" : ""}><summary>${settled.map(([name]) => `${num(item.map[name].length)} ${t("map_" + name)}`).join(" · ")}</summary>${settled.map(([name]) => `<h4>${t("map_" + name)}</h4><ul class="asks">${item.map[name].map(step).join("")}</ul>`).join("")}</details>` : ""}
+      <span class="row-actions"><button class="btn small${count ? " primary" : ""}" data-fly="didban" title="${count ? say("Opens a session with Didban on this project. Answer the questions there, and it makes the tasks.", "یک جلسه با دیدبان روی همین پروژه باز می‌کند. آنجا به سؤال‌ها جواب بده تا تسک‌ها ساخته شوند.") : say("Opens a session with Didban on this project, to finish this request or to drop it.", "یک جلسه با دیدبان روی همین پروژه باز می‌کند تا این درخواست را تمام کنی یا حذفش کنی.")}"${item.project ? ` data-focus="${esc(item.project)}"` : ""}>${count ? say("Answer in Didban", "جواب دادن در دیدبان") : say("Go on in Didban", "ادامه در دیدبان")}</button></span></article>`;
+  };
+  $("requests").innerHTML = `<h3>${t("open_requests")} <span>${num(all.length)}</span></h3>${all.length ? `<p class="about">${say("What you asked for that is not a task yet. Answer the questions in Didban and it makes the tasks. To drop one, tell Didban.", "چیزهایی که خواسته‌ای و هنوز تسک نشده‌اند. در دیدبان به سؤال‌ها جواب بده تا تسک شوند. اگر یکی را نمی‌خواهی، به دیدبان بگو حذفش کند.")}</p>${all.map(card).join("")}` : `<p class="muted">${t("no_requests")}</p>`}`;
+};
 function drawPop() {
   const box = $("pop");
   if (!open || !lastState) { box.hidden = true; return; }
@@ -346,7 +381,7 @@ document.addEventListener("click", e => {
   if (opens) { setOpen(opens.dataset.open || null, opens); return; }
   if (near("mode-switch")) { switchMode(); return; }
   if (near("wide")) { widenField(); return; }
-  if (near("whole-wait")) { const task = near("whole-wait").dataset.wholeWait; if (!wholeWaits.delete(task)) wholeWaits.add(task); const at = $("pop").scrollTop; drawPop(); $("pop").scrollTop = at; return; }
+  if (near("whole-wait")) { const task = near("whole-wait").dataset.wholeWait; if (!wholeWaits.delete(task)) wholeWaits.add(task); const at = $("pop").scrollTop; if (task.startsWith("request:")) renderRequests(askedFor); else drawPop(); $("pop").scrollTop = at; return; }
   if (near("comb-all")) { combAll = !combAll; drawComb(); return; }
   if (near("filter")) { filter = near("filter").dataset.filter; keep("kandu-garden-filter", filter); listKey = null; renderProjects(); return; }
   if (near("project-filter")) { projectFilter = near("project-filter").dataset.projectFilter; drawProjects(); return; }

@@ -112,6 +112,9 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   renderStats(lastState); find('[data-open="bell"]').click(); await wait(60);
   const bell = {count: find(".bell b").textContent, question: $("pop").textContent.includes("Which colour?"), request: $("pop").contains($("requestsbox")),
     project: find(".wait header strong").textContent, number: [find(".wait-number").tagName, find(".wait-number").textContent.replace(/[\\u2066\\u2069]/g, "")]};
+  // An open request is a card like a waiting task's: its project, how many questions are open, and the way to answer.
+  renderRequests([{project: "shop", requests: [{id: "a", text: "shop: later", map: null}, {id: "b", text: "shop: wrap the gifts", map: {decided: ["Gifts › Paper"], asked: ["Gifts › Which colour?"], later: [], out: []}}]}]);
+  const first = find("#requests .wait"), request = {cards: document.querySelectorAll("#requests .wait").length, project: first.querySelector("strong").textContent, text: first.querySelector("p").textContent, ask: first.querySelector(".asks li").lastChild.textContent, way: [first.querySelector(".btn").dataset.fly, first.querySelector(".btn").dataset.focus], silent: [...document.querySelectorAll(".pop-bell .row-actions .btn, #requests .btn")].filter(b => !b.title && !b.dataset.tip).length};
   // The queen sends her pulse only while she is awake.
   const pulse = ["awake", "asleep"].map(supervisor => { renderStats({...lastState, supervisor, stop_requested: false}); const now = [...document.querySelectorAll(".queen-home")].find(el => el.getClientRects().length); return getComputedStyle(now, "::before").animationName; });
   renderStats(lastState);
@@ -145,7 +148,7 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   const line = hasLine ? kept().width : 400, left = document.querySelectorAll(".in-hand, .drag-ghost, .handles, .editing, .dragging, .lining").length;
   localStorage.removeItem("kandu-garden-layout");
   const h1 = find("header.top h1"), title = h1.clientWidth > 20 && h1.scrollWidth <= h1.clientWidth + 1 && h1.textContent === find('.rail [data-tab="meadow"] span').textContent;
-  return {start, fills, seven, title, comb, bell, pulse, queen, note, part, page, line, left}; })()`;
+  return {start, fills, seven, title, comb, bell, request, pulse, queen, note, part, page, line, left}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);

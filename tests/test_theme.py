@@ -389,6 +389,7 @@ class ThemeBrowserTest(Served):
             self.assertIn(layout["comb"], ([["#7", "0m ago", False], ["#8", "30h ago", True], ["#9", "3d ago", True]],
                                            [["#۷", "۰ د پیش", False], ["#۸", "۳۰ س پیش", True], ["#۹", "۳ روز پیش", True]]), case)
             self.assertIn(layout["bell"], [{"count": two, "question": True, "request": True, "project": "shop", "number": ["A", number]} for two, number in (("2", "#9"), ("۲", "#۹"))], case)
+            self.assertEqual(layout["request"], {"cards": 2, "project": "shop", "text": "Wrap the gifts", "ask": "Which colour?", "way": ["didban", "shop"], "silent": 0}, case)
             self.assertEqual(layout["pulse"], ["queen-pulse", "none"], case)
             own = "rtl" if case.startswith("fa") else "ltr"
             self.assertEqual(layout["note"], {"hidden": False, "title": ["Sell gifts", "ltr"], "why": own, "signs": 2,
