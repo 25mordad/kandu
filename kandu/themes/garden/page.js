@@ -361,31 +361,32 @@ function switchMode() {
 // ---- The meadow: a bed for each project as wide as its tasks, its name and controls on top, its tokens along the foot.
 const pen = document.createElement("canvas").getContext("2d");
 const wide = (text, font) => { pen.font = `${font} Vazirmatn`; return pen.measureText(text).width; };
-const CELL = 60, ROW = 138, PAD = 14, GAP = 14, FIRST = 66;
+// A bed is no taller than its plants need: its head, a row of plants (higher where a bee stands on one) and its foot.
+const CELL = 60, ROW = 95, NUMBER = 20, BEE = 18, PAD = 10, GAP = 10, FIRST = 54, HEAD = 38, FOOT = 34, BARE = 26;
 const NAME = "700 15.5px";
-const disc = (x, y, kind, name, attrs, label) => `<g class="clickable disc ${kind}" role="button" tabindex="0" ${attrs} aria-label="${esc(label)}"><title>${esc(label)}</title><rect x="${x - 16}" y="${y - 19}" width="32" height="38" fill="transparent"/><circle cx="${x}" cy="${y}" r="14"/><svg x="${x - 9.5}" y="${y - 9.5}" width="19" height="19" viewBox="0 0 24 24">${ICONS[name]}</svg></g>`;
+const disc = (x, y, kind, name, attrs, label) => `<g class="clickable disc ${kind}" role="button" tabindex="0" ${attrs} aria-label="${esc(label)}"><title>${esc(label)}</title><rect x="${x - 14.5}" y="${y - 18}" width="29" height="36" fill="transparent"/><circle cx="${x}" cy="${y}" r="13"/><svg x="${x - 9}" y="${y - 9}" width="18" height="18" viewBox="0 0 24 24">${ICONS[name]}</svg></g>`;
 function bedHead(patch) {
-  const name = esc(patch.name), y = patch.y + 24, end = patch.x + patch.width - 12, inConfig = lastState.paused_in_config.includes(patch.name), on = !patch.paused, kanduban = kandubanOf(patch.name)?.status === "open";
+  const name = esc(patch.name), y = patch.y + 21, end = patch.x + patch.width - 11, inConfig = lastState.paused_in_config.includes(patch.name), on = !patch.paused, kanduban = kandubanOf(patch.name)?.status === "open";
   const shift = inConfig ? 38 : 0, mode = patch.merge ? ` · ${t(`mode_${patch.merge}`)}` : "";
-  return `<g class="clickable bed-name" role="button" tabindex="0" data-settings-open="${name}" aria-label="${name}"><title>${esc(t("set_open_hint") + mode)}</title><rect x="${patch.x + 7}" y="${y - 15}" width="${wide(patch.name, NAME) + 19}" height="30" rx="9"/><text class="patch-name" data-name="${name}" x="${patch.x + 16}" y="${y + 5.5}">${name}</text></g>
-    ${disc(end - 83 + shift, y, `kanduban-mark${kanduban ? " open" : ""}`, kanduban ? "keeper" : "hive", `data-fly="kanduban:${name}" data-kanduban-for="${name}"`, `${t("open_kanduban")}: ${t("kanduban_hint")}`)}
-    ${disc(end - 51 + shift, y, "", "settings", `data-settings-open="${name}"`, t("set_open_hint"))}
+  return `<g class="clickable bed-name" role="button" tabindex="0" data-settings-open="${name}" aria-label="${name}"><title>${esc(t("set_open_hint") + mode)}</title><rect x="${patch.x + 5}" y="${y - 15}" width="${wide(patch.name, NAME) + 19}" height="30" rx="9"/><text class="patch-name" data-name="${name}" x="${patch.x + 14}" y="${y + 5.5}">${name}</text></g>
+    ${disc(end - 77 + shift, y, `kanduban-mark${kanduban ? " open" : ""}`, kanduban ? "keeper" : "hive", `data-fly="kanduban:${name}" data-kanduban-for="${name}"`, `${t("open_kanduban")}: ${t("kanduban_hint")}`)}
+    ${disc(end - 48 + shift, y, "", "settings", `data-settings-open="${name}"`, t("set_open_hint"))}
     ${inConfig ? "" : `<g class="clickable bed-switch${on ? " on" : ""}" role="switch" aria-checked="${on}" tabindex="0" data-pause="${name}" data-paused="${patch.paused}" data-for="${name}" aria-label="${name}"><title>${t(on ? "pause_project" : "resume_project")}</title><rect x="${end - 34}" y="${y - 19}" width="42" height="38" fill="transparent"/><rect class="track" x="${end - 30}" y="${y - 9}" width="30" height="18" rx="9"/><circle cx="${on !== rtl() ? end - 9 : end - 21}" cy="${y}" r="6.500"/></g>`}`;
 }
 // The foot is one box: used today at the right end in bold, the daily limit at the left end and dimmer, the bar between.
 function bedFoot(patch) {
-  const y = patch.y + patch.height - 26, x = patch.x + 10, width = patch.width - 20, off = patch.paused ? t("project_on_pause") : "", spent = patch.tokens;
+  const y = patch.y + patch.height - 20, x = patch.x + 8, width = patch.width - 16, off = patch.paused ? t("project_on_pause") : "", spent = patch.tokens;
   if (!spent && !off) return "";
   const iso = text => rtl() ? `\u2067${text}\u2069` : text, used = spent ? tokenText(spent.today) : "", limit = spent ? tokenText(spent.limit) : "";
   const part = spent ? Math.min(1, spent.today / spent.limit) : 0, limitWidth = spent ? wide(limit, "500 12.5px") + 10 : 0, from = x + 10 + limitWidth + (off ? wide(off, "600 12px") + 12 : 0), to = x + width - 20 - wide(used, "750 14.5px");
   const bar = Math.max(16, to - from), filled = Math.max(4, bar * part);
   const said = spent ? `${fillIn("tokens_today", {used: limitText(spent)})}\n${t("tokens_today_again")}` : off;
-  return `<g class="bed-foot"><title>${esc(said)}</title><rect class="foot-box" x="${x}" y="${y - 16}" width="${width}" height="32" rx="11"/>${spent ? `<text class="foot-limit" x="${x + 10}" y="${y + 4.5}">${iso(limit)}</text>` : ""}${off ? `<text class="foot-off" x="${x + 10 + limitWidth}" y="${y + 4.5}">${iso(esc(off))}</text>` : ""}
+  return `<g class="bed-foot"><title>${esc(said)}</title><rect class="foot-box" x="${x}" y="${y - 12}" width="${width}" height="24" rx="9"/>${spent ? `<text class="foot-limit" x="${x + 10}" y="${y + 4.5}">${iso(limit)}</text>` : ""}${off ? `<text class="foot-off" x="${x + 10 + limitWidth}" y="${y + 4.5}">${iso(esc(off))}</text>` : ""}
     ${spent ? `<rect class="foot-bar" x="${from}" y="${y - 3}" width="${bar}" height="6" rx="3"/>${part ? `<rect class="foot-use${part >= 1 ? " over" : part > .8 ? " hot" : ""}" x="${to - filled}" y="${y - 3}" width="${filled}" height="6" rx="3"/>` : ""}<text class="foot-used${part >= 1 ? " over" : ""}" x="${x + width - 10}" y="${y + 5}">${iso(used)}</text>` : ""}</g>`;
 }
 // `size` is how large the plants stand: 1 is their size on a phone, and a bed keeps its name and foot at any size.
 placePatches = function (projects, width, size = 1, least = 1) {
-  const cell = CELL * size, need = p => Math.max(212, Math.ceil(wide(p.name, NAME)) + 152, Math.min(p.tasks.length * cell + 34, width - 2 * PAD));
+  const cell = CELL * size, need = p => Math.max(184, Math.ceil(wide(p.name, NAME)) + 126, Math.min(p.tasks.length * cell + 24, width - 2 * PAD));
   const wrap = most => {
     const rows = [[]];
     let x = 0;
@@ -399,37 +400,42 @@ placePatches = function (projects, width, size = 1, least = 1) {
   for (const [i, row] of rows.entries()) {
     const free = width - 2 * PAD - GAP * (row.length - 1), sum = row.reduce((all, p) => all + need(p), 0), stretch = row.length === 1 && width > 560 && rows.length > 1 && i ? Math.min(free / sum, 1.6) : free / sum;
     let at = PAD, tall = 0;
-    for (const p of row) { p.width = need(p) * stretch; p.perRow = Math.max(1, Math.floor((p.width - 24) / cell)); p.x = rtl() ? width - at - p.width : at; p.y = y; tall = Math.max(tall, Math.max(1, Math.ceil(p.tasks.length / p.perRow)) * ROW * size + 94); at += p.width + GAP; }
+    for (const p of row) { p.width = need(p) * stretch; p.perRow = Math.max(1, Math.floor((p.width - 16) / cell)); p.x = rtl() ? width - at - p.width : at; p.y = y; tall = Math.max(tall, HEAD + FOOT + (Math.ceil(p.tasks.length / p.perRow) * rowTall(p, size) || BARE)); at += p.width + GAP; }
     for (const p of row) p.height = tall;
     y += tall + GAP;
   }
   return y;
 };
-// The meadow fills what the window has below the page's top: the plants grow until it is full, then the beds do.
-const LARGEST = 2.6, SPARE = 130;
+// Every project is seen at once where the window allows it: of the ways to set the beds in rows, the one with the
+// largest plants that ends inside the window, and with plants of the same size the one with the fewest rows.
+const LARGEST = .85, SMALLEST = .65;
 function fitPatches(projects, width, room) {
-  const fits = [];
-  for (let least = 1; least <= Math.min(4, projects.length); least++) {
-    let size = room ? LARGEST : 1;
-    while (size > 1 && placePatches(projects, width, size, least) > room) size -= .05;
-    size = Math.max(1, size);
-    const height = placePatches(projects, width, size, least), rows = new Set(projects.map(p => p.y)).size;
-    fits.push({size, least, filled: height > room ? 0 : Math.min(room, height + rows * SPARE)});
+  let best = null;
+  for (let least = 1; least <= Math.min(5, projects.length); least++) {
+    let size = LARGEST;
+    while (room && size > SMALLEST && placePatches(projects, width, size, least) > room) size -= .05;
+    if (!best || size > best.size + .01) best = {size, least};
   }
-  const {size, least} = fits.reduce((best, fit) => fit.size > best.size + .01 || fit.size > best.size - .01 && fit.filled > best.filled ? fit : best);
-  const height = placePatches(projects, width, size, least), tops = [...new Set(projects.map(p => p.y))], spare = Math.max(0, Math.min((room - height) / tops.length, SPARE));
-  for (const p of projects) { p.y += tops.indexOf(p.y) * spare; p.height += spare; }
-  return {size, height: height + spare * tops.length};
+  return {size: best.size, height: placePatches(projects, width, best.size, best.least)};
 }
+// The plants shrink, the number under each never does.
+const rowTall = (patch, size) => (ROW + patch.lift) * size + NUMBER;
 let finished = {done: [], days: null}, combAll = false;
+// The tabs and today's use stand in the sky, and the sun or the moon in its middle, on a phone in the gap between them.
+function sunPlace(box) {
+  if (box.clientWidth >= 640) return box.clientWidth / 2;
+  const [tabs, total] = [".fieldtabs", ".total"].map(name => blocks.field.querySelector(name)?.getBoundingClientRect()), left = box.getBoundingClientRect().left;
+  return tabs?.width && total?.width ? Math.round((Math.min(tabs.right, total.right) + Math.max(tabs.left, total.left)) / 2 - left) : 76;
+}
 renderScene = function (state, queue) {
   if (tab !== "meadow" || !state) return;
-  const box = $("scene"), width = Math.max(300, Math.round(box.clientWidth)), from = box.getBoundingClientRect().top + scrollY;
-  const room = innerWidth <= 700 || editing ? 0 : Math.round(innerHeight - (from < innerHeight / 2 ? from : 96) - 22);
+  const box = $("scene"), width = Math.max(300, Math.round(box.clientWidth));
+  const from = box.getBoundingClientRect().top + scrollY;
+  const room = innerWidth <= 700 || editing ? 0 : Math.round(innerHeight - (from < innerHeight / 2 ? from : 96) - 12);
   const all = fields(state, queue), groups = {active: all.filter(p => !p.paused && p.tasks.some(item => item.column !== "Done")), off: all.filter(p => p.paused), all};
   renderFieldTabs(groups);
   const looking = state.bazras?.running || null, workers = state.workers || [];
-  const key = JSON.stringify([Math.floor(Date.now() / 3600000), field, width, room, lang, root.dataset.mode, still(), state.stop_requested, !queue, all, state.paused_in_config, workers, looking, flights.open.map(f => [f.kind, f.project, f.status])]);
+  const key = JSON.stringify([blocks.field.querySelector(".total")?.textContent, Math.floor(Date.now() / 3600000), field, width, room, lang, root.dataset.mode, still(), state.stop_requested, !queue, all, state.paused_in_config, workers, looking, flights.open.map(f => [f.kind, f.project, f.status])]);
   if (key === sceneKey) return;
   sceneKey = key;
   const projects = (groups[field] || groups.active).sort((a, b) => b.tasks.filter(item => item.column !== "Done").length - a.tasks.filter(item => item.column !== "Done").length || rank(a.name) - rank(b.name));
@@ -441,24 +447,24 @@ renderScene = function (state, queue) {
     const open = patch.tasks.filter(item => item.column !== "Done"), rest = open.filter(item => !working.has(item.task));
     rest.splice(Math.min(width < 560 ? 2 : 0, rest.length), 0, ...open.filter(item => working.has(item.task)));  // a bee is seen without scrolling
     patch.tasks = rest;
+    patch.lift = rest.some(item => working.has(item.task)) ? BEE : 0;
   }
-  const fit = projects.length ? fitPatches(projects, width, room) : {size: 1, height: Math.max(200, room)}, {size, height} = fit, spots = {};
-  const numbers = Math.min(14.5, 12 * size).toFixed(1);
+  const fit = projects.length ? fitPatches(projects, width, room) : {size: 1, height: Math.max(200, room)}, {size, height} = fit, spots = {}, pill = Math.min(42, CELL * size - 2);
   const beds = projects.map(patch => {
-    const middle = patch.x + patch.width / 2, rows = Math.max(1, Math.ceil(patch.tasks.length / patch.perRow)), first = patch.y + 66 + 44 * size + (patch.height - 94 - rows * ROW * size) / 2;
+    const middle = patch.x + patch.width / 2, rows = Math.max(1, Math.ceil(patch.tasks.length / patch.perRow)), step = rowTall(patch, size), first = patch.y + HEAD + (38 + patch.lift) * size + (patch.height - HEAD - FOOT - rows * step) / 2;
     const flowers = patch.tasks.map((item, i) => {
       const row = Math.floor(i / patch.perRow), inRow = Math.min(patch.perRow, patch.tasks.length - row * patch.perRow);
-      const x = middle + (i % patch.perRow - (inRow - 1) / 2) * CELL * size * (rtl() ? -1 : 1), y = first + row * ROW * size, busy = working.has(item.task);
+      const x = middle + (i % patch.perRow - (inRow - 1) / 2) * CELL * size * (rtl() ? -1 : 1), y = first + row * step, busy = working.has(item.task);
       spots[item.task] = {x, y, item};
-      return `<g class="clickable flower" role="button" tabindex="0" data-review="${esc(item.task)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${size.toFixed(2)})"><title>${esc(taskTitle(item))}</title><rect x="-27" y="-40" width="54" height="112" fill="transparent"/>${OVERVIEW.task(item, i)}${busy ? '<rect class="busy-pill" x="-22" y="54" width="44" height="18" rx="9"/>' : ""}<text class="flower-number${busy ? " busy" : ""}" y="67" style="font-size:${(numbers / size).toFixed(2)}px">${numberOf(item.task)}</text></g>`;
+      return `<g class="clickable flower" role="button" tabindex="0" data-review="${esc(item.task)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${size.toFixed(2)})"><title>${esc(taskTitle(item))}</title><rect x="-27" y="-40" width="54" height="112" fill="transparent"/>${OVERVIEW.task(item, i)}${busy ? `<rect class="busy-pill" x="${-pill / 2 / size}" y="${53 + 1 / size}" width="${pill / size}" height="${16 / size}" rx="${8 / size}"/>` : ""}<text class="flower-number${busy ? " busy" : ""}" y="${(53 + 13 / size).toFixed(1)}" style="font-size:${(12 / size).toFixed(2)}px">${numberOf(item.task)}</text></g>`;
     }).join("");
     const limit = patch.over ? `<title>${esc(`${t("over_limit")} · ${limitText(patch.over)}`)}</title>` : "";
-    const empty = patch.tasks.length ? "" : `<text class="bed-empty" x="${middle}" y="${patch.y + patch.height / 2 + 6}">${patch.done ? say(`${num(patch.done)} done`, `${num(patch.done)} تسک تمام شد`) : say("No open task", "تسکی باز نیست")}</text>`;
+    const empty = patch.tasks.length ? "" : `<text class="bed-empty" x="${middle}" y="${patch.y + (HEAD + patch.height - FOOT) / 2 + 4}">${patch.done ? say(`${num(patch.done)} done`, `${num(patch.done)} تسک تمام شد`) : say("No open task", "تسکی باز نیست")}</text>`;
     return `${OVERVIEW.plot(patch, limit)}<g class="${patch.paused ? "patch-off" : ""}">${flowers}${empty}</g>${bedHead(patch)}${bedFoot(patch)}`;
   }).join("");
   const bees = workers.map((worker, i) => spots[worker.task] ? `<g transform="translate(${spots[worker.task].x.toFixed(1)} ${spots[worker.task].y.toFixed(1)}) scale(${size.toFixed(2)})">${OVERVIEW.agent(worker, {...spots[worker.task], x: 0, y: 0}, null, i)}</g>` : "").join("") + OVERVIEW.inspector(looking, projects);
   const note = projects.length ? "" : `<text class="meadow-note" x="${width / 2}" y="${Math.max(130, height / 2)}">${t(queue ? "empty_meadow" : "reading_board")}</text>`;
-  box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(PAGES.meadow())}" class="${state.stop_requested ? "paused" : ""}">${OVERVIEW.ground(width, height)}${beds}${bees}${note}</svg>`;
+  box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(PAGES.meadow())}" class="${state.stop_requested ? "paused" : ""}">${OVERVIEW.ground(width, height, sunPlace(box))}${beds}${bees}${note}</svg>`;
   if (state.stop_requested) box.firstElementChild.pauseAnimations();
   renderComb(done, queue?.done_days);
 };

@@ -421,7 +421,7 @@ const OVERVIEW = (() => {
   }
 
   // Day: a pale honey sky with a sun. Night: the same land, dark and warm, with a moon and a few stars.
-  function ground(width, height) {
+  function ground(width, height, sun = 76) {
     const dark = night(),
       far = dark ? lch(0.36, 0.045, 132) : lch(0.925, 0.05, 118),
       near = dark ? lch(0.315, 0.038, 128) : lch(0.9, 0.062, 124),
@@ -433,7 +433,7 @@ const OVERVIEW = (() => {
       : "";
     return `<defs>${grad("sky", dark ? lch(0.215, 0.03, 268) : lch(0.955, 0.03, 235), dark ? lch(0.27, 0.028, 250) : lch(0.972, 0.03, 90))}${grad("land", near, low)}${grad("sun", dark ? lch(0.96, 0.02, 95) : lch(0.93, 0.13, 95), dark ? lch(0.86, 0.04, 90) : lch(0.86, 0.16, 80))}</defs>
       <rect width="${width}" height="${height}" fill="url(#land)"/><rect width="${width}" height="92" fill="url(#sky)"/>${stars}
-      <circle cx="76" cy="27" r="24" fill="url(#sun)" opacity="${dark ? 0.16 : 0.22}"/><circle cx="76" cy="27" r="14.500" fill="url(#sun)"/>${dark ? `<circle cx="82" cy="23" r="12" fill="${lch(0.235, 0.03, 262)}"/>` : ""}
+      <circle cx="${sun}" cy="27" r="24" fill="url(#sun)" opacity="${dark ? 0.16 : 0.22}"/><circle cx="${sun}" cy="27" r="14.500" fill="url(#sun)"/>${dark ? `<circle cx="${sun + 6}" cy="23" r="12" fill="${lch(0.235, 0.03, 262)}"/>` : ""}
       <path d="M0 60C${width * 0.14} 50 ${width * 0.28} 30 ${width * 0.46} 42S${width * 0.78} 60 ${width} 32V${Math.min(height, 150)}H0z" fill="${far}"/>
       <path d="M0 56C${width * 0.2} 74 ${width * 0.34} 44 ${width * 0.58} 50S${width * 0.88} 66 ${width} 54V${height}H0z" fill="url(#land)"/>`;
   }

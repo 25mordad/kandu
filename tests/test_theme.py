@@ -382,6 +382,9 @@ class ThemeBrowserTest(Served):
             self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)
             layout = page["layout"]  # no empty strip beside the pages, and each part, page and line follows the hand
             self.assertEqual((layout["fills"]["width"], layout["fills"]["mainEnds"], layout["part"], layout["page"], layout["left"]), (0, 0, True, True, 0), (case, layout))
+            self.assertEqual(layout["seven"]["names"], 7, case)
+            if case.rpartition("/")[2] in ("1024", "2400"):  # every project is seen at once in a laptop's short window
+                self.assertGreaterEqual(layout["seven"]["spare"], 0, (case, layout["seven"]))
             self.assertAlmostEqual(layout["line"], 400, delta=2, msg=case)
             self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
         self.assertEqual(seen["fa/light"]["dir"], "rtl")

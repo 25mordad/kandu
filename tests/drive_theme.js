@@ -92,6 +92,12 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   const main = find("main"), side = parseFloat(getComputedStyle(main).paddingLeft) + parseFloat(getComputedStyle(main).paddingRight), scene = $("scene").getBoundingClientRect();
   const fills = {width: Math.round(scene.width - (main.clientWidth - side)), mainEnds: Math.round(innerWidth - main.getBoundingClientRect().width - (find(".rail").getClientRects().length ? find(".rail").offsetWidth : 0) - (innerWidth - document.documentElement.clientWidth)),
                  below: Math.round(innerHeight - scene.bottom - scrollY)};
+  // Seven projects in a laptop's short window (1024 px wide or more): how far the meadow's end stays inside it.
+  const queue = {projects: Object.fromEntries([4, 2, 2, 1, 1, 1, 1].map((count, p) => ["project-" + p, {"In progress": Array.from({length: count}, (_, i) => ({task: "a/project-" + p + "#" + (i + 1), title: "A task", url: "#"}))}]))};
+  const news = $("upgrade"), high = innerHeight; if (news) news.style.display = "none";  // no notice above it Object.defineProperty(window, "innerHeight", {value: 623, configurable: true, writable: true});
+  renderScene({...lastState, workers: [], waiting_for_machine: []}, queue);
+  const seven = {names: [0, 1, 2, 3, 4, 5, 6].filter(p => $("scene").textContent.includes("project-" + p)).length, spare: Math.round(623 - $("scene").getBoundingClientRect().bottom - scrollY)};
+  if (news) news.style.display = ""; window.innerHeight = high; sceneKey = null; renderScene(lastState, lastQueue);
   const at = el => { const box = el.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; };
   const drag = async (el, to) => { const [x, y] = at(el), send = (type, [clientX, clientY]) => (type === "pointerdown" ? el : document).dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 7, pointerType: "mouse", clientX, clientY}));
     send("pointerdown", [x, y]); send("pointermove", [x + 9, y + 9]); send("pointermove", to()); send("pointermove", to()); await wait(60); send("pointerup", to()); await wait(120); };
@@ -106,7 +112,7 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   if (hasLine) { const box = find(".columns").getBoundingClientRect(), rtl = document.documentElement.dir === "rtl"; await drag(find(".column-line"), () => [rtl ? box.left + 410 : box.right - 410, 300]); }
   const line = hasLine ? kept().width : 400, left = document.querySelectorAll(".in-hand, .drag-ghost, .handles, .editing, .dragging, .lining").length;
   localStorage.removeItem("kandu-garden-layout");
-  return {fills, part, page, line, left}; })()`;
+  return {fills, seven, part, page, line, left}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
