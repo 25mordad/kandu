@@ -110,6 +110,25 @@ class HostTest(unittest.TestCase):
         self.assertIn(ghmeter.CALLER_ENV, env)
 
 
+class MemoryTest(unittest.TestCase):
+    """How full a machine's memory is, from what its `/proc/meminfo` says."""
+
+    def used(self, stdout="", returncode=0, trouble=None):
+        host = mock.Mock()
+        host.run.side_effect = trouble or (lambda *a, **k: subprocess.CompletedProcess(a, returncode, stdout, ""))
+        runner = Runner.__new__(Runner)
+        runner.hosts = {"server": host}
+        return runner.memory_used("server")
+
+    def test_the_file_cache_does_not_count_as_used(self):
+        self.assertEqual(self.used("MemTotal:       16000 kB\nMemFree:          500 kB\nMemAvailable:    4000 kB\n"), 75)
+
+    def test_what_cannot_be_read_is_none(self):
+        self.assertIsNone(self.used(returncode=1))  # no Linux
+        self.assertIsNone(self.used("MemTotal:       16000 kB\n"))
+        self.assertIsNone(self.used(trouble=Unreachable("no answer")))
+
+
 class RepoPathTest(unittest.TestCase):
     def project(self, repos):
         return mock.Mock(path="~/w/site", repos=repos)
@@ -771,6 +790,15 @@ class RunnerTest(GitCase):
                 self.runner.run_command(self.project(), str(self.home), "exit 137", "run-killed")
         self.assertIn("memory ceiling", str(seen.exception))
         self.assertIsInstance(seen.exception, RunnerError)
+
+    @unittest.skipUnless(subprocess.run(["sh", "-c", SCOPE_PROBE]).returncode == 0, "needs a user systemd")
+    def test_a_ceiling_line_the_setup_left_says_nothing_of_the_test(self):
+        self.runner.memory = AgentMemory(enabled=True)
+        said = f"echo '{runner_module.MEMORY_CEILING_LINE}'"
+        self.assertEqual(self.runner.run_command(self.project(), str(self.home), said, "run-both"), 0)
+        self.assertEqual(self.runner.run_command(self.project(), str(self.home), "exit 1", "run-both"), 1)
+        with self.assertRaises(runner_module.MemoryCeiling):  # the test's own line still counts
+            self.runner.run_command(self.project(), str(self.home), f"{said}; exit 1", "run-both")
 
     @unittest.skipUnless(subprocess.run(["sh", "-c", SCOPE_PROBE]).returncode == 0, "needs a user systemd")
     def test_a_real_kill_at_the_ceiling_is_told_from_a_failed_test(self):

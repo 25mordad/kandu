@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from kandu import intake, config, digest, waiting
+from kandu.state import StateError
 from kandu.github import BoardItem, GitHubError
 from kandu.notify import DIGEST, Message, Notifier, notifier_for
 from tests.test_dashboard import Base, REPO, TOKEN, dispatch
@@ -261,8 +262,9 @@ class StandingStopTest(QueueBase):
         return dispatch(self.api, "POST", f"/api/v1{path}", token)
 
     def stop(self, day, hour=20):
-        """An empty stop file, as Kandu has always made it, at that time."""
-        self.store.request_stop()
+        """An empty stop file, as Kandu made it before 3.4, at that time."""
+        self.store.stop_file.parent.mkdir(parents=True, exist_ok=True)
+        self.store.stop_file.touch()
         at = datetime(2026, 12, day, hour, tzinfo=timezone.utc).timestamp()
         os.utime(self.store.stop_file, (at, at))
 
@@ -278,7 +280,7 @@ class StandingStopTest(QueueBase):
 
     def test_a_stop_alone_makes_a_digest_every_day_and_no_other_text(self):
         self.stop(9)
-        self.assertEqual(self.store.stop_file.read_bytes(), b"")
+        self.assertEqual(self.store.stop(), {"by": None, "why": None, "until": None, "late": False})
         for day in (10, 11, 12):
             self.assertEqual(self.digest_on(day), "sent")
             self.assertIsNone(self.digest_on(day))  # once a day
@@ -353,6 +355,98 @@ class StandingStopTest(QueueBase):
         self.post("/stop")
         self.digest_on(10)
         self.assertIn(f"since {self.since(9)}", self.first_line())
+
+    def work_until(self, hours):
+        return self.clock.at + timedelta(hours=hours)
+
+    def test_a_stop_made_for_work_says_who_why_and_until_when_and_past_its_end_it_is_told_and_stands(self):
+        self.assertTrue(self.store.request_stop("update", "a new version", self.work_until(2)))
+        self.assertEqual(self.digest_on(10), "sent")  # noon, an hour past its end
+        said = self.adapter.sent[-1]
+        self.assertIn("It should have ended:", said)
+        self.assertNotIn("a new version", said)  # someone's own words stay on the dashboard
+        state = self.get("/api/v1/state")[1]
+        self.assertEqual((state["stop"]["by"], state["stop"]["why"], state["stop"]["late"]), ("update", "a new version", True))
+        self.assertTrue(self.store.stop_file.exists())
+        event = self.store.last_event("kandu_stopped")
+        self.assertEqual((event["by"], event["why"]), ("update", "a new version"))
+
+    def test_a_stop_for_work_needs_a_reason_and_a_near_end_ahead(self):
+        for why, hours in ((None, 1), ("x", None), ("x", 7), ("x", -1)):
+            with self.subTest(why=why, hours=hours), self.assertRaises(StateError):
+                self.store.request_stop("update", why, hours and self.work_until(hours))
+        self.assertIsNone(self.store.stop())
+        for query in ("by=update", "by=update&why=x&hours=nan", "by=update&why=x&hours=x", "by=update&why=x&hours=1e99"):
+            with self.subTest(query):
+                self.assertEqual(dispatch(self.api, "POST", "/api/v1/stop", TOKEN, query)[0], 400)
+        self.assertIsNone(self.store.stop())
+
+    def test_a_stop_for_work_never_replaces_the_owners_and_the_owner_takes_over_one_for_work(self):
+        self.store.request_stop()
+        self.assertFalse(self.store.request_stop("update", "x", self.work_until(1)))
+        self.assertFalse(self.store.lift_stop("update"))
+        self.clock.at += timedelta(days=30)
+        self.assertEqual(self.store.stop(), {"by": "owner", "why": None, "until": None, "late": False})
+        self.assertTrue(self.store.lift_stop())
+        self.assertEqual(self.store.last_event("kandu_resumed")["by"], "owner")
+        self.store.request_stop("update", "x", self.work_until(1))
+        began = self.store.stopped_since()
+        self.assertFalse(self.store.lift_stop("backup"))
+        self.assertEqual(self.post("/stop/keep")[0], 200)
+        self.assertEqual((self.store.stop()["by"], self.store.stopped_since()), ("owner", began))
+        self.assertFalse(self.store.lift_stop("update"))
+
+    def test_a_stop_from_an_older_version_is_not_replaced_by_work(self):
+        self.stop(9)
+        self.assertFalse(self.store.request_stop("update", "x", self.work_until(1)))
+        self.assertIsNone(self.store.stop()["by"])
+
+    def test_a_pause_for_work_past_its_end_makes_a_digest_and_stands(self):
+        query = "by=update&why=new+tests&hours=2"
+        self.assertEqual(dispatch(self.api, "POST", "/api/v1/projects/website/pause", TOKEN, query)[0], 200)
+        self.assertEqual(self.store.last_event("project_paused")["by"], "update")
+        self.assertEqual(self.api.digest_tick(self.clock.at), "skipped")
+        self.assertEqual(self.digest_on(11), "sent")
+        self.assertIn("It should have ended:", self.adapter.sent[-1])
+        self.assertIn("website", self.store.paused_projects())
+        self.store.move_pause("website", "shop")
+        self.assertEqual({name: hold["why"] for name, hold in self.store.pauses().items()}, {"shop": "new tests"})
+
+    def repaired(self, *kinds):
+        """Logs repairs: `card:N`, or a unit's event as `type:unit`."""
+        for kind in kinds:
+            what, name = kind.split(":")
+            if what == "card":
+                self.store.record("decision", task=f"{REPO}#{name}", project="website", decision="closed_card", reason="r")
+            elif what.startswith("watchdog"):
+                self.store.record(what, since=None, **({"timer_on": True} if what == "watchdog_silent" else {}))
+            else:
+                self.store.record(what, unit=name, **({} if what == "unit_clear" else {"why": "failed"}))
+
+    def test_the_digest_ends_with_what_kandu_repaired_each_in_one_digest_only(self):
+        self.repaired("card:80")
+        self.ask_split(1)
+        self.assertEqual(self.digest_on(10), "sent")
+        self.assertNotIn("Fixed by itself", self.adapter.sent[-1])  # the first digest would tell of the whole log
+        self.repaired(*["unit_started:a.timer"] * 5, "card:81", "card:81", "card:82", "watchdog_started:x",
+                      "unit_started:b.timer", "unit_given_up:b.timer")
+        self.assertEqual(self.digest_on(11), "sent")
+        self.assertEqual(self.adapter.sent[-1].splitlines()[-4:], [
+            "Fixed by itself since the last digest:", "• Kandu's own timers or dashboard, started again: 5",
+            "• The watchdog, woken again: 1", "• Cards of closed issues, moved to Done: 2"])
+        self.repaired("watchdog_started:x", "watchdog_silent:x")
+        self.assertEqual(self.digest_on(12), "sent")
+        self.assertNotIn("Fixed by itself", self.adapter.sent[-1])
+
+    def test_a_repair_alone_never_makes_a_digest_and_waits_for_the_next(self):
+        self.ask_split(1)
+        self.digest_on(10)
+        with mock.patch.object(self.api, "waiting", return_value=[]):
+            self.repaired("card:81")
+            self.assertEqual(self.digest_on(11), "skipped")
+        with mock.patch.object(self.api, "waiting", return_value=[waiting._item(waiting.BY_HAND, "a/b#1", "website", "k")]):
+            self.assertEqual(self.digest_on(12), "sent")
+        self.assertIn("moved to Done: 1", self.adapter.sent[-1])
 
     def test_a_paused_project_is_one_line_and_never_makes_a_digest(self):
         self.store.pause_project("website")

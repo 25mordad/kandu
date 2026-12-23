@@ -2,11 +2,9 @@
 // whether anything on the page goes past its edge, and what the explanation under the pointer says over two buttons.
 // Usage: node drive_classic_new.js <browser> <dashboard url> <empty profile folder> <cases as JSON>
 // A case is {lang, width, height, mobile}. It talks to the browser over the DevTools protocol, with no library.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, casesJson] = process.argv.slice(2);
 const cases = JSON.parse(casesJson);
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--hide-scrollbars", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile, "--hide-scrollbars");
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 150000);
 const endpoint = new Promise((resolve, reject) => {

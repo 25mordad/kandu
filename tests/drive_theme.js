@@ -6,11 +6,9 @@
 // CSS pixels, "fa/light/390", read as a phone below 600; without one the browser's own window is used. A fourth part
 // names the overview's field to open, "en/light//all"; without one the page opens its own.
 // It talks to the browser over the DevTools protocol, with no library.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, languagesJson] = process.argv.slice(2);
 const languages = JSON.parse(languagesJson);
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 120000);
 const endpoint = new Promise((resolve, reject) => {
@@ -184,8 +182,9 @@ const USE = `(async () => { const $ = id => document.getElementById(id), wait = 
 // width, and what the layout shows during the first-run setup and before the page has its words.
 const FRAME = `(async () => { const find = name => document.querySelector(name), wait = ms => new Promise(done => setTimeout(done, ms)), fetched = window.fetch;
   const seen = el => !!el && el.getClientRects().length > 0, was = lastState, own = token;
-  renderStats({...was, github_refused: {at: new Date(Date.now() + 6e5).toISOString()}});
-  const bar = find(".refused-bar"), refused = {shown: seen(bar) && !!bar.closest("header.top"), said: bar.textContent === githubRefused({github_refused: {at: new Date(Date.now() + 6e5).toISOString()}}) && !!bar.textContent, past: bar.scrollWidth - bar.clientWidth};
+  const limited = {github_refused: {at: new Date(Date.now() + 6e5).toISOString()}};  // read once: a minute may end between two reads
+  renderStats({...was, ...limited});
+  const bar = find(".refused-bar"), refused = {shown: seen(bar) && !!bar.closest("header.top"), said: bar.textContent === githubRefused(limited) && !!bar.textContent, past: bar.scrollWidth - bar.clientWidth};
   renderStats(was); refused.gone = !seen(bar);
   const sent = []; token = "x"; lastState = {...was, limits: {...was.limits, session: 50, week: 80}};
   window.fetch = (url, how) => { if (how?.method !== "POST") return new Promise(() => {}); const asked = new URL(url, location.href).searchParams; sent.push(asked.get("session") + "/" + asked.get("week"));

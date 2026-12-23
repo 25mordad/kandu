@@ -461,6 +461,25 @@ class LookTest(Base):
         self.assertIn("Bazras could not check:", text)
         self.assertNotIn(bazras.ALL_WELL, text)
 
+    def test_a_run_that_could_not_finish_keeps_what_the_rest_of_the_look_found(self):
+        reverted = log_entry("b" * 40, NOW, "Revert", f"This reverts commit {'a' * 40}.") \
+            + log_entry("a" * 40, NOW - timedelta(days=2), "Fix", "Kandu-Run: run-1", ["x.py"])
+        for broken in (self.project.test, self.project.inspect.checks[0]):
+            with self.subTest(broken=broken):
+                runner = self.runner(log=reverted, test_code=1, check_code=1)
+                run = runner.run_command
+
+                def run_command(project, cwd, command, log_name, **kwargs):
+                    if command == broken:
+                        raise RunnerError("killed at the memory ceiling")
+                    return run(project, cwd, command, log_name, **kwargs)
+                runner.run_command = run_command
+                result = bazras.look(runner, self.project, NOW, self.logs, "r-1")[0]
+                left = "check" if broken == self.project.test else "tests"
+                self.assertEqual([f.check for f in result.findings], ["commits", left])
+                self.assertEqual(len(result.trouble), 1)
+                self.assertIn("memory ceiling", result.trouble[0])
+
     def test_a_failing_git_command_is_trouble_not_a_crash(self):
         runner = self.runner()
         runner.host.check.side_effect = RunnerError("no repo")

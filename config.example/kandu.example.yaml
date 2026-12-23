@@ -23,6 +23,7 @@ machines:
     run_tmp: false             # optional; true = each agent run, test and setup here gets its own temporary folder
                                # inside run_tmp_dir, removed when the run ends. Off until you turn it on, here or in the dashboard
     run_tmp_dir: ~/kandu-tmp   # a folder on that machine's own disk, for a machine whose /tmp is small or in memory
+    max_memory_percent: 0      # optional; 85 = no new worker starts here while more than 85% of its memory is in use. 0 = no check
 
 claude:
   auth: subscription           # subscription | api_key (api_key: set ANTHROPIC_API_KEY in local/.env)
@@ -75,6 +76,8 @@ backup:                        # optional; a daily copy of local/ and state/, wh
 
 watchdog:                      # optional; every 10 minutes it starts a timer or dashboard of Kandu's own that died (DESIGN §12)
   enabled: false               # turn it on in the dashboard's settings, which also starts its timer; after a change here, `kandu.timer --enable` does
+  # ping_url_env: KANDU_WATCHDOG_PING_URL  # a variable in local/.env with an outside listener's URL, asked after each good pass:
+                               # when this machine is off, only the listener can tell you. Nothing is sent without it
 
 upstream:                      # optional; how far this install's main is from the public Kandu it came from (DESIGN §12)
   enabled: false               # off until you turn it on; the check only fetches and counts, it never merges or pushes

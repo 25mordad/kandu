@@ -202,8 +202,15 @@ class NotifierTest(Base):
 
     def test_a_project_limit_is_told_once_a_day(self):
         for _ in range(2):
-            self.store.record("decision", decision="over_budget", reason="limit", **ON_TASK)
+            self.store.record("decision", decision="over_budget", reason="limit", used=1200000, limit=1000000, **ON_TASK)
         self.assertEqual(len(self.adapter.sent), 1)
+        self.assertIn("1,200,000", self.adapter.sent[0])
+        self.assertIn("1,000,000", self.adapter.sent[0])
+
+    def test_a_raised_project_limit_reached_the_same_day_is_news(self):
+        for limit in (1000000, 2000000):
+            self.store.record("decision", decision="over_budget", reason="limit", used=limit, limit=limit, **ON_TASK)
+        self.assertEqual(len(self.adapter.sent), 2)
 
     def test_a_failed_send_never_reaches_the_caller_and_is_logged(self):
         self.adapter.fails = NotifyError("Telegram answered 500")

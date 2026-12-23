@@ -4,11 +4,9 @@
 // right one; `force`, to send the finish though its button is off; `answers`, to answer and finish (`owners` to pick
 // beside the recommended ones, `language`, `theme`, `session`, `week`); `after`, addresses to open once done.
 // It talks to the browser over the DevTools protocol, with no library.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, planJson] = process.argv.slice(2);
 const plan = JSON.parse(planJson);
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 120000);
 const endpoint = new Promise((resolve, reject) => {

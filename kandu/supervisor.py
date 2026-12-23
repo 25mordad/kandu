@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import agents, clean, debt, intake, loops, mainred, merge, queen, questions, reference, review, show, sizing, split, tasks, waits
-from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, load_config
+from .config import DEFAULT_LOCAL_DIR, TECHNICAL_DEBT, ConfigError, config_stamp, load_config
 from .flights import Flights
 from .github import (BLOCKER_MISSING, BLOCKER_PR_CLOSED, BLOCKER_UNSEEN, BREAKING_LABEL, TOKENS_LABEL, GitHubError,
                      blocker_is_done, blocker_state, blockers_in, branch_for, task_blockers, transient)
@@ -34,7 +34,7 @@ from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_
                      limit_of, notifier_for)
 from .runner import (COMMAND_TIMEOUT_SECONDS, DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork,
                      ReferenceTooBig, Runner, RunnerError, Unreachable, final_result)
-from .state import EVENT_FIELDS, StateStore
+from .state import EVENT_FIELDS, OWNER, WORK_HOLD_HOURS, StateError, StateStore, hold_end
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries, reasons as tries_reasons
 from .timer import start_next_cycle
@@ -65,6 +65,7 @@ RETRY_POLL_SECONDS = 5  # how often a wait for the next try looks for a stop or 
 ALREADY_MERGED = "already merged"
 STOPPED_BY_USER = "stopped by the user"
 CUT_OFF = "cycle time ran out while an agent was running"
+MEMORY_FULL = "waiting for memory on a machine"
 TIME_UP = "cycle time is up"
 KILLED = "systemd ended the cycle: it ran past its time"  # SIGTERM at the unit's TimeoutStartSec (timer.py)
 ENDED = "systemd ended the cycle: a stop or a shutdown"  # SIGTERM before the deadline
@@ -308,11 +309,15 @@ class Supervisor:
         self.usage = None
         self.halt_reason = None
         self.queen_trouble = None
+        self._config_stamp = config_stamp(local_dir)  # which config `config` is (`_at_project_limit`)
+        self.no_agent = set()  # task keys driven past their project's daily limit: no agent run starts for them
         self.queen_held = None  # why the queen's daily limit holds every agent run this cycle, or None
         self.queen_run = None
         self.workers = {}
         self.waiting = []
         self.seen = {}  # machine -> whether it answered when last asked this cycle
+        self.memory_told = set()  # the machines whose wait for memory is logged this cycle
+        self.short_of_memory = {}  # machine -> its memory in use, its limit, and the tasks that wait for it this cycle
         self.waiting_on = defaultdict(set)  # machine -> the tasks that wait for it this cycle, to be sized or worked
         self.unreachable = []  # what the dashboard shows of each machine that does not answer
         self.merged = Counter()
@@ -604,6 +609,7 @@ class Supervisor:
             self.store.write_current({
                 "supervisor": supervisor, "last_reason": reason, "next_wake": next_wake, "usage": usage,
                 "workers": list(self.workers.values()), "waiting_for_machine": self.waiting,
+                "short_of_memory": list(self.short_of_memory.values()),
                 "unreachable_machines": self.unreachable,
                 "queen_run": self.queen_run,
             })
@@ -651,8 +657,8 @@ class Supervisor:
             raise CycleStop(f"{task.key}: GitHub does not show the push to the PR yet")
         return pushed
 
-    def _decide(self, task, decision, reason):
-        self.store.record("decision", task=task.key, project=task.project.name, decision=decision, reason=reason)
+    def _decide(self, task, decision, reason, **more):
+        self.store.record("decision", task=task.key, project=task.project.name, decision=decision, reason=reason, **more)
 
     # Running agents.
 
@@ -768,6 +774,8 @@ class Supervisor:
             raise CycleStop
         if self.queen_held is not None:
             self._wait_for_queen(task, role)
+        if self._held_at_project_limit(task):
+            self._wait_for_project_limit(task)
         allowed, denied = tools
         started = self.now()
         with self._lock:
@@ -827,6 +835,15 @@ class Supervisor:
         PR's current head, so it merges. Only these are driven while the queen's daily limit holds."""
         pr = self.github.find_pr(task.repo, task.number)
         return pr is not None and (pr["state"] == "MERGED" or pr["state"] == "OPEN" and self._approved(task, pr))
+
+    def _settled(self, task):
+        """True when the task's PR may merge by itself: `auto_merge` is on, and the last review of its current head
+        left nothing for a worker."""
+        pr = self.github.find_pr(task.repo, task.number)
+        if pr is None or pr["state"] != "OPEN" or not self.config.auto_merge_for(task.project):
+            return False
+        reviews = review.reviews_on(pr, self.config.settings.github.account)
+        return bool(reviews) and reviews[-1]["head_sha"] == pr["headRefOid"] and not self._to_fix(task, reviews[-1])
 
     def _reply(self, task, role, cwd, tools, result, read, tokens=None, schema=None):
         """Returns `read(text)`. A reply it cannot read is asked for once more, in the same session: the work is
@@ -1868,7 +1885,10 @@ class Supervisor:
         """Takes a merged PR to `Done`. A step already done is not repeated after a restart.
 
         At the queen's daily limit a deploy not yet run waits for a cycle after it: its live check is an agent run,
-        and a deploy no one checks is not left live for the evening."""
+        and a deploy no one checks is not left live for the evening. So it does at the project's own daily limit."""
+        if task.project.deploy is not None and self._held_at_project_limit(task) \
+                and self.store.last_event("deployed", task=task.key) is None:
+            self._wait_for_project_limit(task)
         if task.project.deploy is not None and self.queen_held is not None \
                 and self.store.last_event("deployed", task=task.key) is None:
             self._wait_for_queen(task, "deploy", f"its deploy waits: {self.queen_held}, so it runs once the day "
@@ -2039,7 +2059,6 @@ class Supervisor:
 
         A splitter only reads, so every unsized task goes in this cycle, side by side.
         """
-        today = self.store.today()
         unsized = []
         for project, item in sorted(self._board_items(), key=lambda pair: pair[1].priority != queen.HIGH):
             key = f"{item.repo}#{item.number}"
@@ -2047,7 +2066,7 @@ class Supervisor:
                 continue
             if not _can_start(self.github, item):  # a closed issue costs no splitter run
                 continue
-            if self.store.tokens_counted(today, project=project.name) >= project.daily_token_limit:
+            if self._at_project_limit(project):
                 continue
             if not self._reachable(project.machine):
                 self.waiting_on[project.machine].add(key)
@@ -2544,6 +2563,7 @@ class Supervisor:
                     refused.append(f"park of {task}: {why}")
                 continue
             if action == "release":
+                self._at_project_limit(project)  # a limit raised since the cycle began counts
                 why = "it was already released" if task in released else queen.why_no_release(
                     item, _can_start(self.github, item), self.store.tokens_counted(today, project=project.name),
                     project.daily_token_limit, split.current_size(self.store, task),
@@ -2820,6 +2840,30 @@ class Supervisor:
                 self.waiting_on[task.project.machine].add(task.key)
         return [t for t in tasks if t.project.machine in reachable]
 
+    def _look_at_memory(self, pending):
+        """The machines too full for one more worker now, each with the tasks of `pending` that wait for it (DESIGN §7).
+        A machine is asked only while its `max_memory_percent` is set and a task to build waits there; one whose
+        memory cannot be read holds nothing back. The first wait of a cycle on each machine is logged."""
+        waiting = defaultdict(list)
+        for task in pending:
+            if task.status != IN_REVIEW and self.config.machine(task.project.machine).max_memory_percent:
+                waiting[task.project.machine].append(task.key)
+        short = {}
+        for machine, tasks in waiting.items():
+            limit, used = self.config.machine(machine).max_memory_percent, self.runner.memory_used(machine)
+            if used is None or used <= limit:
+                continue
+            short[machine] = {"machine": machine, "used": used, "limit": limit, "tasks": sorted(tasks)}
+            if machine not in self.memory_told:
+                self.memory_told.add(machine)
+                self.store.record("memory_wait", machine=machine, used=used, limit=limit, waiting=len(tasks))
+        changed = short != self.short_of_memory
+        with self._lock:
+            self.short_of_memory = short
+        if changed:
+            self._snapshot("awake")
+        return short
+
     def _outage(self, machine):
         """When the machine's open outage began, or None while it answers."""
         down = self.store.last_event("machine_down", machine=machine)
@@ -2867,13 +2911,55 @@ class Supervisor:
                 self.store.record("order_left_waiting", order=order["id"], caller=order["caller"],
                                   stage=order["stage"]["stage"], since=order["stage_at"])
 
-    def _over_budget(self, task):
-        """A project at its daily limit starts nothing, however its task reached `Ready`."""
-        limit = task.project.daily_token_limit
-        if self.store.tokens_counted(self.store.today(), project=task.project.name) < limit:
+    def _at_project_limit(self, project):
+        """Whether the project used its daily tokens. A limit that looks reached is read again from the config when
+        the config changed since, so one the user raised counts in the cycle that runs."""
+        used = self.store.tokens_counted(self.store.today(), project=project.name)
+        if used < project.daily_token_limit:
             return False
-        self._decide(task, "over_budget", f"daily limit of {limit} tokens")
+        with self._lock:
+            stamp = config_stamp(self.local_dir)
+            if stamp != self._config_stamp:
+                self._config_stamp = stamp
+                try:
+                    limits = {p.name: p.daily_token_limit for p in load_config(self.local_dir).projects}
+                except ConfigError:
+                    limits = {}  # a config with a problem changes nothing, as on the dashboard
+                for p in self.config.projects:
+                    p.daily_token_limit = limits.get(p.name, p.daily_token_limit)
+        return used >= project.daily_token_limit
+
+    def _over_budget(self, task):
+        """A project at its daily limit starts nothing, however its task reached `Ready`. Work that needs no agent run
+        goes on: a merged PR lands, and one the user approved, or that may merge by itself, merges. `no_agent` keeps
+        such a task from starting a run."""
+        with self._lock:
+            self.no_agent.discard(task.key)
+        if not self._at_project_limit(task.project):
+            return False
+        try:
+            moves = self._moves_without_agent(task) or self._settled(task)
+        except GitHubError:
+            moves = False
+        if moves:
+            with self._lock:
+                self.no_agent.add(task.key)
+            return False
+        self._decide_over_budget(task)
         return True
+
+    def _held_at_project_limit(self, task):
+        return task.key in self.no_agent and self._at_project_limit(task.project)
+
+    def _wait_for_project_limit(self, task):
+        """The next step needs an agent run, or is a deploy one must check: it waits for a new day or a higher limit."""
+        self._decide_over_budget(task)
+        raise CycleStop
+
+    def _decide_over_budget(self, task):
+        used = self.store.tokens_counted(self.store.today(), project=task.project.name)
+        limit = task.project.daily_token_limit
+        self._decide(task, "over_budget", f"daily limit: {used} of {limit} tokens used", used=used, limit=limit)
 
     def _yes_came(self, key):
         """A merge that waited this cycle, and a yes for that head that came after: the queen's or the user's."""
@@ -2930,6 +3016,9 @@ class Supervisor:
             while pending or running or self._waits_for_retry():
                 if pending and self.queen_held is None:  # held already, the cycle drives only what needs no agent
                     self.halt_reason = self.halt_reason or self._queen_limit()
+                short = {}
+                if pending and self.halt_reason is None and not self._stopping():
+                    short = self._look_at_memory(pending)
                 for task in list(pending):
                     if self.halt_reason is not None or self._stopping():
                         break
@@ -2941,14 +3030,16 @@ class Supervisor:
                             continue
                         if task.status == READY and self._no_place_until_merged(task, open_now):
                             continue
+                        if task.project.machine in short:
+                            continue
                     pending.remove(task)
                     if self._over_budget(task):
                         continue
-                    running[pool.submit(self._run_task, task)] = task
                     if task.project.name in open_now and task.status in (READY, *RESUMED):
                         open_now[task.project.name].add(task.key)
-                        with self._lock:
+                        with self._lock:  # before it starts: a task that ends at once must still let its place go
                             self.finished_now.discard(task.key)  # sent back to work in this cycle
+                    running[pool.submit(self._run_task, task)] = task
                 if not running:
                     if not self._waits_for_retry():
                         break
@@ -2979,7 +3070,10 @@ class Supervisor:
         self.retrying.clear()
         self.seen.clear()
         self.waiting_on.clear()
+        self.short_of_memory = {}
+        self.memory_told.clear()
         self.left.clear()
+        self.no_agent.clear()
         self.moved = 0
         self.store.carry_settings(self.config.projects)  # before the first snapshot: it tells an install that ran before
         self.store.record("supervisor_woke")
@@ -3056,10 +3150,9 @@ class Supervisor:
         held = (STOPPED_BY_USER if self._stopping() else None) or self._queen_limit() or self._usage_limit()
         if held is not None:
             return [], held
-        today = self.store.today()
         waiting = sorted(key for key, task in self.left.items()
                          if self.seen.get(task.project.machine) is not False and not self._is_paused(task.project)
-                         and self.store.tokens_counted(today, project=task.project.name) < task.project.daily_token_limit)
+                         and not self._at_project_limit(task.project))
         return waiting, None
 
     def _ask_for_next(self, reason, waiting):
@@ -3105,7 +3198,7 @@ class Supervisor:
         if not tasks:
             return "waiting for a machine"
         self._schedule(tasks)
-        return self.halt_reason or "tasks ran out"
+        return self.halt_reason or (MEMORY_FULL if self.short_of_memory else "tasks ran out")
 
     def dry_run(self):
         """Shows what a cycle would do. Starts no agent and writes nothing."""
@@ -3162,6 +3255,11 @@ def main():
     parser.add_argument("command", nargs="?", default="cycle", choices=("cycle", "stop", "resume", "status"))
     parser.add_argument("--dry-run", action="store_true", help="show what a cycle would do; no agent, no writes")
     parser.add_argument("--local", default=DEFAULT_LOCAL_DIR, help="config directory (default: local/)")
+    parser.add_argument("--by", default=OWNER, metavar="NAME",
+                        help="stop and resume: the piece of work that does it, such as `update` (default: the owner)")
+    parser.add_argument("--why", help="stop: the reason; a piece of work must give one")
+    parser.add_argument("--hours", help=f"stop: when it should end, in hours from now; at most {WORK_HOLD_HOURS} for a "
+                                        "piece of work, which must give it. Past it, Kandu tells and stays stopped")
     args = parser.parse_args()
     store = StateStore()
     if args.command == "status":
@@ -3169,10 +3267,18 @@ def main():
                                                  "stopping": store.stopping()}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "stop":
-        store.request_stop()
+        try:
+            made = store.request_stop(args.by, args.why, hold_end(args.hours))
+        except StateError as e:
+            print(f"supervisor: {e}", file=sys.stderr)
+            return 1
+        if not made and args.by != OWNER:
+            print("supervisor: Kandu is already stopped, not by this work; that stop stays", file=sys.stderr)
         return 0
     if args.command == "resume":
-        store.stop_file.unlink(missing_ok=True)
+        if not store.lift_stop(args.by):
+            print("supervisor: the stop was not made by this work, so it stays", file=sys.stderr)
+            return 1
         return 0
     try:
         config = load_config(args.local)

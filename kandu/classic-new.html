@@ -573,6 +573,7 @@ body.first-run > header.top, body.first-run > main { display:none; }
   <h2><span data-t="machine_edit_title"></span> · <bdi id="machineboxname"></bdi></h2><p class="muted" data-t="machine_edit_why"></p>
   <label class="limit-field"><span data-t="ssh_alias"></span><input id="machinessh" type="text" dir="ltr" placeholder="laptop"></label>
   <label class="limit-field"><span data-t="always_on"></span><input id="machinealways" type="checkbox"></label>
+  <label class="limit-field"><span data-t="max_memory"></span><input id="machinememory" type="number" min="0" max="100" step="1" dir="ltr"></label>
   <div class="actions"><button class="btn primary" value="yes" data-t="save"></button><button class="btn" value="no" formnovalidate data-t="cancel"></button></div>
 </form></dialog>
 <dialog id="runtmpbox" class="small"><form method="dialog" class="dialog-body">
@@ -1260,7 +1261,7 @@ function upstreamCard(u) {
 // The machines: each one's SSH alias and whether it is always on change in a pop-up; removing one asks on the
 // button itself, and the second click acts. The brain refuses while a project runs there, and for its own machine.
 function machinesCard(machines) {
-  const rows = machines.map(m => `<div class="pace-row"><span>${bdi(m.name)}</span><span class="muted">${m.ssh ? `<bdi dir="ltr">ssh ${esc(m.ssh)}</bdi>` : esc(t("machine_local"))}${m.always_on ? ` · ${esc(t("machine_always_on"))}` : ""}</span><span><button class="btn small" data-machine-edit="${esc(m.name)}">${t("change")}</button> <button class="btn small danger" data-machine-remove="${esc(m.name)}">${t("machine_remove")}</button></span></div>`);
+  const rows = machines.map(m => `<div class="pace-row"><span>${bdi(m.name)}</span><span class="muted">${m.ssh ? `<bdi dir="ltr">ssh ${esc(m.ssh)}</bdi>` : esc(t("machine_local"))}${m.always_on ? ` · ${esc(t("machine_always_on"))}` : ""}${m.max_memory_percent ? ` · ${esc(t("machine_max_memory").replace("{limit}", num(m.max_memory_percent)))}` : ""}</span><span><button class="btn small" data-machine-edit="${esc(m.name)}">${t("change")}</button> <button class="btn small danger" data-machine-remove="${esc(m.name)}">${t("machine_remove")}</button></span></div>`);
   return `<h2 class="card-title" title="${esc(t("machines_why"))}">${t("machines_title")}</h2>${rows.join("")}`;
 }
 
@@ -1272,11 +1273,12 @@ function editMachine(button) {
   $("machinessh").value = m.ssh || "";
   $("machinessh").disabled = !m.ssh;
   $("machinealways").checked = Boolean(m.always_on);
+  $("machinememory").value = m.max_memory_percent || 0;
   box.returnValue = "no";
   box.addEventListener("close", async () => {
     if (box.returnValue !== "yes") return;
     const ssh = $("machinessh").value.trim();
-    const query = new URLSearchParams({always_on: $("machinealways").checked, ...(m.ssh && ssh ? {ssh} : {})});
+    const query = new URLSearchParams({always_on: $("machinealways").checked, max_memory_percent: $("machinememory").value || 0, ...(m.ssh && ssh ? {ssh} : {})});
     if (await act(button, `/machines/${encodeURIComponent(name)}/edit?${query}`)) {
       toast(fillIn("machine_saved", {machine: name}));
       refreshState().catch(() => {});
@@ -1376,6 +1378,23 @@ function unreachableMachines(s) {
   }).join("");
 }
 
+// A machine with too little memory free for one more worker, and the tasks that wait for it.
+function fullMachines(s) {
+  return (s.short_of_memory || []).map(m =>
+    `<div class="ask"><div class="ask-text"><div class="ask-who" dir="auto">${t("machine_full").replace("{machine}", () => bdi(m.machine)).replace("{used}", num(m.used)).replace("{limit}", num(m.limit))}</div>
+    <div dir="auto">${t("machine_full_waits")} ${m.tasks.map(task => `${bdi(repoOf(task))} ${numberOf(task)}`).join(", ")}</div></div></div>`).join("");
+}
+
+// The stop and each pause that a piece of work made, or that has a reason or an end: who, why and until when. A plain
+// one of the owner's shows nothing here.
+function holdsShown(s) {
+  const card = (hold, title) => !hold || !hold.by || (hold.by === "owner" && !hold.why && !hold.until) ? "" :
+    `<div class="ask"><div class="ask-text"><div class="ask-who" dir="auto">${title.replace("{who}", () => hold.by === "owner" ? t("hold_you") : bdi(hold.by))}</div>
+    ${hold.why ? `<div dir="auto">${esc(hold.why)}</div>` : ""}${hold.until ? `<div dir="auto">${t(hold.late ? "hold_late" : "hold_until").replace("{until}", () => esc(when(hold.until)))}</div>` : ""}</div></div>`;
+  return card(s.stop, t("hold_stop")) + Object.keys(s.pauses || {}).sort().map(name =>
+    card(s.pauses[name], t("hold_pause").replace("{project}", () => bdi(name)))).join("");
+}
+
 // After Stop, the bees at work finish their step: Kandu says it is stopping, and how many still work, then stopped.
 function stopWord(s) {
   if (!s.stop_requested) return "";
@@ -1473,8 +1492,8 @@ async function refreshState() {
   $("resume").hidden = !s.stop_requested;
   $("keepstopped").hidden = !s.stop_requested || !s.digest_at;  // it answers the daily digest, so only with one
   $("keepstopped").setAttribute("aria-pressed", Boolean(s.stop_kept));
-  $("machines").innerHTML = unreachableMachines(s);
-  $("machines").hidden = !(s.unreachable_machines || []).length;
+  $("machines").innerHTML = holdsShown(s) + unreachableMachines(s) + fullMachines(s);
+  $("machines").hidden = !$("machines").innerHTML;
   const marked = Object.keys(s.over_limit || {}).sort().join();
   if (marked !== renderLegend.marked) { renderLegend.marked = marked; renderLegend(); }  // It explains the red while it shows.
   renderStats(s);
@@ -1758,7 +1777,7 @@ const INSTALL_GROUPS = [
   ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
   ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.effort.worker", "claude.effort.reviewer", "claude.effort.splitter", "claude.effort.live_check", "claude.effort.queen", "claude.effort.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
   ["ins_group_queen", ["supervisor.queen", "supervisor.queen_max_retries", "supervisor.queen_daily_token_limit"]],
-  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "supervisor.back_to_back", "bazras.at", "watchdog.enabled"]],
+  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "supervisor.back_to_back", "bazras.at", "watchdog.enabled", "watchdog.ping_url_env"]],
   ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project", "upstream.release_fixes"]],
   ["ins_group_mcp", ["mcp.enabled", "mcp.order_review"]],
   ["ins_group_memory", ["agent_memory.enabled", "agent_memory.high", "agent_memory.max"]],
@@ -1820,7 +1839,7 @@ function installField(key, ins) {
     control = `<div class="ins-owners">${all.map(o => `<label><input type="checkbox" data-install-owner="${esc(o)}"${value.includes(o) ? " checked" : ""}> <bdi dir="ltr">${esc(o)}</bdi></label>`).join("")}
       <button type="button" class="btn small" data-install-owners title="${esc(t("ins_owners_find_hint"))}">${esc(t("ins_owners_find"))}</button></div>`;
   } else {
-    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" ? t("ins_default") : field.kind === "clock_off" ? t("ins_off") : "")}" data-install="${name}" aria-label="${label}">`;
+    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" ? t("ins_default") : ["clock_off", "env"].includes(field.kind) ? t("ins_off") : "")}" data-install="${name}" aria-label="${label}">`;
   }
   const restart = ins.restart.includes(key) ? `<small class="ins-restart">${esc(t("ins_restart"))}</small>` : "";
   const ask = key === "supervisor.auto_merge" && insAsking ? `<div class="sheet-note tone-amber">${esc(t("ins_merge_ask"))}</div>
@@ -2916,9 +2935,16 @@ async function openAddress() {
   }
 }
 addEventListener("popstate", () => { openAddress(); });
-$("modal").addEventListener("close", () => { shownRun = null; markView(); });
-$("sheet").addEventListener("close", () => { shownTask = null; confirming = sendingBack = false; markView(); });
-$("setsheet").addEventListener("close", () => { setEdit = null; markView(); });
+// The browser tells of a closed pop-up later than it closes, on a busy machine half a second later: by then the user may
+// have opened another view in it, which that news would take away. So the page forgets a view as it closes it, and the
+// news of that one changes nothing more; only a pop-up the browser closed itself, as on Escape, is forgotten by its news.
+for (const [name, forget] of [["modal", () => { shownRun = null; }], ["setsheet", () => { setEdit = null; }],
+                              ["sheet", () => { shownTask = null; confirming = sendingBack = false; }]]) {
+  const box = $(name), shut = box.close.bind(box), ended = () => { forget(); markView(); };
+  let known = 0;
+  box.close = () => { if (!box.open) return; known++; shut(); ended(); };
+  box.addEventListener("close", () => { if (known) known--; else ended(); });
+}
 $("upgraderead").onclick = async e => {
   if (await act(e.currentTarget, "/upgrade/read?version=" + encodeURIComponent($("upgrade").dataset.read))) $("upgrade").hidden = true;
 };

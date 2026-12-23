@@ -61,7 +61,7 @@ state/
 | `queen_refused` | `task`, `project`, `action`, `head_sha`, `reason` |
 | `task_picked` | `task`, `project` |
 | `phase_changed` | `task`, `project`, `phase` |
-| `decision` | `task`, `project`, `decision`, `reason` |
+| `decision` | `task`, `project`, `decision`, `reason`; an `over_budget` also holds `used` and `limit`, the project's tokens of the day |
 | `merge_held` | `task`, `project`, `head_sha`, `blockers`: recorded after a `merge_waits` decision whose only reasons are open blockers |
 | `worker_pushed` | `task`, `project`, `branch`, `pr_title`, `pr_body`: a first run's worker pushed its branch, saved before Kandu opens the PR, so a PR GitHub refused for a moment opens in a later cycle with no new worker |
 | `run_finished` | `task`, `project`, `run_id`, `role`, `models`, `duration_ms`, `is_error` |
@@ -91,21 +91,24 @@ state/
 | `digest_skipped` | `day`: nothing waited for the user at `notify.digest_at`, so no digest went that day. A digest that went is a `notification_sent` of kind `digest`, key `digest:<day>` |
 | `stop_kept` | `since`: the user keeps the stop that began then, so no digest goes only to show it |
 | `unit_started` | `unit`, `why` (`failed`, `never ran` or `no answer`): the watchdog started, or restarted, one of Kandu's own units; three in 24 hours is the limit |
-| `unit_given_up` | `unit`, `why`: the unit needed a start past that limit, so the watchdog stopped trying; the user hears once |
+| `unit_given_up` | `unit`, `why`: the unit needed a start past that limit, so the watchdog stopped trying; the user hears once, and a text that could not go is tried again each half hour while it stands |
 | `unit_stopped` | `unit`: an enabled unit that a person stopped; the next digest names it once |
 | `unit_clear` | `unit`: a unit given up or stopped runs well again, or is no longer enabled |
 | `watchdog_started` | `since`: the dashboard started the timer of a watchdog whose last heartbeat was then (null: never), once per silence |
-| `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence |
-| `project_paused` | `project` |
+| `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence, and a text that could not go is tried again each half hour while it lasts |
+| `project_paused` | `project`, and `by`, `why`, `until` as in `kandu_stopped` |
+| `kandu_stopped` | `by`: `owner`, or the piece of work that stopped Kandu; `why`; `until`: when it should end. `why` and `until` are `null` when not given |
+| `kandu_resumed` | `by`: who lifted the stop |
 | `project_resumed` | `project` |
 | `machine_down` | `machine`, `since`: the machine stopped answering; an outage starts |
 | `machine_unreachable` | `machine`, `since`, `waiting`: the outage has lasted `supervisor.unreachable_alert_hours` while `waiting` tasks wait for it; once per outage, and the user hears |
 | `machine_up` | `machine`, `since`, `told`: it answers again and the outage that began at `since` ends; `told` says whether the user heard of it, and then hears of its end |
+| `memory_wait` | `machine`, `used`, `limit`, `waiting`: more than `limit` percent of its memory was in use, so `waiting` tasks wait to start there; once per machine and cycle |
 | `project_added` | `project`: the user added a project from the dashboard's form |
 | `project_removed` | `project`: the user took a project out of Kandu, from the dashboard or with `kandu.remove` |
 | `project_renamed` | `old`, `new`: the user gave a project a new name in its settings pop-up; earlier events are read under `new` (see Rules) |
 | `machine_added` | `machine`: the user added a machine from the dashboard's form |
-| `machine_changed` | `machine`, `ssh`, `always_on`: the user changed a machine's SSH alias or whether it is always on, from the settings tab; each holds its new value |
+| `machine_changed` | `machine`, `ssh`, `always_on`, `max_memory_percent`: the user changed a machine's SSH alias, whether it is always on or its memory limit, from the settings tab; each holds its new value |
 | `machine_removed` | `machine`: the user removed a machine from the settings tab |
 | `project_setting_changed` | `project`, `setting`, `old`, `new`: the user changed a project's setting in the dashboard's settings section; `old` is what it was, from the state or else the registry. `priority`, `daily_token_limit`, `auto_merge` and `frozen` are written in the registry |
 | `project_field_changed` | `project`, `field`, `new`: the user changed one of the project's fields in `projects.yaml` from its settings pop-up (DESIGN §1B), its place among them (`machine`, `path`, `run`, `repos`, `board`, `family`, `description`), or lifted a pause written there (`paused`, false); `new` is the value as written, never a secret value |
@@ -192,6 +195,7 @@ A snapshot, replaced atomically, so a reader never sees half a file.
 | `queen_run` | the run id of the queen while she is awake, otherwise null |
 | `waiting_for_machine` | tasks whose machine was off in the last cycle |
 | `unreachable_machines` | each machine that did not answer in the last cycle: `machine`, `since` (when its outage began) and the `tasks` that wait for it, to be sized or worked |
+| `short_of_memory` | each machine too full for one more worker: `machine`, `used` and `limit` in percent, and the `tasks` that wait for it |
 
 `phase` is `implement`, `review round N`, `sizing notes` or `fix round N`.
 

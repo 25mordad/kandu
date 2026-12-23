@@ -4,11 +4,9 @@
 // Usage: node drive_light.js <browser> <dashboard url> <empty profile folder> <cases as JSON>
 // A case is {look, width, height, mobile}. The page's live stream is a stand-in this script feeds, so the events
 // arrive when it says; everything else is the real dashboard. It talks to the browser over the DevTools protocol.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, casesJson] = process.argv.slice(2);
 const cases = JSON.parse(casesJson);
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--hide-scrollbars", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile, "--hide-scrollbars");
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 170000);
 const endpoint = new Promise((resolve, reject) => {

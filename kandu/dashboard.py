@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from datetime import date, datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from contextlib import nullcontext
@@ -25,7 +26,7 @@ from . import (add, archive, backup, bazras, clean, digest, firstrun, flights, g
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, PLACE_FIELDS, install_setting_values, set_install_settings, project_field_values,
                      resume_in_config, set_project_fields, set_first_run, FIRST_RUN_LIMITS,
-                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_pace_today, set_reference_copy, set_run_tmp, set_inspect, add_to_watch_list, set_limits, set_pace,
+                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, config_stamp, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_pace_today, set_reference_copy, set_run_tmp, set_inspect, add_to_watch_list, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
 from .github import AGENT_LABEL, GitHubError, blocker_is_done, reachable_owners, task_blockers
@@ -35,7 +36,7 @@ from .usage import DEFAULT_MODEL, MODEL_FAMILIES, ModelNames
 from .usage import pace as pace_now
 from .mirror import FRESH_SECONDS, open_github
 from .runner import DEFAULT_LOGS_DIR, RunnerError
-from .state import PROJECT_SETTINGS, StateStore, is_project_setting
+from .state import OWNER, PROJECT_SETTINGS, StateError, StateStore, hold_end, is_project_setting
 from .tasks import TaskError
 
 CLASSIC_NEW_PAGE = Path(__file__).with_name("classic-new.html")  # the dashboard's one look, on every address (ADR 0002)
@@ -425,6 +426,8 @@ class Api:
         return self.store.read_current() | {
             "timer_on": self.timer_on(),
             "stop_requested": stopped_since is not None,
+            "stop": self.store.stop(),  # who made it, why and until when; null while Kandu is not stopped
+            "pauses": self.store.pauses(),
             "stop_kept": stopped_since is not None and self.store.stop_kept(stopped_since),
             "digest_at": self.config.settings.notify.digest_at,  # empty: no daily digest goes
             "stopping": self.store.stopping(),  # bees still finishing their step after a stop
@@ -667,7 +670,7 @@ class Api:
             splits=[s for s in split.pending(self.store) if is_open(s["task"])],
             drop_asks=self._drop_asks(), by_hand=by_hand,
             requests=[r for r in self.store.requests() if not intake.reviewed(r)],  # its caller answers, not the user
-            stop=self._standing_stop(by_repo), paused=self._paused())
+            stop=self._standing_stop(by_repo), paused=self._paused(), pauses=self.store.pauses())
 
     def _standing_stop(self, by_repo):
         """The stop that stands: since when, whether the owner keeps it, and the open agent tasks Kandu would work on,
@@ -681,7 +684,7 @@ class Api:
                      if i.status in WORKED_COLUMNS and not i.by_hand and not i.closed_at and by_repo.get(i.repo) in active]
         except GitHubError:
             tasks = None
-        return {"since": since.isoformat(), "kept": self.store.stop_kept(since), "tasks": tasks}
+        return {"since": since.isoformat(), "kept": self.store.stop_kept(since), "tasks": tasks} | (self.store.stop() or {})
 
     def digest_tick(self, now=None):
         """The dashboard's own clock: sends the daily digest of the waiting queue at `notify.digest_at` (digest.py).
@@ -703,7 +706,7 @@ class Api:
 
     def watchdog_tick(self, now=None):
         """The dashboard's own clock: notices a watchdog whose heartbeat is old (watchdog.py). Returns the event it
-        logged, or None."""
+        told of, or None."""
         self.refresh_config()
         if not self.config.settings.watchdog.enabled:
             self._watchdog_on_since = None
@@ -1571,8 +1574,17 @@ class Api:
         return {"clean_merged": enabled == "true"}
 
     def stop(self, query):
-        self.store.request_stop()
+        self._made_hold(self.store.request_stop, query)
         return {"stop_requested": True}
+
+    def _made_hold(self, make, query):
+        """Makes a stop or a pause: the owner's, or that of the piece of work `by` names, with its `why` and `hours`."""
+        by, why = self._field(query, "by") or OWNER, self._field(query, "why") or None
+        try:
+            until = hold_end(self._field(query, "hours"))
+            return make(by=by, why=why, until=until), StateStore._told(by, why, until)
+        except StateError as e:
+            raise ApiError(400, str(e)) from None
 
     def keep_stopped(self, query):
         """The owner's answer to the digest's standing stop: it stays, and no digest goes only to show it."""
@@ -1581,7 +1593,8 @@ class Api:
         return {"stop_requested": True, "stop_kept": True}
 
     def resume(self, query):
-        self.store.stop_file.unlink(missing_ok=True)
+        if not self.store.lift_stop(self._field(query, "by") or OWNER):
+            raise ApiError(409, "the stop was not made by this work, so it stays")
         return {"stop_requested": False}
 
     @staticmethod
@@ -1606,17 +1619,21 @@ class Api:
             raise ApiError(404, f"no machine named {name}")
 
     def change_machine(self, query, name):
-        """Changes a machine's SSH alias or whether it is always on, through the config. A new alias is saved only
+        """Changes a machine's SSH alias, whether it is always on, or its memory limit, through the config. A new alias is saved only
         after the machine answers on it."""
         self._known_machine(name)
         always_on = query.get("always_on", [None])[0]
         if always_on not in (None, "true", "false"):
             raise ApiError(400, "give always_on=true or always_on=false")
+        memory = query.get("max_memory_percent", [None])[0]
+        if memory is not None and not re.fullmatch(r"\d{1,3}", memory):
+            raise ApiError(400, "give max_memory_percent as a whole number from 1 to 100, or 0 for no check")
         ssh = query.get("ssh", [None])[0]
         try:
             with self._add_lock:
                 result = add.change_machine(name, ssh if ssh else None,
-                                            None if always_on is None else always_on == "true", self.local_dir)
+                                            None if always_on is None else always_on == "true", self.local_dir,
+                                            max_memory=None if memory is None else int(memory))
         except ConfigError as e:
             raise ApiError(400, e.problems[0]) from None
         except add.AddError as e:
@@ -1624,7 +1641,7 @@ class Api:
         self.refresh_config()
         if result["changed"]:
             self.store.record("machine_changed", machine=name, ssh=_ssh_alias(result["reach"]),
-                              always_on=result["always_on"])
+                              always_on=result["always_on"], max_memory_percent=result["max_memory_percent"])
         return next(m for m in self._machines() if m["name"] == name)
 
     def remove_machine(self, query, name):
@@ -1821,9 +1838,10 @@ class Api:
     def pause_project(self, query, name):
         """No new work for this project, across cycles. Its board and its tasks stay as they are."""
         project = self._project(name)
-        if project.name not in self._paused():
-            self.store.pause_project(project.name)
-            self.store.record("project_paused", project=project.name)
+        if not project.paused:
+            made, hold = self._made_hold(partial(self.store.pause_project, project.name), query)
+            if made:
+                self.store.record("project_paused", project=project.name, **hold)
         return {"paused": True}
 
     def resume_project(self, query, name):
@@ -2063,7 +2081,8 @@ class Api:
         """Each machine, and since when it has not answered, as the supervisor last saw it, or null while it does."""
         down = {m["machine"]: m["since"] for m in self.store.read_current().get("unreachable_machines") or []}
         return [{"name": m.name, "ssh": _ssh_alias(m.reach), "always_on": m.always_on, "down_since": down.get(m.name),
-                 "run_tmp": m.run_tmp, "run_tmp_dir": m.run_tmp_dir}
+                 "run_tmp": m.run_tmp, "run_tmp_dir": m.run_tmp_dir,
+                 "max_memory_percent": m.max_memory_percent}
                 for m in self.config.settings.machines]
 
     def _project_tokens(self):
@@ -2208,17 +2227,6 @@ def _pattern(template):
 
 
 COMPILED = [(method, _pattern(API + template), handler) for method, template, handler in ROUTES if handler]
-
-
-def config_stamp(local_dir):
-    """When the two config files last changed, so a change is noticed without reading them."""
-    stamp = []
-    for name in ("kandu.yaml", "projects.yaml"):
-        try:
-            stamp.append((Path(local_dir) / name).stat().st_mtime_ns)
-        except OSError:
-            stamp.append(None)
-    return tuple(stamp)
 
 
 def dispatch(api, method, target, supplied_token=None, body=""):

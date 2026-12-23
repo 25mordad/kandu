@@ -122,7 +122,8 @@ class BrowserAddressTest(Served):
         view = lambda address, tab, task=None, project=None, run=None: {"address": address, "tab": tab, "task": task, "project": project, "run": run}
         expected = {"first": view("/today", "today"), "task": view(at_task, "today", task), "run": view(at_task + "/run/r-1", "today", task, run="r-1"),
                     "run_reloaded": view(at_task + "/run/r-1", "today", task, run="r-1"), "run_back": view(at_task, "today", task),
-                    "task_back": view("/today", "today"), "task_forward": view(at_task, "today", task), "task_closed": view("/today", "today"),
+                    "task_back": view("/today", "today"), "task_forward": view(at_task, "today", task),
+                    "task_reopened": view(at_task, "today", task), "task_closed": view("/today", "today"),
                     "settings": view("/settings", "settings"), "project": view("/settings/project/website", "settings", project="website"),
                     "project_reloaded": view("/settings/project/website", "settings", project="website"),
                     "project_back": view("/settings", "settings"), "settings_back": view("/today", "today")}
@@ -131,7 +132,8 @@ class BrowserAddressTest(Served):
                 self.assertEqual({k: seen[k] for k in ("address", "tab", "task", "project", "run")}, expected[name], f"{look}: {name}")
                 self.assertEqual(seen["look"], look, f"{look}: {name}")
                 self.assertIsNone(seen["note"], f"{look}: {name}")
-            for name in ("run_back", "task_back", "task_forward", "task_closed", "settings", "project", "project_back", "settings_back"):
+            for name in ("run_back", "task_back", "task_forward", "task_reopened", "task_closed", "settings", "project", "project_back",
+                         "settings_back"):
                 self.assertTrue(steps[name]["same"], f"{look}: {name} reloaded the page")
         self.assertEqual(set(report["pasted"]), {each["address"] for each in expected.values()})
         for address, looks in report["pasted"].items():

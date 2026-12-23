@@ -96,6 +96,18 @@ def check_notify(notify, local_dir):
     return OK, "notifications: Telegram is set"
 
 
+def check_ping(watchdog, local_dir):
+    """The outside listener of the watchdog's pings (DESIGN §12); None when the install has none."""
+    name = watchdog.ping_url_env
+    if name is None:
+        return None
+    if not _env_is_set(name, local_dir):
+        return WARN, f"{name} is not set; the watchdog pings no listener"
+    if not watchdog.enabled:
+        return WARN, "watchdog.ping_url_env is set, but the watchdog is off, so no ping goes"
+    return OK, "the watchdog pings an outside listener"
+
+
 def check_usage(auth, reader=read_usage):
     if auth == "api_key":
         return OK, "usage: api_key has no percent limits"
@@ -224,6 +236,7 @@ def run_checks(config, local_dir, runner, github, live=False):
     results.append(check_usage(settings.claude.auth))
     results.append(check_dashboard_token(local_dir))
     results.append(check_notify(settings.notify, local_dir))
+    results += filter(None, [check_ping(settings.watchdog, local_dir)])
     results.append(check_theme(settings.dashboard.theme, local_dir))
     results += [check_machine(m, runner) for m in settings.machines]
     for project in config.projects:

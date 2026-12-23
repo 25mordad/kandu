@@ -56,15 +56,15 @@ def _from_mark(task, mark, queen_on):
 
 
 def queue(marks, project_of, queen_on=False, queen_questions=(), review_questions=(), splits=(), drop_asks=(),
-          by_hand=(), requests=(), stop=None, paused=()):
+          by_hand=(), requests=(), stop=None, paused=(), pauses=None):
     """Everything that waits on the user, sorted by project, then kind, then task, after the standing stop and
     before the paused projects.
 
     Each input is already the open part: `marks` are the flowers of open tasks (dashboard._open_marks), the
     questions and asks are on open tasks. `project_of(task)` names a task's project. A task the queen asks about
     is her question, not also a bare decision. `stop` is the standing stop, or None: `since`, whether the owner keeps
-    it (`kept`) and `tasks`, those Kandu would work on, or None when they cannot be read. `paused` names the paused
-    projects.
+    it (`kept`), `tasks`, those Kandu would work on, or None when they cannot be read, and its `by`, `until` and `late`.
+    `paused` names the paused projects, and `pauses` says the same of each pause made in the dashboard or by work.
     """
     items = []
     asked = {q["task"] for q in queen_questions}
@@ -90,12 +90,21 @@ def queue(marks, project_of, queen_on=False, queen_questions=(), review_question
         answers = {item["task"] for item in found}  # these wait for the user's answer, not for the resume
         tasks = None if stop["tasks"] is None else len(set(stop["tasks"]) - answers)
         found.insert(0, _item(KANDU_STOPPED, None, None, stop["since"], since=stop["since"], kept=stop["kept"],
-                              tasks=tasks))
-    return found + [_item(PROJECT_PAUSED, None, name, name) for name in sorted(paused)]
+                              tasks=tasks, **_end(stop)))
+    return found + [_item(PROJECT_PAUSED, None, name, name, **_end((pauses or {}).get(name) or {}))
+                    for name in sorted(paused)]
+
+
+def _end(hold):
+    """Who made a stop or a pause and when it should end; `late` when that has passed and it still stands."""
+    return {"by": hold.get("by"), "until": hold.get("until"), "late": bool(hold.get("late"))}
 
 
 def quiet(item):
-    """True for an item that asks nothing: a paused project, or a stop the owner keeps. It never makes a digest."""
+    """True for an item that asks nothing: a paused project, or a stop the owner keeps, not past its end. It never makes
+    a digest."""
+    if item.get("late"):
+        return False
     return item["kind"] == PROJECT_PAUSED or (item["kind"] == KANDU_STOPPED and item["kept"])
 
 

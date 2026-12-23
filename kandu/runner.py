@@ -62,6 +62,13 @@ def ending_with_local_bin(path):
     return path if local_bin in path.split(os.pathsep) else f"{path}{os.pathsep}{local_bin}"
 
 
+def _killed_at_ceiling(path, start):
+    """Whether what a command wrote to its log, from byte `start` on, ends with the memory ceiling's line."""
+    with open(path, "rb") as log:
+        log.seek(max(start, log.seek(0, os.SEEK_END) - 2000))
+        return MEMORY_CEILING_LINE.encode() in log.read()
+
+
 class RunnerError(Exception):
     pass
 
@@ -319,6 +326,18 @@ class Runner:
             return host.run(["true"], timeout=PROBE_TIMEOUT_SECONDS).returncode == 0
         except RunnerError:
             return False
+
+    def memory_used(self, machine):
+        """How much of the machine's memory is in use now, in percent, or None where it cannot be read (no Linux, or no
+        answer). What the system can take back at once, as its file cache, does not count as used."""
+        try:
+            result = self.hosts[machine].run(["cat", "/proc/meminfo"], timeout=PROBE_TIMEOUT_SECONDS)
+        except RunnerError:
+            return None
+        sizes = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+) kB$", result.stdout, flags=re.MULTILINE))
+        if result.returncode != 0 or len(sizes) != 2 or not int(sizes["MemTotal"]):
+            return None
+        return round(100 * (1 - int(sizes["MemAvailable"]) / int(sizes["MemTotal"])))
 
     def _ensure_copy(self, host, project, repo):
         path = host.absolute(repo_path(project, repo))
@@ -672,7 +691,9 @@ class Runner:
         if unit:
             argv = Host.scoped(argv, unit, self.memory, watch=True)
         self.logs_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-        fd = os.open(self.logs_dir / f"{log_name}.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        path = self.logs_dir / f"{log_name}.log"
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        before = os.fstat(fd).st_size  # a setup and its test share one log: what stood there is not this command's
         with os.fdopen(fd, "w", encoding="utf-8") as log, \
                 (self._running(project.machine, unit) if unit else contextlib.nullcontext()):
             try:
@@ -689,7 +710,7 @@ class Runner:
         # answers says the command did, so only a machine that is gone makes it a drop
         if host.ssh_target is not None and code == SSH_FAILED and not self.reachable(project.machine):
             raise Unreachable(f"{host.name} dropped the connection during a project command")
-        if code != 0 and unit and self.memory.enabled and MEMORY_CEILING_LINE in self.log_text(log_name)[-2000:]:
+        if code != 0 and unit and self.memory.enabled and _killed_at_ceiling(path, before):
             raise MemoryCeiling(f"a command on {host.name} was killed at the memory ceiling ({self.memory.max}): "
                                 f"this says nothing about the code; raise agent_memory.max or turn the ceiling off")
         return code

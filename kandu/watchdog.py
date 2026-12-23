@@ -5,10 +5,18 @@ local files, asks `systemd` and the dashboard's own address, and calls no model 
 not. It starts a unit that failed or never ran since the machine started, and never one that is disabled or that a
 person stopped. Each start is counted from the event log; past the limit it stops trying and the user hears once.
 
+A text about a unit given up, or about a silent watchdog, that could not be sent is tried again every half hour while
+the trouble stands (`unsent`), and never after it was sent.
+
 The heartbeat is written only when every check ran to its end. The dashboard's clock reads it (`watch`): when it is
 old, the dashboard starts the watchdog's timer once, and tells the user once when that did not help.
+
+What no program on this machine can tell is that the machine itself is off. With `watchdog.ping_url_env` set, each
+complete pass asks one URL outside (`ping`), with nothing about Kandu in it, and the listener there speaks when the
+pings stop. A pass that is not complete, or a Telegram that lately took no text, sends none: that is trouble too.
 """
 import argparse
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -16,7 +24,7 @@ from datetime import datetime, timedelta
 
 from . import timer
 from .config import DEFAULT_LOCAL_DIR, ConfigError, load_config
-from .notify import notifier_for
+from .notify import message_for, notifier_for
 from .state import StateStore
 
 UNITS = (f"{timer.UNIT_NAME}.timer", f"{timer.UNIT_NAME}-sync.timer", f"{timer.UNIT_NAME}-bazras.timer",
@@ -25,7 +33,10 @@ MAX_STARTS = 3                       # starts and restarts of one unit in START_
 START_WINDOW = timedelta(hours=24)
 SILENT = timedelta(minutes=30)       # a heartbeat older than this is a silent watchdog
 START_GRACE = timedelta(minutes=15)  # a timer just started has this long to bring a heartbeat
+RETRY_AFTER = timedelta(minutes=30)  # a text that could not be sent is tried again this much later
 ANSWER_SECONDS = 10
+MUTE_AFTER = 3                       # so many texts in a row that could not go: the user cannot be told
+MUTE_WINDOW = timedelta(hours=24)    # the last of them no older than this: with no later try, nothing is known
 NO_ANSWER = "no answer"  # why a running dashboard is restarted
 GIVEN_UP, STOPPED = "given up", "stopped"  # what the memory says stands on a unit
 
@@ -47,11 +58,20 @@ def dashboard_answers(config, store=None):
         return False
 
 
-class Pass:
-    """One look at every unit."""
+def unsent(store, event, now):
+    """Whether the text of `event` failed to go, was never sent, and its last try is RETRY_AFTER ago or more."""
+    key = message_for(event).key
+    results = [e for day in store.days() if day >= event["ts"][:10] for e in store.events(day)
+               if e["type"] in ("notification_failed", "notification_sent") and e["key"] == key]
+    return bool(results) and all(e["type"] == "notification_failed" for e in results) \
+        and datetime.fromisoformat(results[-1]["ts"]) <= now - RETRY_AFTER
 
-    def __init__(self, config, store, now=None, answers=dashboard_answers):
-        self.config, self.store, self.answers = config, store, answers
+
+class Pass:
+    """One look at every unit. `tell` sends the user the text of an event logged earlier, when it could not go then."""
+
+    def __init__(self, config, store, now=None, answers=dashboard_answers, tell=None):
+        self.config, self.store, self.answers, self.tell = config, store, answers, tell
         self.now = now or datetime.now().astimezone()
         self.memory = store.watchdog_memory()
         self.standing = self.memory.setdefault("standing", {})
@@ -108,6 +128,9 @@ class Pass:
 
     def _mend(self, unit, why, mend):
         if self.standing.get(unit) == GIVEN_UP:
+            given_up = self.store.last_event("unit_given_up", unit=unit)
+            if self.tell and given_up and unsent(self.store, given_up, self.now):
+                self.tell(given_up)
             return
         if self._lately("unit_started", unit) < MAX_STARTS:
             # Logged first: a start that takes this process down with it still counts.
@@ -136,18 +159,20 @@ class Pass:
 
 
 def watch(store, on_since, now):
-    """The dashboard's side: what it does about the heartbeat now, as the event it logged, or None.
+    """The dashboard's side: what it does about the heartbeat now, as the event to tell the user of, or None.
 
     `on_since` is when this dashboard first saw the setting on, so a watchdog just turned on, or a machine just
     started, has its time. A silence is named by its last heartbeat: its timer is started once and it is told once.
-    A timer that is not enabled, or that a person stopped, is told and not started.
+    A timer that is not enabled, or that a person stopped, is told and not started. A text that could not go is due
+    again, as the same event.
     """
     beat = store.heartbeat()
     if now - max(filter(None, (beat, on_since))) <= SILENT:
         return None
     since = beat.isoformat() if beat else None
-    if store.last_event("watchdog_silent", since=since):
-        return None
+    silent = store.last_event("watchdog_silent", since=since)
+    if silent:
+        return silent if unsent(store, silent, now) else None
     state = timer.unit_state(timer.WATCHDOG_TIMER)
     timer_on = state not in (timer.OFF, timer.STOPPED)
     if timer_on:
@@ -160,6 +185,36 @@ def watch(store, on_since, now):
         if now - datetime.fromisoformat(started["ts"]) < START_GRACE:
             return None
     return store.record("watchdog_silent", now=now, since=since, timer_on=timer_on)
+
+
+def telegram_mute(store, now):
+    """Whether the last MUTE_AFTER texts all failed to go, the last of them in the MUTE_WINDOW."""
+    last = []
+    for day in reversed(store.days()):
+        last = [e for e in store.events(day) if e["type"] in ("notification_failed", "notification_sent")] + last
+        if len(last) >= MUTE_AFTER:
+            break
+    last = last[-MUTE_AFTER:]
+    return len(last) == MUTE_AFTER and all(e["type"] == "notification_failed" for e in last) \
+        and now - datetime.fromisoformat(last[-1]["ts"]) <= MUTE_WINDOW
+
+
+def ping(name):
+    """Asks the URL in the environment variable `name`, once. Returns why it did not go, or None. The URL is a secret,
+    as whoever has it can answer for this Kandu, so no part of it, nor an error's own text, is ever in the reason."""
+    url = os.environ.get(name, "")
+    if not url:
+        return f"{name} is not set"
+    if not url.startswith(("https://", "http://")):
+        return f"{name} does not hold a web address"
+    try:
+        with urllib.request.urlopen(url, timeout=ANSWER_SECONDS):
+            return None
+    except urllib.error.HTTPError as e:
+        e.close()  # left open, Python's own warning would print it, address and all
+        return f"the listener answered {e.code}"
+    except Exception as e:
+        return f"could not reach the listener: {type(e).__name__}"
 
 
 def main(argv=None):
@@ -177,9 +232,14 @@ def main(argv=None):
     notifier = notifier_for(config.settings, store, args.local, config.projects)
     if notifier is not None:
         store.listeners.append(notifier.on_event)
-    broken = Pass(config, store).run()
+    broken = Pass(config, store, tell=notifier and notifier.on_event).run()
     for check in broken:
         print(f"watchdog: a check did not run: {check}", file=sys.stderr)
+    listener = config.settings.watchdog.ping_url_env
+    if listener and not broken and not telegram_mute(store, datetime.now().astimezone()):
+        trouble = ping(listener)
+        if trouble:  # the listener hears the silence itself, so this is no failed pass
+            print(f"watchdog: no ping: {trouble}", file=sys.stderr)
     return 1 if broken else 0
 
 

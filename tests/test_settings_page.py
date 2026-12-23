@@ -356,7 +356,7 @@ return settingsFoot({{was: settingsDraft(r), now: {{...settingsDraft(r), auto_me
         handler = self.page.split('document.addEventListener("click", e => {')[1].split("\n});\n")[0]
         self.assertIn('if (hit("set-no")) { setEdit.asking = false; drawSettings(); return; }', handler)
         self.assertIn('if (hit("set-cancel")) { $("setsheet").close(); return; }', handler)
-        self.assertIn('$("setsheet").addEventListener("close", () => { setEdit = null; markView(); });', self.page)
+        self.assertIn('["setsheet", () => { setEdit = null; }]', self.page)
         self.assertIn("now: settingsDraft(row)", self.function("openSettings"))
 
     # The pop-up at work: its own functions on stand-ins for the page, the server and the controls.

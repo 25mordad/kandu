@@ -880,7 +880,7 @@ class PausedOnTheDashboardTest(Base):
     def test_a_pause_during_the_tests_stops_the_merge(self):
         self.github.add(1)
         task = read_tasks(self.config, self.github)[0]
-        self.sup._merge_waits = lambda *_: self.store.pause_project("website") or []
+        self.sup._merge_waits = lambda *_: self.store.pause_project("website") and []
         self.github.merge_pr = mock.Mock()
         self.config.auto_merge_for = lambda project: True
         self.assertFalse(self.sup._merge(task, self.github.open_pr(REPO, 1), "approved", True))
@@ -940,7 +940,7 @@ class StopLetsBeesFinishTest(Base):
     def test_a_stop_during_the_tests_stops_the_merge(self):
         self.github.add(1)
         task = read_tasks(self.config, self.github)[0]
-        self.sup._merge_waits = lambda *_: self.store.request_stop() or []
+        self.sup._merge_waits = lambda *_: self.store.request_stop() and []
         self.github.merge_pr = mock.Mock()
         self.config.auto_merge_for = lambda project: True
         self.assertFalse(self.sup._merge(task, self.github.open_pr(REPO, 1), "approved", True))
@@ -1018,6 +1018,16 @@ class StopLetsBeesFinishTest(Base):
         run("resume")
         self.assertFalse(self.store.stop_file.exists())
         self.assertEqual(json.loads(run("status"))["stopping"], 0)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            run("stop", "--by", "update")
+            self.assertIsNone(self.store.stop())
+            run("stop", "--by", "update", "--why", "a new version", "--hours", "1")
+            self.assertEqual(self.store.stop()["by"], "update")
+            run("resume", "--by", "backup")
+            self.assertTrue(self.store.stop_file.exists())
+            run("resume", "--by", "update")
+        self.assertIn("a reason and an end", said.getvalue())
+        self.assertFalse(self.store.stop_file.exists())
 
 
 class CopyNotReadTest(Base):
@@ -2245,6 +2255,85 @@ class QueenPacesTest(Base):
         self.assertEqual(queen.last_report(self.store)["tokens"], 2)
 
 
+class ProjectLimitLetsDecidedWorkThroughTest(Base):
+    """At a project's daily limit no agent run starts for it, yet a PR that needs none merges (DESIGN §5)."""
+    def at_the_limit(self):
+        self.config.projects[0].daily_token_limit = 100
+        self.store.record("run_finished", task=f"{REPO}#9", project="website", run_id="r-0", role="worker",
+                          models={"m": {"input": 100, "output": 0}}, duration_ms=1, is_error=False)
+        self.runner.runs.clear()
+        self.runner.commands.clear()
+
+    def reviewed_on_github(self, findings=(), door="two-way"):
+        """A PR whose last cycle ended right after its review, as a cycle out of time leaves it."""
+        self.config.projects[0].auto_merge = False
+        self.github.add(1, "In review")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.runner.steps = [report(SHA1, findings, door=door)]
+        with mock.patch.object(Supervisor, "_fix", side_effect=supervisor.CycleStop):
+            self.cycle()
+        self.config.projects[0].auto_merge = True
+        self.assertEqual(self.github.merges, [])
+
+    def test_a_pr_whose_review_left_nothing_merges_and_its_deploy_waits(self):
+        self.reviewed_on_github()
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([SHA1], []))
+        self.assertNotIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+        self.assertEqual(self.github.status(1), "In review")
+        held = self.decisions("over_budget")[-1]
+        self.assertEqual((held["used"], held["limit"]), (102, 100))
+        self.cycle()  # a new cycle finds it merged: still no deploy and no live check
+        self.assertEqual(self.runner.runs, [])
+        self.assertNotIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+
+    def test_a_merged_task_with_no_deploy_lands(self):
+        self.config.projects[0].deploy = None
+        self.reviewed_on_github()
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.github.status(1)), ([SHA1], "Done"))
+        self.assertEqual(self.decisions("over_budget"), [])
+
+    def test_a_pr_with_a_blocker_waits_for_its_fix_round(self):
+        self.reviewed_on_github([BLOCKER])
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([], []))
+        self.assertEqual(len(self.decisions("over_budget")), 1)
+
+    def test_a_pr_with_no_review_of_its_head_waits_for_its_reviewer(self):
+        self.reviewed_on_github()
+        self.github.find_pr(REPO, 1)["headRefOid"] = SHA2
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([], []))
+
+    def test_without_auto_merge_only_the_users_yes_merges_it(self):
+        self.reviewed_on_github()
+        self.config.projects[0].auto_merge = False
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual(self.github.merges, [])
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([SHA1], []))
+
+    def test_a_limit_raised_in_the_config_counts_in_the_running_cycle(self):
+        self.github.add(1)
+        self.at_the_limit()
+        self.sup = self.new_supervisor()
+        path = self.local / "projects.yaml"
+        text = path.read_text().replace("daily_token_limit: ", "daily_token_limit: 9")
+        path.write_text("projects: [broken")
+        self.assertTrue(self.sup._at_project_limit(self.config.projects[0]))  # a config with a problem: as it was
+        path.write_text(text)
+        os.utime(path, ns=(1, 1))
+        self.assertFalse(self.sup._at_project_limit(self.config.projects[0]))
+        self.assertGreater(self.config.projects[0].daily_token_limit, 9 * 10 ** 5)
+
+
 class QueenLimitLetsDecidedWorkThroughTest(Base):
     """At the queen's daily limit no agent run starts, yet what needs no model still happens (DESIGN §5)."""
     LIMIT = "the queen reached her daily token limit"
@@ -2426,6 +2515,72 @@ class GateTest(Base):
         self.assertEqual(self.store.read_current()["waiting_for_machine"], [f"{REPO}#1"])
         self.assertEqual(self.github.status(1), "Ready")
 
+    def full(self, *used):
+        """The machine's memory in use at each look, the last one for good, with its limit at 80%."""
+        looks = list(used)
+        self.config.machine("server").max_memory_percent = 80
+        self.runner.memory_used = mock.Mock(side_effect=lambda machine: looks.pop(0) if len(looks) > 1 else looks[0])
+
+    def test_a_machine_too_full_starts_no_worker_and_says_why(self):
+        self.full(91)
+        self.assertEqual(self.cycle(), "waiting for memory on a machine")
+        self.assertEqual((self.runner.runs, self.github.status(1)), ([], "Ready"))
+        self.assertEqual(self.store.read_current()["short_of_memory"],
+                         [{"machine": "server", "used": 91, "limit": 80, "tasks": [f"{REPO}#1"]}])
+        waits = self.events("memory_wait")
+        self.assertEqual([(e["machine"], e["used"], e["limit"], e["waiting"]) for e in waits], [("server", 91, 80, 1)])
+
+    def test_at_its_limit_or_with_memory_that_cannot_be_read_it_starts(self):
+        for used in (80, None):
+            with self.subTest(used=used):
+                self.full(used)
+                self.github.set_status(self.config.projects[0].board, f"https://github.com/{REPO}/issues/1", "Ready")
+                self.runner.runs.clear()
+                self.runner.steps = ['{"status": "blocked", "reason": "r"}']
+                self.assertEqual(self.cycle(), "tasks ran out")
+                self.assertEqual(len(self.runner.runs), 1)
+                self.assertEqual(self.store.read_current()["short_of_memory"], [])
+
+    def test_without_a_limit_no_machine_is_asked(self):
+        self.runner.memory_used = mock.Mock(side_effect=AssertionError("must not be read"))
+        self.runner.steps = ['{"status": "blocked", "reason": "r"}']
+        self.assertEqual(self.cycle(), "tasks ran out")
+
+    def test_a_task_that_waited_starts_in_the_same_cycle_once_memory_is_free(self):
+        self.github.add(2)
+        self.config.settings.supervisor.max_parallel_workers = 1
+        self.full(50, 95, 60)  # room for the first, none after it, then room again
+        self.github.add(3, status="In review")
+        started, full = [], threading.Event()
+        look = self.runner.memory_used.side_effect
+
+        def memory_used(machine):
+            used = look(machine)
+            if used == 95:
+                full.set()
+            return used
+
+        def run(task):
+            started.append(task.key)
+            if task.key == f"{REPO}#3":  # the review is still at work when the machine is found full
+                self.assertTrue(full.wait(10))
+
+        self.runner.memory_used.side_effect = memory_used
+        self.sup._what_she_released = lambda seen, busy=(): []
+        self.sup._run_task = run
+        self.sup._schedule(read_tasks(self.config, self.github))
+        self.assertEqual(sorted(started), [f"{REPO}#{n}" for n in (1, 2, 3)])
+
+    def test_a_review_starts_on_a_full_machine(self):
+        self.full(95)
+        self.github.add(2, status="In review")
+        started = []
+        self.sup._what_she_released = lambda seen, busy=(): []
+        self.sup._run_task = lambda task: started.append(task.key)
+        self.sup._schedule(read_tasks(self.config, self.github))
+        self.assertEqual(started, [f"{REPO}#2"])
+        self.assertEqual(self.sup.short_of_memory["server"]["tasks"], [f"{REPO}#1"])
+
     def test_an_outage_is_logged_once_and_shown_with_the_tasks_that_wait(self):
         self.runner.down.add("server")
         self.cycle()
@@ -2602,6 +2757,26 @@ class OneTaskUntilMergedTest(Base):
         self.config.projects[0].one_task_until_merged = True
         self.runner.steps = [GAVE_UP, GAVE_UP]
         self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("Blocked", "Blocked"))
+
+    def test_on_a_task_that_ends_at_once_frees_its_place(self):
+        """The task's thread may end between any two lines of the scheduler."""
+        self.config.projects[0].one_task_until_merged = True
+        self.runner.steps = [GAVE_UP, GAVE_UP]
+        self.sup = self.new_supervisor()
+        ended, finish, open_until_merged = threading.Event(), self.sup._finish, self.sup._open_until_merged
+
+        class Places(set):
+            def add(self, key):
+                super().add(key)
+                ended.wait(0.3)  # time for a task that already started to end
+
+        def finish_and_say(*args):
+            finish(*args)
+            ended.set()
+        self.sup._finish = finish_and_say
+        self.sup._open_until_merged = lambda tasks: {name: Places(keys) for name, keys in open_until_merged(tasks).items()}
+        self.sup.cycle()
         self.assertEqual((self.github.status(1), self.github.status(2)), ("Blocked", "Blocked"))
 
     def test_on_a_task_in_review_holds_the_place_and_one_in_blocked_or_needs_info_does_not(self):

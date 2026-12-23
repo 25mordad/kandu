@@ -2,12 +2,10 @@
 // step showed as JSON. Usage: node drive_addresses.js <browser> <dashboard url> <empty profile folder> <plan as JSON>
 // The plan is {looks, task, project, run, lost}: in each look it opens the task, a project and a run log, reloads, goes
 // Back and Forward, then opens each address it saw in every look, and each lost address once.
-const {spawn} = require("child_process");
 const [browserPath, base, profile, planJson] = process.argv.slice(2);
 const plan = JSON.parse(planJson);
 
-const browser = spawn(browserPath, ["--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-port=0",
-                                    `--user-data-dir=${profile}`, "about:blank"], {stdio: ["ignore", "ignore", "pipe"]});
+const browser = require("./browser_start")(browserPath, profile);
 const {stop, fail} = require("./browser_stop")(browser);
 setTimeout(() => fail("the browser took too long"), 170000);
 
@@ -66,6 +64,8 @@ async function seen() {
 }
 const keep = () => evaluate("window.kept = true; $('toast').hidden = true;");
 const step = async (expression) => { await evaluate(expression); await settled(); return seen(); };
+// The browser steps through its history later than the call that asks for it, and on a busy machine much later.
+const walk = way => step(`new Promise(done => { addEventListener("popstate", () => done(), {once: true}); history.${way}(); })`);
 
 async function open(look, address) {
   await send("Network.clearBrowserCookies");
@@ -112,17 +112,18 @@ async function run() {
     await load(() => send("Page.reload"));
     s.run_reloaded = await seen();
     await keep();
-    s.run_back = await step("history.back()");
-    s.task_back = await step("history.back()");
-    s.task_forward = await step("history.forward()");
+    s.run_back = await walk("back");
+    s.task_back = await walk("back");
+    s.task_forward = await walk("forward");
+    s.task_reopened = await step(`$("sheet").close(), showTask(${JSON.stringify(plan.task)})`);  // before the news of the close
     s.task_closed = await step('$("sheet").close()');
     s.settings = await step('showTab("settings")');
     s.project = await step(`openSettings(${JSON.stringify(plan.project)})`);
     await load(() => send("Page.reload"));
     s.project_reloaded = await seen();
     await keep();
-    s.project_back = await step("history.back()");
-    s.settings_back = await step("history.back()");
+    s.project_back = await walk("back");
+    s.settings_back = await walk("back");
     for (const each of Object.values(s)) addresses.add(each.address);
     walks[look] = s;
   }
