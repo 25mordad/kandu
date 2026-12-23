@@ -374,6 +374,12 @@ class ThemeBrowserTest(Served):
             for heading, name in page["headings"]:
                 self.assertEqual(heading, name, case)
             self.assertNotEqual(*[heading for heading, _ in page["headings"]], case)
+            top, task, settings = (page["sheets"][name] for name in ("top", "task", "settings"))
+            self.assertLess(top["height"], 90, case)  # one row, a session open or not
+            self.assertEqual((top["past"], top["sessions"], task["past"], settings["past"]), (0, 1, 0, 0), case)
+            self.assertTrue(task["title"] and task["now"] and task["flight"] and task["close"], (case, task))
+            self.assertTrue(settings["kept"] and settings["flipped"] and settings["save"], (case, settings))
+            self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)
             self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
         self.assertEqual(seen["fa/light"]["dir"], "rtl")
 

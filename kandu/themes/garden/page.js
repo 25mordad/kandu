@@ -47,6 +47,14 @@ const ICONS = {
   keeper: '<path d="M3.500 9.500h17M7 9.500C7 5.500 9 3.500 12 3.500s5 2 5 6"/><path d="M7.700 9.500v3a4.300 4.300 0 0 0 8.600 0v-3M10.300 12v.2M13.700 12v.2M10.400 14.200c1 .9 2.200.9 3.200 0M4.500 21c.7-2.800 3.500-3.700 7.500-3.700s6.800.9 7.500 3.700"/>',
   wide: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M7 12h10M9.300 9.700L7 12l2.300 2.300M14.700 9.700L17 12l-2.300 2.300"/>',
   beside: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M9.500 5v14"/>',
+  chev: '<path d="M9 6l6 6-6 6"/>',
+  hand: '<path d="M8 12V6.500a1.500 1.500 0 0 1 3 0V11V5a1.500 1.500 0 0 1 3 0v6V7a1.500 1.500 0 0 1 3 0v7a6 6 0 0 1-6 6c-3 0-4-1.500-6.500-6 1-1.200 2.300-.8 3.500 1z"/>',
+  home: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M9 20v-5a3 3 0 0 1 6 0v5"/>',
+  merge: '<circle cx="6" cy="6" r="2.200"/><circle cx="6" cy="18" r="2.200"/><circle cx="18" cy="14" r="2.200"/><path d="M6 8.200v7.600M6 9c1 4 5 5 9.800 5"/>',
+  ruler: '<path d="M3.500 9h17v6h-17zM7.500 9v3M12 9v3M16.500 9v3"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3 8.500-7 10-4-1.500-7-5-7-10V6z"/>',
+  tests: '<path d="M9.500 4h5M10.500 4v6L5.500 18.500A1.500 1.500 0 0 0 6.800 20.500h10.400a1.500 1.500 0 0 0 1.300-2L13.500 10V4M8 15h8"/>',
 };
 const icon = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -355,7 +363,7 @@ function bedHead(patch) {
 function bedFoot(patch) {
   const y = patch.y + patch.height - 26, x = patch.x + 10, width = patch.width - 20, off = patch.paused ? t("project_on_pause") : "", spent = patch.tokens;
   if (!spent && !off) return "";
-  const iso = text => rtl() ? `\u2067${text}\u2069` : text, used = spent ? tokenShort(spent.today) : "", limit = spent ? tokenShort(spent.limit) : "";
+  const iso = text => rtl() ? `\u2067${text}\u2069` : text, used = spent ? tokenText(spent.today) : "", limit = spent ? tokenText(spent.limit) : "";
   const part = spent ? Math.min(1, spent.today / spent.limit) : 0, limitWidth = spent ? wide(limit, "500 12.5px") + 10 : 0, from = x + 10 + limitWidth + (off ? wide(off, "600 12px") + 12 : 0), to = x + width - 20 - wide(used, "750 14.5px");
   const bar = Math.max(16, to - from), filled = Math.max(4, bar * part);
   const said = spent ? `${fillIn("tokens_today", {used: limitText(spent)})}\n${t("tokens_today_again")}` : off;
@@ -464,7 +472,7 @@ renderLegend = function () {
 
 // ---- Didban and Zanbourdar: honey while open, with their own close.
 headerFlight = function (flight, target) {
-  const name = t(`h_${target}`), about = t(`hint_${target}`);
+  const name = `<i class="kind ${target}">${target === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon("eye")}</i><span>${t(`h_${target}`)}</span>`, about = t(`hint_${target}`);
   if (flight?.status === "opening") return `<span class="session"><button class="btn busy" disabled title="${esc(about)}">${name}</button></span>`;
   if (flight?.status !== "open") return `<span class="session"><button data-fly="${esc(target)}" title="${esc(`${about}\n${t(`open_${target}`)}`)}">${name}</button></span>`;
   return `<span class="session open">${flight.url ? `<a href="${esc(flight.url)}" target="_blank" rel="noopener" title="${esc(`${about}\n${t("hint_flight_go")}`)}">${name}</a>` : `<button class="btn busy" disabled title="${esc(t("flight_no_link"))}">${name}</button>`}<button class="session-close" data-land="${esc(flight.key)}" title="${esc(t(`close_${target}`))}" aria-label="${esc(t(`close_${target}`))}">${icon("x")}</button></span>`;
@@ -491,7 +499,7 @@ function drawProjects() {
     const line = [open ? say(`${num(open)} open`, `${num(open)} تسک باز`) : say("No open task", "تسکی باز نیست"), yours && say(`${num(yours)} for you`, `${num(yours)} منتظر تو`), p.merge && t(`mode_${p.merge}`)].filter(Boolean).join(say(", ", "، "));
     return `<div class="project-row${p.paused ? " off" : ""}">${lastState.paused_in_config.includes(p.name) ? `<span class="switch-button none" title="${esc(t("paused_in_config_hint"))}"></span>` : toggle(p, `data-pause="${esc(p.name)}" data-paused="${p.paused}"`)}
       <button class="project-main" data-settings-open="${esc(p.name)}" title="${esc(t("set_open_hint"))}"><span><strong>${bdi(p.name)}${busy.has(p.name) ? OVERVIEW.picture("b_worker") : ""}</strong><small>${esc(line)}</small></span>
-      ${spent ? `<span class="project-tokens" title="${esc(fillIn("tokens_today", {used: limitText(spent)}))}"><b class="${part >= 100 ? "over" : ""}">${esc(tokenShort(spent.today))}</b><i class="line"><i class="${part >= 100 ? "over" : ""}" style="width:${part.toFixed(0)}%"></i></i><small>${esc(tokenShort(spent.limit))}</small></span>` : "<span></span>"}</button>
+      ${spent ? `<span class="project-tokens" title="${esc(fillIn("tokens_today", {used: limitText(spent)}))}"><b class="${part >= 100 ? "over" : ""}">${esc(tokenText(spent.today))}</b><i class="line"><i class="${part >= 100 ? "over" : ""}" style="width:${part.toFixed(0)}%"></i></i><small>${esc(tokenText(spent.limit))}</small></span>` : "<span></span>"}</button>
       <button class="round-button${kanduban ? " open" : ""}" data-fly="kanduban:${esc(p.name)}" title="${esc(`${t("open_kanduban")}: ${t("kanduban_hint")}`)}" aria-label="${esc(t("open_kanduban"))}">${icon(kanduban ? "keeper" : "hive")}</button>
       <button class="round-button" data-settings-open="${esc(p.name)}" title="${esc(t("set_open_hint"))}" aria-label="${esc(t("set_open_hint"))}">${icon("settings")}</button></div>`;
   };
@@ -518,7 +526,7 @@ renderProjects = function () {
   const row = item => `<button class="task-row" data-review="${esc(item.task)}"><i>${OVERVIEW.picture(OVERVIEW.shapeOf(item))}</i><span class="number">${numberOf(item.task)}</span><span class="task-title"><b dir="auto">${esc(item.title || item.task)}</b>${heldLines(item.mark, item.blockers).map(line => `<small dir="auto">${esc(line)}</small>`).join("")}</span>
     <span class="state is-${kindOf(item)}"><i></i>${esc(stateText(item))}</span></button>`;
   $("projects").innerHTML = projects.map(p => ({p, shown: p.tasks.filter(item => fits(item) && matches(p.name, item, words)).sort((a, b) => COLUMN_ORDER.indexOf(a.column) - COLUMN_ORDER.indexOf(b.column))})).filter(({shown}) => shown.length)
-    .map(({p, shown}) => `<section class="card task-group${p.paused ? " off" : ""}"><header>${lastState.paused_in_config.includes(p.name) ? "" : toggle(p, `data-pause="${esc(p.name)}" data-paused="${p.paused}"`)}<button class="textlink project-name" data-settings-open="${esc(p.name)}" title="${esc(t("set_open_hint"))}">${bdi(p.name)}</button><small>${say(`${num(shown.length)} tasks`, `${num(shown.length)} تسک`)}</small>${limitBadge(p.over)}</header>${shown.map(row).join("")}</section>`).join("")
+    .map(({p, shown}) => `<section class="card task-group${p.paused ? " off" : ""}"><header>${lastState.paused_in_config.includes(p.name) ? "" : toggle(p, `data-pause="${esc(p.name)}" data-paused="${p.paused}"`)}<button class="textlink project-name" data-settings-open="${esc(p.name)}" title="${esc(t("set_open_hint"))}">${bdi(p.name)}</button><small>${say(`${num(shown.length)} ${shown.length === 1 ? "task" : "tasks"}`, `${num(shown.length)} تسک`)}</small>${limitBadge(p.over)}</header>${shown.map(row).join("")}</section>`).join("")
     || `<div class="card empty">${t(words.length ? "no_match" : lastQueue ? "empty" : "reading_board")}</div>`;
 };
 
@@ -736,12 +744,12 @@ renderLive = function () {
 };
 
 // ---- Settings: a short menu of sections, one of them open. Every field, its words and how it saves stay the page's own.
-const settingsPanel = main.querySelector('[data-panel="settings"]'), settingsMenu = make('<nav class="settings-menu"></nav>'), settingsBody = make('<div class="settings-body"></div>');
-settingsBody.append(...settingsPanel.children);
-settingsPanel.append(settingsMenu, settingsBody);
-const addCard = settingsBody.querySelector(".add-open");
+const settingsPanel = main.querySelector('[data-panel="settings"]'), settingsMenu = make('<nav class="settings-menu"></nav>'), settingsBox = make('<div class="settings-body"></div>');
+settingsBox.append(...settingsPanel.children);
+settingsPanel.append(settingsMenu, settingsBox);
+const addCard = settingsBox.querySelector(".add-open");
 addCard.append(make("<p class='muted'></p>"));
-settingsBody.prepend(make("<h2 class='section-title'></h2>"));
+settingsBox.prepend(make("<h2 class='section-title'></h2>"));
 const SECTION_ICONS = {pace: "clock", ins_group_look: "sun", ins_group_notify: "bell", ins_group_github: "out", ins_group_claude: "chip", ins_group_queen: "crown", ins_group_work: "work", ins_group_upstream: "restart", ins_group_mcp: "link", ins_group_memory: "gauge", ins_group_dashboard: "board", machines: "pc", projects: "projects"};
 let section = read("kandu-garden-settings") || "ins_group_look";
 const pageSettings = renderSettings;
@@ -753,7 +761,7 @@ function drawSettings() {
   const title = name => names.includes(name) ? t(name) : name === "pace" ? t("pace_title") : name === "machines" ? $("machinesettings").querySelector(".card-title")?.textContent.trim() || "" : PAGES.projects();
   const html = sections.map(name => `<button data-section="${name}" aria-pressed="${name === section}">${icon(SECTION_ICONS[name] || "settings")}<span>${esc(title(name))}</span></button>`).join("");
   if (settingsMenu.drawn !== html) { settingsMenu.drawn = html; settingsMenu.innerHTML = html; settingsMenu.querySelector('[aria-pressed="true"]')?.scrollIntoView({block: "nearest", inline: "center"}); }
-  settingsBody.querySelector(".section-title").textContent = title(section);
+  settingsBox.querySelector(".section-title").textContent = title(section);
   addCard.querySelector("p").textContent = t("add_why");
   groups.forEach((group, i) => { group.hidden = names[i] !== section; });
   $("installsettings").hidden = !names.includes(section);
@@ -794,6 +802,116 @@ function drawEdit() {
   sceneKey = null;
   if (lastState) renderScene(lastState, lastQueue);
 }
+// ---- The sheets: a task, and a project's settings. Each says one thing once: first what holds the task and what to
+// press, then the way it went, then the facts. The page still makes every button; this only gives each its place.
+const tokenText = value => { const text = tokenShort(value).replace(/(\p{Nd})(\p{L})$/u, "$1\u202f$2"); return rtl() ? `\u2067${text}\u2069` : text; };  // the number, then its letter
+const codes = text => esc(text).replace(/`([^`]+)`/g, '<code dir="ltr">$1</code>');
+const parsed = html => { const box = document.createElement("template"); box.innerHTML = html; return box.content; };
+const inner = element => element ? element.innerHTML.trim() : "";
+const fold = (name, sign, label, hint, body, isOpen = false) => `<details class="fold" data-fold="${name}"${isOpen ? " open" : ""}><summary>${sign ? icon(sign) : ""}<span><b>${esc(label)}</b>${hint ? `<small>${esc(hint)}</small>` : ""}</span>${icon("chev")}</summary><div class="fold-body">${body}</div></details>`;
+const sheetHead = (over, title) => `<div class="sheet-head"><div class="sheet-who"><div class="muted">${over}</div><h2 dir="auto">${esc(title)}</h2></div>`;
+
+// What the task needs now, as one sentence, its reason and its next step.
+function taskNow(v, notes) {
+  const column = v.item?.column, state = v.status?.state, said = v.status ? statusText(v.status) + (v.status.tries ? ` ${fillIn("status_tries", {this: num(v.status.tries.this), of: num(v.status.tries.of)})}` : "") : "";
+  const steps = v.wait || v.status?.wait ? notes : [];
+  if (v.worker) return {tone: "run", sign: "home", title: say("A bee is at work on it now", "یک زنبور همین حالا رویش کار می‌کند"), text: esc(`${tr(v.worker.phase)}${v.worker.started ? ` · ${say("since", "از ساعت")} ${clock(v.worker.started)}` : ""}`), steps: []};
+  if (v.question) return {tone: "ask", sign: "ask", title: t("kind_queen"), text: codes(v.question), steps: steps.slice(1)};
+  if (v.item?.by_hand && column !== "Done") return {tone: "ask", sign: "hand", title: t(v.item.yours ? "by_hand_yours" : "by_hand"), text: esc(t("by_hand_what")), steps: [esc(t("by_hand_how")), esc(t("by_hand_done"))]};
+  if (v.tone === "red" || ["stuck", "problem", "error"].includes(state)) return {tone: "bad", sign: "warn", title: v.status ? t(`state_${state}`) : v.state, text: esc(said || v.wait?.line || ""), steps};
+  if (v.wait) return {tone: "ask", sign: "ask", title: v.state, text: esc(said || v.wait.line), steps: v.status?.wait ? steps : []};
+  if (column === "Done") return {tone: "good", sign: "check", title: say("It is done", "تمام شده است"), text: "", steps: []};
+  if (column === "Technical debt") return {tone: "", sign: "clock", title: say("Set aside for later", "برای بعد کنار گذاشته شده"), text: say("It starts only when you say so.", "تا خودت نگویی شروع نمی‌شود."), steps};
+  if (["waiting", "Backlog", "Ready"].includes(column)) return {tone: "good", sign: "check", title: say("Nothing is wrong, its turn comes", "مشکلی نیست، نوبتش می‌رسد"), text: state && state !== "fine" ? esc(said) : "", steps};
+  return {tone: "good", sign: "check", title: v.state || t("task_sheet"), text: esc(said), steps};
+}
+
+// The way the task went: each phase it walked, when, how long and what came of it; where it stands; and what is left.
+const PHASE_SIGNS = [[/^sizing/, "ruler"], [/^implement/, "home"], [/^review/, "search"], [/^(fix|update|rework)/, "edit"], [/^merge/, "merge"], [/^deploy/, "out"], [/check$/, "bazras"], [/^queen/, "crown"]];
+const signOf = phase => PHASE_SIGNS.find(([like]) => like.test(phase))?.[1] || "clock";
+function taskWay(v, now) {
+  const way = [], last = () => way.at(-1), minutes = ms => fillIn("so_far_min", {n: num(Math.max(1, Math.round(ms / 60000)))});
+  for (const e of v.info?.steps || []) {
+    if (e.type === "task_sized") way.push({sign: "ruler", title: say("Sized", "اندازه‌گیری شد"), at: e.ts, notes: [e.size && tr(e.size)]});
+    if (e.type === "phase_changed" && e.phase) way.push({sign: signOf(e.phase), title: tr(e.phase), at: e.ts, notes: [], phase: true});
+    if (e.type === "queen_decided" && e.action === "ask_user") way.push({sign: "ask", title: t("kind_queen"), at: e.ts, notes: []});
+    if (!last()?.phase) continue;
+    if (e.type === "run_finished" && e.duration_ms) last().notes.push(minutes(e.duration_ms));
+    if (typeof e.blockers === "number") { last().notes.push(fillIn("step_blockers", {n: num(e.blockers)})); if (e.blockers) last().back = true; }
+  }
+  if (!way.some(step => step.phase)) way.push(...v.phases.filter(p => p.at === "done").map(p => ({sign: signOf(p.name), title: p.label, notes: []})));
+  const walking = v.phases.find(p => p.at === "now"), done = v.item?.column === "Done", left = v.item?.by_hand ? [] : v.phases.filter(p => p.at === "next").map(p => p.label);
+  if (now.tone === "ask" || now.tone === "bad") way.push({sign: now.sign, title: now.tone === "bad" ? v.state || now.title : v.item?.by_hand ? say("Now it is yours", "حالا با خود توست") : t("waits_for_you"), notes: [], here: now.tone});
+  else if (walking && last()?.phase && last().title === walking.label) last().here = "ask";
+  else if (walking) way.push({sign: signOf(walking.name), title: walking.label, notes: [], here: "ask"});
+  const step = s => `<li class="${s.here ? `here is-${s.here}` : s.back ? "back" : ""}"><i>${icon(s.sign)}</i><div><b>${esc(s.title)}</b>${s.notes.filter(Boolean).length ? `<small>${esc(s.notes.filter(Boolean).join(" · "))}</small>` : ""}</div>${s.at ? `<time>${esc(when(s.at))}</time>` : ""}</li>`;
+  const early = way.length > 7 ? way.splice(0, way.length - 6) : [];
+  if (!way.length && !left.length) return "";
+  return `<section class="way"><h3>${say("The way of this task", "مسیر این تسک")}</h3>${early.length ? `<details><summary>${icon("down")}${say(`${num(early.length)} earlier steps`, `${num(early.length)} قدم پیش‌تر`)}</summary><ol>${early.map(step).join("")}</ol></details>` : ""}<ol>${way.map(step).join("")}
+    ${left.length && !done ? `<li class="left"><i></i><div><b>${say("Left", "مانده")}</b><small>${esc(left.join(say(", ", "، ")))}</small></div></li>` : ""}</ol></section>`;
+}
+
+const pageFoot = sheetFoot, pageBody = sheetBody;
+sheetBody = function (v) {
+  const foot = parsed(pageFoot(v)), mark = v.item?.mark || {}, body = v.info?.issue?.body || "";
+  const github = v.links.pr || v.links.issue, notes = [...foot.querySelectorAll(".sheet-note > div")].map(line => line.innerHTML), actions = foot.querySelector(".actions");
+  for (const link of actions.querySelectorAll(":scope > a.btn")) if (link.getAttribute("href") === github) link.remove();
+  for (const said of actions.querySelectorAll(":scope > p")) { notes.push(said.innerHTML); said.remove(); }
+  const now = taskNow(v, notes), press = inner(actions), proposal = v.proposal;
+  // The page's own drawing of the parts this layout keeps as they are: the slices a split proposes, and its new criteria.
+  const boxes = proposal ? inner(parsed(pageBody({...v, question: null, what: "", status: null, steps: [], phases: [], item: v.item && {...v.item, by_hand: false}, review: null})).querySelector(".sheet-box")) : "";
+  const fact = (label, html) => html ? `<div><dt>${esc(label)}</dt><dd>${html}</dd></div>` : "";
+  const others = [mark.sent_back && t("mark_sent_back"), mark.slice && t("mark_slice"), mark.questions && fillIn(mark.questions === 1 ? "mark_question" : "mark_questions", {n: num(mark.questions)})].filter(Boolean);
+  const counted = v.info?.cost ? v.info.cost.total.total - v.info.cost.total.cache_read : 0, r = v.review;
+  const said = v.status && v.status.state !== "fine" ? statusText(v.status) : "";  // said here only where the card above says something else
+  const lines = [now.text.includes(esc(said)) ? "" : said, ...(r ? heldLines({waited: r.waited}, r.blockers) : heldLines(mark, v.item?.blockers)), ...keptLines(r?.kept), v.status?.cleaned && `${t("cleaned_folder")}: ${tr(v.status.cleaned)}`].filter(Boolean);
+  const criteria = v.item?.criteria || body.match(/^##\s*(?:Acceptance )?criteria\s*\n([\s\S]*?)(?=\n##\s|$)/im)?.[1].trim() || "", goal = v.what || v.item?.goal || "", many = (criteria.match(/^\s*[-*] /gm) || []).length;
+  const steps = v.steps.map((step, i) => `<div class="step${i === v.steps.length - 1 ? " last" : ""}"><i class="hex"></i><div><div class="step-head"><b dir="auto">${esc(step.title)}</b><time>${esc(step.time)}</time></div>${step.text ? `<div class="step-text" dir="auto">${esc(step.text)}</div>` : ""}</div></div>`).join("");
+  const out = (url, label) => url ? `<a class="link-out" href="${esc(url)}" target="_blank" rel="noopener">${icon("out")}${esc(label)}</a>` : "";
+  return `${sheetHead(`${bdi(v.project)} ${v.number}`, v.title)}<button class="sheet-close" data-close-sheet aria-label="${esc(t("close"))}">${icon("x")}</button></div>
+    <div class="now is-${now.tone || "calm"}">${icon(now.sign)}<div><strong>${esc(now.title)}</strong>${now.text ? `<p dir="auto">${now.text}</p>` : ""}${now.steps.map(line => `<p class="now-step">${icon("chev")}<span dir="auto">${line}</span></p>`).join("")}${press ? `<div class="actions">${press}</div>` : ""}</div></div>
+    ${boxes ? `<div class="sheet-box">${boxes}</div>` : ""}${taskWay(v, now)}
+    <dl class="facts">${fact(say("State", "وضعیت"), v.state ? `<span class="mark is-${now.tone || "calm"}"><i></i>${esc(v.state)}</span>` : "")}<div${!r?.pr && (v.item?.by_hand || v.item?.column === "Done") ? " hidden" : ""}><dt>PR</dt><dd class="sheet-state"></dd></div>
+    ${fact(say("Size", "اندازه"), mark.size ? esc(tr(mark.size)) : "")}${fact(say("Undo", "برگشت‌پذیری"), mark.door ? esc(tr(mark.door)) : "")}${fact(say("Also", "نشان‌ها"), esc(others.join(say(", ", "، "))))}
+    ${v.item?.column === "Done" && v.info?.cost ? fact(t("cost_tokens"), esc(tokenText(counted))) + fact(say("Outcome", "نتیجه"), v.info.outcome ? esc(tr(v.info.outcome)) : "") : ""}</dl>
+    ${lines.map(line => `<p class="muted small" dir="auto">${esc(line)}</p>`).join("")}
+    <div class="sheet-links">${out(v.links.issue, say("The task on GitHub", "تسک در گیت‌هاب"))}${out(v.links.pr, say("Its PR", "درخواست ادغام"))}${v.links.run ? `<button class="link-out" data-run="${esc(v.links.run)}">${icon("eye")}${t("task_run_log")}</button>` : ""}</div>
+    ${v.item?.by_hand ? "" : `<div class="actions"><span id="taskflight" class="flightbox">${flightControls(flights.open.find(f => f.task === v.task), v.task, t("open_flight"))}</span></div>`}
+    ${r?.rounds?.length ? `<div class="rounds">${r.rounds.slice().reverse().map((round, i) => roundBox(round, i === 0)).join("")}</div>` : ""}
+    <div class="folds">${goal || criteria ? fold("goal", "", say("Goal and criteria", "هدف و معیارها"), many ? say(`${num(many)} criteria`, `${num(many)} معیار`) : "", `<div class="slice-body" dir="auto">${codes(goal)}</div>${criteria ? `<div class="slice-body" dir="auto">${codes(criteria)}</div>` : ""}`, foldsOpen.has("goal")) : ""}
+    <div class="sheet-section">${fold("story", "", say("Full story", "داستان کامل"), v.steps.length ? say(`${num(v.steps.length)} steps`, `${num(v.steps.length)} قدم`) : "", `<div class="steps">${steps || `<div class="muted">${t("no_steps")}</div>`}</div>`, foldsOpen.has("story"))}</div></div>`;
+};
+sheetFoot = () => '<div class="actions"></div>';  // its buttons stand beside what they answer
+
+// A fold keeps its state while the sheet draws itself again, and starts shut in the next one.
+const foldsOpen = new Set();
+document.addEventListener("toggle", e => { const name = e.target.dataset?.fold; if (name) foldsOpen[e.target.open ? "add" : "delete"](name); }, true);
+for (const id of ["sheet", "setsheet"]) $(id).addEventListener("close", () => foldsOpen.clear());
+
+// A project's settings: what is changed often stays in sight, the rest folds by subject.
+const pageSettingsBody = settingsBody;
+const GROUP_SIGNS = {set_group_place: "pc", set_group_merge: "merge", set_group_queen: "crown", set_group_models: "chip", set_group_rules: "shield", set_group_bazras: "bazras", set_group_run: "tests"};
+settingsBody = function (row, edit) {
+  const page = parsed(pageSettingsBody(row, edit)), refused = page.querySelector(".set-refused"), groups = [...page.querySelectorAll(".set-group")], named = groups.filter(group => group.querySelector(":scope > h3") && !group.querySelector("#setkanduban"));
+  const about = groups.filter(group => !group.querySelector(":scope > h3")), danger = page.querySelector(".set-danger"), spent = fields(lastState, lastQueue).find(p => p.name === row.name)?.tokens;
+  const run = page.querySelector('[data-draft="paused"]'), wrong = key => edit.refused.some(r => r.setting === key);
+  if (run) run.closest(".set-field").outerHTML = `<div class="set-field"><div class="set-label"><span>${t("set_run_label")}</span><small>${esc(row.paused_in_config ? t("paused_in_config_hint") : t(edit.now.paused ? "project_on_pause" : "set_running"))}</small></div><button type="button" class="flip" role="switch" aria-checked="${!edit.now.paused}" data-draft="paused" aria-label="${esc(t("set_run_label"))}"><i></i></button></div>`;
+  const labels = group => [...group.querySelectorAll(".set-label > span:first-child")].map(label => label.textContent), first = named.shift();
+  const said = group => { const all = labels(group); return all.slice(0, 3).join(say(", ", "، ")) + (all.length > 3 ? "…" : ""); };
+  first.querySelector("h3").remove();
+  const keyed = SETTING_GROUPS.slice(1), folds = named.map((group, i) => {
+    const [head, keys] = keyed[i] || ["", []], title = group.querySelector("h3").textContent;
+    group.querySelector("h3").remove();
+    return fold(head, GROUP_SIGNS[head] || "settings", title, said(group), inner(group), foldsOpen.has(head) || keys.some(wrong));
+  });
+  const talk = kandubanOf(row.name)?.status === "open";
+  return `${sheetHead(t("tab_settings"), row.name)}<button type="button" class="sheet-close" data-set-cancel aria-label="${esc(t("close"))}">${icon("x")}</button></div>${refused ? refused.outerHTML : ""}
+    <div class="keeper${talk ? " open" : ""}"><i>${icon(talk ? "keeper" : "hive")}</i><div><strong>${t("kanduban")}</strong><small>${say("A session with full access, for this project only", "گفت‌وگویی با دسترسی کامل، فقط برای همین پروژه")}</small></div><div class="actions" id="setkanduban">${kandubanControls(row.name)}</div></div>
+    <section class="set-group often">${spent ? `<div class="set-field"><div class="set-label"><span>${say("Tokens today", "توکن امروز")}</span></div><span class="spent"><i class="line"><i style="width:${Math.min(100, 100 * spent.today / spent.limit).toFixed(0)}%"></i></i><b>${esc(tokenText(spent.today))}</b><small>/ ${esc(tokenText(spent.limit))}</small></span></div>` : ""}${inner(first)}</section>
+    <div class="folds boxed">${folds.join("")}${fold("about", "work", say("The project itself", "مشخصات پروژه"), about.flatMap(labels).join(say(", ", "، ")), about.map(inner).join(""), foldsOpen.has("about") || wrong("name"))}
+    ${danger ? fold("danger", "warn", danger.querySelector("h3").textContent, say("Archive or remove", "بایگانی یا حذف"), inner(danger).replace(/<h3>.*?<\/h3>/, ""), foldsOpen.has("danger")) : ""}</div>`;
+};
+
 // The meadow over the whole page, or beside the side column.
 function widenField() {
   const from = layout.top.includes("field") ? "top" : ["main", "side"].find(place => layout[place].includes("field")), to = from === "top" ? "main" : "top";

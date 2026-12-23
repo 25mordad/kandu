@@ -65,6 +65,26 @@ const WORDS = `(() => { const picker = document.querySelector('select[data-insta
   if (entries) entries.replaceChildren(...notes);
   return read; })()`;
 const NOTICE = `(() => { const box = document.getElementById("upgrade"); return box && !box.hidden ? document.getElementById("upgradeentries").innerText : ""; })()`;
+// A theme with its own sheets: the top bar with a session open, then the first task's sheet and its project's settings,
+// each with what it says, how far it runs past its own side, and whether a fold stays open when the sheet draws again.
+const SHEETS = `(async () => { const $ = id => document.getElementById(id), past = el => el.scrollWidth - el.clientWidth;
+  const session = {key: "zanbourdar", kind: "zanbourdar", status: "open", url: "https://example.com/"};
+  flights.open.push(session); renderFlights();
+  const bar = document.querySelector(".top .bar"), top = {height: bar.offsetHeight, past: past(bar), sessions: bar.querySelectorAll(".session.open").length};
+  flights.open.splice(flights.open.indexOf(session), 1); renderFlights();
+  const first = fields(lastState, lastQueue).flatMap(p => p.tasks)[0];
+  await showTask(first.task);
+  const task = {title: $("sheetbody").querySelector("h2").textContent, now: $("sheetbody").querySelector(".now strong").textContent,
+                past: past($("sheetbody")), flight: !!$("sheet").querySelector("#taskflight"), close: !!$("sheet").querySelector("[data-close-sheet]")};
+  $("sheet").close();
+  openSettings(lastState.project_settings[0].name);
+  const fold = $("setbody").querySelector(".fold"), run = () => $("setbody").querySelector('[data-draft="paused"]').getAttribute("aria-checked");
+  fold.open = true; await new Promise(done => setTimeout(done, 50));
+  const before = run(); $("setbody").querySelector('[data-draft="paused"]').click();
+  const settings = {past: past($("setbody")), drafts: [...new Set([...$("setbody").querySelectorAll("[data-draft]")].map(el => el.dataset.draft))],
+                    kept: $("setbody").querySelector(".fold").open, flipped: before !== run(), save: !!$("setfoot").querySelector("[data-set-save]")};
+  $("setsheet").close();
+  return {top, task, settings}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
@@ -116,6 +136,7 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
         const press = async () => { await evaluate(`document.getElementById("lang").click()`); await sleep(300);
           return evaluate(`[document.querySelector("header.top h1").textContent, document.querySelector('.rail [data-tab="' + document.body.dataset.page + '"] span').textContent]`); };
         seen.headings = [await press(), await press()];
+        seen.sheets = await evaluate(SHEETS);
       }
       // The page keeps the open tab for the next visit: leave it on the overview.
       await evaluate(`document.querySelector('button.tab[data-tab="meadow"]').click()`); await sleep(300);
