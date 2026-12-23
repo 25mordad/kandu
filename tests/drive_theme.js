@@ -92,7 +92,8 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
   const settings = {past: past($("setbody")), drafts: [...new Set([...$("setbody").querySelectorAll("[data-draft]")].map(el => el.dataset.draft))],
                     kept: $("setbody").querySelector(".fold").open, flipped: before !== run(), save: !!$("setfoot").querySelector("[data-set-save]")};
   $("setsheet").close();
-  return {top, task, settings}; })()`;
+  const portraits = ["didban", "zanbourdar"].map(kind => !!bar.querySelector("i.kind." + kind + " img")?.naturalWidth);
+  return {top, task, settings, portraits}; })()`;
 // The same theme's own layout: how much of the page's width and window the overview fills, then, while the page is being
 // edited, a part dragged to the other column, a page dragged to the rail's end and the columns' line pulled inward, each
 // with the pointer events a mouse sends; and the layout the browser kept.

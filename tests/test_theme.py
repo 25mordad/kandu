@@ -429,6 +429,7 @@ class ThemeBrowserTest(Served):
             self.assertEqual((top["past"], top["sessions"], task["past"], settings["past"]), (0, 1, 0, 0), case)
             self.assertEqual(top["ways"], {"opens": ["didban"], "closes": ["zanbourdar"]}, case)  # at every width
             self.assertEqual(top.get("asks"), [True, False, True] if case.endswith("/390") else None, case)
+            self.assertEqual(page["sheets"]["portraits"], [True, True], case)  # the watchtower and the keeper, each a picture of its own
             self.assertTrue(task["title"] and task["now"] and task["flight"] and task["close"], (case, task))
             self.assertTrue(settings["kept"] and settings["flipped"] and settings["save"], (case, settings))
             self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)
