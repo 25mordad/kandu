@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.4.1 - 2026-12-23
+
+**Update required:** this release fixes bugs in earlier versions.
+
+### Fixes
+- Show the queen what code refused, and end the round (#341)
+
+### Other
+- Show the queen what code refused, and stop a stopped task she sends the same refused step twice (25mordad/kandu#86)
+
 ## 3.4.0 - 2026-12-23
 
 **Update required:** this release fixes bugs in earlier versions.
