@@ -2551,9 +2551,23 @@ class GateTest(Base):
         self.config.settings.supervisor.max_parallel_workers = 1
         self.full(50, 95, 60)  # room for the first, none after it, then room again
         self.github.add(3, status="In review")
-        started = []
+        started, full = [], threading.Event()
+        look = self.runner.memory_used.side_effect
+
+        def memory_used(machine):
+            used = look(machine)
+            if used == 95:
+                full.set()
+            return used
+
+        def run(task):
+            started.append(task.key)
+            if task.key == f"{REPO}#3":  # the review is still at work when the machine is found full
+                self.assertTrue(full.wait(10))
+
+        self.runner.memory_used.side_effect = memory_used
         self.sup._what_she_released = lambda seen, busy=(): []
-        self.sup._run_task = lambda task: started.append(task.key)
+        self.sup._run_task = run
         self.sup._schedule(read_tasks(self.config, self.github))
         self.assertEqual(sorted(started), [f"{REPO}#{n}" for n in (1, 2, 3)])
 
