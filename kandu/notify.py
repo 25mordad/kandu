@@ -196,8 +196,10 @@ def message_for(event, queen=False):
     if kind == "decision" and event["decision"] in READY_FOR_USER:
         return _ready_message(event)
     if kind == "decision" and event["decision"] == "over_budget":
-        key = f"over_budget:{event['project']}:{event['ts'][:10]}"
-        return Message("usage_limit", "project_limit", key, values={"project": event["project"]})
+        # Once a day for each limit: a limit the user raised and that is reached too is news.
+        key = f"over_budget:{event['project']}:{event['ts'][:10]}:{event.get('limit')}"
+        tokens = {name: f"{event[name]:,}" if name in event else "?" for name in ("used", "limit")}
+        return Message("usage_limit", "project_limit", key, values={"project": event["project"]} | tokens)
     if kind == "project_checked" and not event["passed"]:
         return _check_message(event)
     if kind == "main_red":  # once while it stays red: a later red commit keeps the first one's `since`

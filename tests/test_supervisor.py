@@ -2245,6 +2245,85 @@ class QueenPacesTest(Base):
         self.assertEqual(queen.last_report(self.store)["tokens"], 2)
 
 
+class ProjectLimitLetsDecidedWorkThroughTest(Base):
+    """At a project's daily limit no agent run starts for it, yet a PR that needs none merges (DESIGN §5)."""
+    def at_the_limit(self):
+        self.config.projects[0].daily_token_limit = 100
+        self.store.record("run_finished", task=f"{REPO}#9", project="website", run_id="r-0", role="worker",
+                          models={"m": {"input": 100, "output": 0}}, duration_ms=1, is_error=False)
+        self.runner.runs.clear()
+        self.runner.commands.clear()
+
+    def reviewed_on_github(self, findings=(), door="two-way"):
+        """A PR whose last cycle ended right after its review, as a cycle out of time leaves it."""
+        self.config.projects[0].auto_merge = False
+        self.github.add(1, "In review")
+        self.github.open_pr(REPO, 1, SHA1)
+        self.runner.steps = [report(SHA1, findings, door=door)]
+        with mock.patch.object(Supervisor, "_fix", side_effect=supervisor.CycleStop):
+            self.cycle()
+        self.config.projects[0].auto_merge = True
+        self.assertEqual(self.github.merges, [])
+
+    def test_a_pr_whose_review_left_nothing_merges_and_its_deploy_waits(self):
+        self.reviewed_on_github()
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([SHA1], []))
+        self.assertNotIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+        self.assertEqual(self.github.status(1), "In review")
+        held = self.decisions("over_budget")[-1]
+        self.assertEqual((held["used"], held["limit"]), (102, 100))
+        self.cycle()  # a new cycle finds it merged: still no deploy and no live check
+        self.assertEqual(self.runner.runs, [])
+        self.assertNotIn((self.config.projects[0].deploy.command, True), self.runner.commands)
+
+    def test_a_merged_task_with_no_deploy_lands(self):
+        self.config.projects[0].deploy = None
+        self.reviewed_on_github()
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.github.status(1)), ([SHA1], "Done"))
+        self.assertEqual(self.decisions("over_budget"), [])
+
+    def test_a_pr_with_a_blocker_waits_for_its_fix_round(self):
+        self.reviewed_on_github([BLOCKER])
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([], []))
+        self.assertEqual(len(self.decisions("over_budget")), 1)
+
+    def test_a_pr_with_no_review_of_its_head_waits_for_its_reviewer(self):
+        self.reviewed_on_github()
+        self.github.find_pr(REPO, 1)["headRefOid"] = SHA2
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([], []))
+
+    def test_without_auto_merge_only_the_users_yes_merges_it(self):
+        self.reviewed_on_github()
+        self.config.projects[0].auto_merge = False
+        self.at_the_limit()
+        self.cycle()
+        self.assertEqual(self.github.merges, [])
+        self.store.record("user_approved", task=KEY, project="website", head_sha=SHA1)
+        self.cycle()
+        self.assertEqual((self.github.merges, self.runner.runs), ([SHA1], []))
+
+    def test_a_limit_raised_in_the_config_counts_in_the_running_cycle(self):
+        self.github.add(1)
+        self.at_the_limit()
+        self.sup = self.new_supervisor()
+        path = self.local / "projects.yaml"
+        text = path.read_text().replace("daily_token_limit: ", "daily_token_limit: 9")
+        path.write_text("projects: [broken")
+        self.assertTrue(self.sup._at_project_limit(self.config.projects[0]))  # a config with a problem: as it was
+        path.write_text(text)
+        os.utime(path, ns=(1, 1))
+        self.assertFalse(self.sup._at_project_limit(self.config.projects[0]))
+        self.assertGreater(self.config.projects[0].daily_token_limit, 9 * 10 ** 5)
+
+
 class QueenLimitLetsDecidedWorkThroughTest(Base):
     """At the queen's daily limit no agent run starts, yet what needs no model still happens (DESIGN §5)."""
     LIMIT = "the queen reached her daily token limit"

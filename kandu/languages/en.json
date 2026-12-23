@@ -995,7 +995,7 @@
   "limit_weekly": "Kandu reached its weekly limit for Claude's usage and starts no new work until it resets, at {ends}.",
   "limit_pace": "Kandu reached today's share of the weekly pace and starts no new work until the next day of the week, at {ends}.",
   "limit_queen_daily": "The {{queen}} reached {{queen_her}} daily token limit and starts no new work until it ends, at {ends}.",
-  "project_limit": "{project} reached its daily token limit.",
+  "project_limit": "{project} reached its daily token limit.\nUsed today: {used}\nLimit: {limit}",
   "claude_login": "Kandu cannot read Claude's usage, so the login may have stopped working. No agent starts.",
   "task_failed": "{task} stopped on an error. The details are on the dashboard.",
   "deploy_failed": "{task} was merged, but the deploy failed. Nothing was reverted.",

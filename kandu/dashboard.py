@@ -25,7 +25,7 @@ from . import (add, archive, backup, bazras, clean, digest, firstrun, flights, g
 from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SETTINGS, PROJECT_FIELDS, PROJECT_MODEL_ROLES, REGISTRY_SETTINGS,
                      RESTART_SETTINGS, RULE_FIELDS, COMMAND_FIELDS, PLACE_FIELDS, install_setting_values, set_install_settings, project_field_values,
                      resume_in_config, set_project_fields, set_first_run, FIRST_RUN_LIMITS,
-                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_pace_today, set_reference_copy, set_run_tmp, set_inspect, add_to_watch_list, set_limits, set_pace,
+                     TECHNICAL_DEBT, ConfigError, Inspect, MODEL, config_stamp, load_config, set_project_model, set_backup, set_clean_merged, set_drop_blockers, set_weekly_pace, set_pace_today, set_reference_copy, set_run_tmp, set_inspect, add_to_watch_list, set_limits, set_pace,
                      set_notify_events, set_parallel, set_project_values, set_show_requests,
                      set_telegram_buttons)
 from .github import AGENT_LABEL, GitHubError, blocker_is_done, reachable_owners, task_blockers
@@ -2208,17 +2208,6 @@ def _pattern(template):
 
 
 COMPILED = [(method, _pattern(API + template), handler) for method, template, handler in ROUTES if handler]
-
-
-def config_stamp(local_dir):
-    """When the two config files last changed, so a change is noticed without reading them."""
-    stamp = []
-    for name in ("kandu.yaml", "projects.yaml"):
-        try:
-            stamp.append((Path(local_dir) / name).stat().st_mtime_ns)
-        except OSError:
-            stamp.append(None)
-    return tuple(stamp)
 
 
 def dispatch(api, method, target, supplied_token=None, body=""):

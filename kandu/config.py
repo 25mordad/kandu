@@ -1719,6 +1719,17 @@ def _drop_retired_keys(raw_settings):
                 section.pop(key, None)
 
 
+def config_stamp(local_dir):
+    """When the two config files last changed, so a change is noticed without reading them."""
+    stamp = []
+    for name in ("kandu.yaml", "projects.yaml"):
+        try:
+            stamp.append((Path(local_dir) / name).stat().st_mtime_ns)
+        except OSError:
+            stamp.append(None)
+    return tuple(stamp)
+
+
 def load_config(local_dir=DEFAULT_LOCAL_DIR):
     """Returns a validated Config, or raises ConfigError listing every problem."""
     local_dir = Path(local_dir)
