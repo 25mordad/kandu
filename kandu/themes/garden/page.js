@@ -48,6 +48,7 @@ const ICONS = {
   wide: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M7 12h10M9.300 9.700L7 12l2.300 2.300M14.700 9.700L17 12l-2.300 2.300"/>',
   beside: '<rect x="3.500" y="5" width="17" height="14" rx="2.500"/><path d="M9.500 5v14"/>',
   chev: '<path d="M9 6l6 6-6 6"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="3"/>',
   hand: '<path d="M8 12V6.500a1.500 1.500 0 0 1 3 0V11V5a1.500 1.500 0 0 1 3 0v6V7a1.500 1.500 0 0 1 3 0v7a6 6 0 0 1-6 6c-3 0-4-1.500-6.500-6 1-1.200 2.300-.8 3.500 1z"/>',
   home: '<path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9z"/><path d="M9 20v-5a3 3 0 0 1 6 0v5"/>',
   merge: '<circle cx="6" cy="6" r="2.200"/><circle cx="6" cy="18" r="2.200"/><circle cx="18" cy="14" r="2.200"/><path d="M6 8.200v7.600M6 9c1 4 5 5 9.800 5"/>',
@@ -66,7 +67,7 @@ const PAGES = {
 
 // ---- What each person changed on the page: the order of the rail and of the first page, and what is hidden.
 const LAYOUT_KEY = "kandu-garden-layout";
-const START = {nav: ["meadow", "projects", "work", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["comb", "legend"], side: ["now", "asks", "needs"], hidden: []};
+const START = {nav: ["meadow", "projects", "work", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["comb", "legend"], side: ["now", "asks", "needs"], hidden: [], width: 312};
 let layout = structuredClone(START), editing = false;
 try {
   const own = JSON.parse(read(LAYOUT_KEY));
@@ -75,6 +76,7 @@ try {
     layout[place] = (own[place] || []).filter(name => known.includes(name));
   }
   if (own) layout.hidden = (own.hidden || []).filter(name => [...START.nav, ...START.top, ...START.main, ...START.side].includes(name));
+  if (own && Number.isFinite(own.width)) layout.width = own.width && Math.min(640, Math.max(230, own.width));
   // A part this layout gained since then goes where it starts, so nothing is ever lost.
   for (const place of ["nav", "top", "main", "side"]) for (const name of START[place])
     if (![...layout.nav, ...layout.top, ...layout.main, ...layout.side].includes(name)) layout[place].push(name);
@@ -136,7 +138,9 @@ blocks.legend.querySelector("details").open = read("kandu-garden-legend") === "o
 blocks.legend.querySelector("details").addEventListener("toggle", e => keep("kandu-garden-legend", e.target.open ? "open" : "shut"));
 const zones = {top: make('<div class="zone top-zone"></div>'), main: make('<div class="zone"></div>'), side: make('<div class="zone side-zone"></div>')};
 const columns = make('<div class="columns"></div>');
-columns.append(zones.main, zones.side);
+// The line between the two columns: drag it to share the width; at the page's edge the side column goes below.
+const line = make('<div class="column-line" role="separator" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="640" tabindex="0"><i></i></div>');
+columns.append(zones.main, line, zones.side);
 meadow.replaceChildren(zones.top, columns);
 
 const projectsPanel = make('<section data-panel="projects" hidden></section>'), sessionsPanel = make('<section data-panel="sessions" class="list" hidden></section>');
@@ -150,9 +154,18 @@ function placeBlocks() {
   for (const zone of ["top", "main", "side"]) zones[zone].replaceChildren(...layout[zone].filter(name => editing || !layout.hidden.includes(name)).map(name => blocks[name]));
   const beside = layout.top.includes("field") && Boolean(zones.side.children.length), said = beside ? say("Beside the column", "کنار ستون") : say("Full width", "تمام‌عرض"), button = blocks.field.querySelector(".wide-switch");
   button.innerHTML = icon(beside ? "beside" : "wide"); button.title = said; button.setAttribute("aria-label", said);
-  columns.classList.toggle("alone", !zones.main.children.length || !zones.side.children.length);
+  columns.classList.toggle("alone", !editing && (!zones.main.children.length || !zones.side.children.length));
+  shareWidth(layout.width);
+  for (const zone of Object.values(zones)) zone.dataset.hint = say("Drop a part here", "بخشی را اینجا رها کن");
   for (const name of [...layout.nav].reverse()) tabs.prepend(tabs.querySelector(`[data-tab="${name}"]`));
   for (const name of START.nav) tabs.querySelector(`[data-tab="${name}"]`).hidden = !editing && layout.hidden.includes(name);
+}
+function shareWidth(width) {
+  columns.classList.toggle("below", !width);
+  if (width) columns.style.setProperty("--side", `${width}px`);
+  line.setAttribute("aria-valuenow", width);
+  line.setAttribute("aria-label", say("The line between the columns", "مرز دو ستون"));
+  line.title = width ? say("Drag to share the width. At the page’s edge the side column goes below.", "بکش تا عرض ستون‌ها عوض شود. تا لبهٔ صفحه ببری، ستون کناری زیر صفحه می‌رود.") : say("Drag inward to bring the side column back", "به داخل بکش تا ستون کناری برگردد");
 }
 
 placeBlocks();
@@ -318,7 +331,7 @@ document.addEventListener("keydown", e => {
   // What the meadow draws as a button works from the keyboard too.
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.("svg [tabindex]")) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent("click", {bubbles: true})); }
 });
-addEventListener("resize", () => { if (open) setOpen(null); });
+addEventListener("resize", () => { if (open) setOpen(null); if (lastState && tab === "meadow") renderScene(lastState, lastQueue); });
 // The meadow and the hive are drawn for their width, so a scroll bar or a moved part draws them again.
 const drawnAt = new Map(), wider = new ResizeObserver(entries => {
   for (const {target, contentRect} of entries) {
@@ -370,34 +383,53 @@ function bedFoot(patch) {
   return `<g class="bed-foot"><title>${esc(said)}</title><rect class="foot-box" x="${x}" y="${y - 16}" width="${width}" height="32" rx="11"/>${spent ? `<text class="foot-limit" x="${x + 10}" y="${y + 4.5}">${iso(limit)}</text>` : ""}${off ? `<text class="foot-off" x="${x + 10 + limitWidth}" y="${y + 4.5}">${iso(esc(off))}</text>` : ""}
     ${spent ? `<rect class="foot-bar" x="${from}" y="${y - 3}" width="${bar}" height="6" rx="3"/>${part ? `<rect class="foot-use${part >= 1 ? " over" : part > .8 ? " hot" : ""}" x="${to - filled}" y="${y - 3}" width="${filled}" height="6" rx="3"/>` : ""}<text class="foot-used${part >= 1 ? " over" : ""}" x="${x + width - 10}" y="${y + 5}">${iso(used)}</text>` : ""}</g>`;
 }
-placePatches = function (projects, width) {
-  const need = p => Math.max(212, Math.ceil(wide(p.name, NAME)) + 152, Math.min(p.tasks.length * CELL + 34, width - 2 * PAD));
+// `size` is how large the plants stand: 1 is their size on a phone, and a bed keeps its name and foot at any size.
+placePatches = function (projects, width, size = 1, least = 1) {
+  const cell = CELL * size, need = p => Math.max(212, Math.ceil(wide(p.name, NAME)) + 152, Math.min(p.tasks.length * cell + 34, width - 2 * PAD));
   const wrap = most => {
     const rows = [[]];
     let x = 0;
     for (const p of projects) { const n = need(p); if (x && x + n > most) { rows.push([]); x = 0; } rows.at(-1).push(p); x += n + GAP; }
     return rows;
   };
-  // As few rows as fit, filled evenly: seven beds stand as four and three, never as six and a lonely one.
+  // As few rows as fit, or `least`, filled evenly: seven beds stand as four and three, never as six and a lonely one.
   let rows = wrap(width - 2 * PAD), y = FIRST;
-  for (let low = 0, high = width - 2 * PAD; high - low > 8;) { const half = (low + high) / 2, tried = wrap(half); if (tried.length > rows.length) low = half; else { rows = tried; high = half; } }
+  const count = Math.max(least, rows.length);
+  for (let low = 0, high = width - 2 * PAD; high - low > 8;) { const half = (low + high) / 2, tried = wrap(half); if (tried.length > count) low = half; else { rows = tried; high = half; } }
   for (const [i, row] of rows.entries()) {
     const free = width - 2 * PAD - GAP * (row.length - 1), sum = row.reduce((all, p) => all + need(p), 0), stretch = row.length === 1 && width > 560 && rows.length > 1 && i ? Math.min(free / sum, 1.6) : free / sum;
     let at = PAD, tall = 0;
-    for (const p of row) { p.width = need(p) * stretch; p.perRow = Math.max(1, Math.floor((p.width - 24) / CELL)); p.x = rtl() ? width - at - p.width : at; p.y = y; tall = Math.max(tall, Math.max(1, Math.ceil(p.tasks.length / p.perRow)) * ROW + 94); at += p.width + GAP; }
+    for (const p of row) { p.width = need(p) * stretch; p.perRow = Math.max(1, Math.floor((p.width - 24) / cell)); p.x = rtl() ? width - at - p.width : at; p.y = y; tall = Math.max(tall, Math.max(1, Math.ceil(p.tasks.length / p.perRow)) * ROW * size + 94); at += p.width + GAP; }
     for (const p of row) p.height = tall;
     y += tall + GAP;
   }
   return y;
 };
+// The meadow fills what the window has below the page's top: the plants grow until it is full, then the beds do.
+const LARGEST = 2.6, SPARE = 130;
+function fitPatches(projects, width, room) {
+  const fits = [];
+  for (let least = 1; least <= Math.min(4, projects.length); least++) {
+    let size = room ? LARGEST : 1;
+    while (size > 1 && placePatches(projects, width, size, least) > room) size -= .05;
+    size = Math.max(1, size);
+    const height = placePatches(projects, width, size, least), rows = new Set(projects.map(p => p.y)).size;
+    fits.push({size, least, filled: height > room ? 0 : Math.min(room, height + rows * SPARE)});
+  }
+  const {size, least} = fits.reduce((best, fit) => fit.size > best.size + .01 || fit.size > best.size - .01 && fit.filled > best.filled ? fit : best);
+  const height = placePatches(projects, width, size, least), tops = [...new Set(projects.map(p => p.y))], spare = Math.max(0, Math.min((room - height) / tops.length, SPARE));
+  for (const p of projects) { p.y += tops.indexOf(p.y) * spare; p.height += spare; }
+  return {size, height: height + spare * tops.length};
+}
 let finished = {done: [], days: null}, combAll = false;
 renderScene = function (state, queue) {
   if (tab !== "meadow" || !state) return;
-  const box = $("scene"), width = Math.max(300, Math.round(box.clientWidth));
+  const box = $("scene"), width = Math.max(300, Math.round(box.clientWidth)), from = box.getBoundingClientRect().top + scrollY;
+  const room = innerWidth <= 700 || editing ? 0 : Math.round(innerHeight - (from < innerHeight / 2 ? from : 96) - 22);
   const all = fields(state, queue), groups = {active: all.filter(p => !p.paused && p.tasks.some(item => item.column !== "Done")), off: all.filter(p => p.paused), all};
   renderFieldTabs(groups);
   const looking = state.bazras?.running || null, workers = state.workers || [];
-  const key = JSON.stringify([Math.floor(Date.now() / 3600000), field, width, lang, root.dataset.mode, still(), state.stop_requested, !queue, all, state.paused_in_config, workers, looking, flights.open.map(f => [f.kind, f.project, f.status])]);
+  const key = JSON.stringify([Math.floor(Date.now() / 3600000), field, width, room, lang, root.dataset.mode, still(), state.stop_requested, !queue, all, state.paused_in_config, workers, looking, flights.open.map(f => [f.kind, f.project, f.status])]);
   if (key === sceneKey) return;
   sceneKey = key;
   const projects = (groups[field] || groups.active).sort((a, b) => b.tasks.filter(item => item.column !== "Done").length - a.tasks.filter(item => item.column !== "Done").length || rank(a.name) - rank(b.name));
@@ -410,21 +442,22 @@ renderScene = function (state, queue) {
     rest.splice(Math.min(width < 560 ? 2 : 0, rest.length), 0, ...open.filter(item => working.has(item.task)));  // a bee is seen without scrolling
     patch.tasks = rest;
   }
-  const height = projects.length ? placePatches(projects, width) + 2 : 200, spots = {};
+  const fit = projects.length ? fitPatches(projects, width, room) : {size: 1, height: Math.max(200, room)}, {size, height} = fit, spots = {};
+  const numbers = Math.min(14.5, 12 * size).toFixed(1);
   const beds = projects.map(patch => {
-    const middle = patch.x + patch.width / 2;
+    const middle = patch.x + patch.width / 2, rows = Math.max(1, Math.ceil(patch.tasks.length / patch.perRow)), first = patch.y + 66 + 44 * size + (patch.height - 94 - rows * ROW * size) / 2;
     const flowers = patch.tasks.map((item, i) => {
       const row = Math.floor(i / patch.perRow), inRow = Math.min(patch.perRow, patch.tasks.length - row * patch.perRow);
-      const x = middle + (i % patch.perRow - (inRow - 1) / 2) * CELL * (rtl() ? -1 : 1), y = patch.y + 110 + row * ROW, busy = working.has(item.task);
+      const x = middle + (i % patch.perRow - (inRow - 1) / 2) * CELL * size * (rtl() ? -1 : 1), y = first + row * ROW * size, busy = working.has(item.task);
       spots[item.task] = {x, y, item};
-      return `<g class="clickable flower" role="button" tabindex="0" data-review="${esc(item.task)}" transform="translate(${x.toFixed(1)} ${y})"><title>${esc(taskTitle(item))}</title><rect x="-27" y="-40" width="54" height="112" fill="transparent"/>${OVERVIEW.task(item, i)}${busy ? '<rect class="busy-pill" x="-22" y="54" width="44" height="18" rx="9"/>' : ""}<text class="flower-number${busy ? " busy" : ""}" y="67">${numberOf(item.task)}</text></g>`;
+      return `<g class="clickable flower" role="button" tabindex="0" data-review="${esc(item.task)}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${size.toFixed(2)})"><title>${esc(taskTitle(item))}</title><rect x="-27" y="-40" width="54" height="112" fill="transparent"/>${OVERVIEW.task(item, i)}${busy ? '<rect class="busy-pill" x="-22" y="54" width="44" height="18" rx="9"/>' : ""}<text class="flower-number${busy ? " busy" : ""}" y="67" style="font-size:${(numbers / size).toFixed(2)}px">${numberOf(item.task)}</text></g>`;
     }).join("");
     const limit = patch.over ? `<title>${esc(`${t("over_limit")} · ${limitText(patch.over)}`)}</title>` : "";
     const empty = patch.tasks.length ? "" : `<text class="bed-empty" x="${middle}" y="${patch.y + patch.height / 2 + 6}">${patch.done ? say(`${num(patch.done)} done`, `${num(patch.done)} تسک تمام شد`) : say("No open task", "تسکی باز نیست")}</text>`;
     return `${OVERVIEW.plot(patch, limit)}<g class="${patch.paused ? "patch-off" : ""}">${flowers}${empty}</g>${bedHead(patch)}${bedFoot(patch)}`;
   }).join("");
-  const bees = workers.map((worker, i) => spots[worker.task] ? OVERVIEW.agent(worker, spots[worker.task], null, i) : "").join("") + OVERVIEW.inspector(looking, projects);
-  const note = projects.length ? "" : `<text class="meadow-note" x="${width / 2}" y="130">${t(queue ? "empty_meadow" : "reading_board")}</text>`;
+  const bees = workers.map((worker, i) => spots[worker.task] ? `<g transform="translate(${spots[worker.task].x.toFixed(1)} ${spots[worker.task].y.toFixed(1)}) scale(${size.toFixed(2)})">${OVERVIEW.agent(worker, {...spots[worker.task], x: 0, y: 0}, null, i)}</g>` : "").join("") + OVERVIEW.inspector(looking, projects);
+  const note = projects.length ? "" : `<text class="meadow-note" x="${width / 2}" y="${Math.max(130, height / 2)}">${t(queue ? "empty_meadow" : "reading_board")}</text>`;
   box.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="group" aria-label="${esc(PAGES.meadow())}" class="${state.stop_requested ? "paused" : ""}">${OVERVIEW.ground(width, height)}${beds}${bees}${note}</svg>`;
   if (state.stop_requested) box.firstElementChild.pauseAnimations();
   renderComb(done, queue?.done_days);
@@ -553,6 +586,7 @@ applyLanguage = function () {
 const pageTab = showTab;
 showTab = function (chosen) {
   if (open) setOpen(null);
+  if (editing && chosen !== "meadow") { editing = false; drawEdit(); }
   pageTab(chosen);
   drawTitle();
   document.body.dataset.page = tab;
@@ -791,17 +825,128 @@ function drawEdit() {
   if (editing) {
     if (tab !== "meadow") showTab("meadow");
     const handle = (name, act, sign, label) => `<button data-move="${name}:${act}" title="${esc(label)}" aria-label="${esc(label)}">${icon(sign)}</button>`;
-    const handles = (name, place) => { const off = layout.hidden.includes(name); return make(`<span class="handles">${handle(name, "up", "up", say("Up", "بالاتر"))}${handle(name, "down", "dn", say("Down", "پایین‌تر"))}${place === "nav" ? "" : handle(name, "place", "projects", say("To the next column", "به ستون بعدی"))}${handle(name, "hide", off ? "plus" : "x", off ? say("Show", "نشان بده") : say("Hide", "پنهان کن"))}</span>`); };
-    for (const place of ["top", "main", "side"]) for (const name of layout[place]) { const box = handles(name, place); box.prepend(make(`<b>${esc(BLOCKS[name]())}</b>`)); blocks[name].prepend(box); blocks[name].classList.toggle("is-hidden", layout.hidden.includes(name)); blocks[name].hidden = false; }
-    for (const name of layout.nav) { const tabButton = tabs.querySelector(`[data-tab="${name}"]`); tabButton.classList.toggle("is-hidden", layout.hidden.includes(name)); tabButton.after(handles(name, "nav")); }
-    document.body.append(make(`<div class="edit-bar"><span>${say("Move or hide each part; this browser keeps it.", "هر بخش را جابه‌جا یا پنهان کن؛ همین مرورگر نگهش می‌دارد.")}</span><button class="btn" data-move="all:reset">${say("As it was at first", "مثل روز اول")}</button><button class="btn primary" data-edit>${say("Finish", "پایان")}</button></div>`));
+    const hide = name => layout.hidden.includes(name) ? handle(name, "hide", "plus", say("Show", "نشان بده")) : handle(name, "hide", "x", say("Hide", "پنهان کن"));
+    const hint = say("Drag it to where you want it. By keyboard: the arrow keys move it.", "بگیر و هر جا خواستی رها کن. با صفحه‌کلید: کلیدهای جهت جابه‌جایش می‌کنند.");
+    for (const place of PLACES) for (const name of layout[place]) {
+      blocks[name].prepend(make(`<span class="handles"><button class="grip" data-grip="${name}" title="${esc(hint)}">${icon("grip")}<b>${esc(BLOCKS[name]())}</b></button>${handle(name, "up", "up", say("Up", "بالاتر"))}${handle(name, "down", "dn", say("Down", "پایین‌تر"))}${handle(name, "place", "beside", say("To the next column", "به ستون بعدی"))}${hide(name)}</span>`));
+      blocks[name].classList.toggle("is-hidden", layout.hidden.includes(name));
+      blocks[name].hidden = false;
+    }
+    for (const name of layout.nav) {
+      const tabButton = tabs.querySelector(`[data-tab="${name}"]`);
+      tabButton.classList.toggle("is-hidden", layout.hidden.includes(name));
+      tabButton.title = `${PAGES[name]()}\n${hint}`;
+      tabButton.after(make(`<span class="handles">${hide(name)}</span>`));
+    }
+    document.body.append(make(`<div class="edit-bar"><span>${say("Drag each part, or a page in the menu, to where you want it; this browser keeps it.", "هر بخش یا هر صفحهٔ منو را بگیر و جابه‌جا کن؛ همین مرورگر نگهش می‌دارد.")}</span><button class="btn" data-move="all:reset">${say("As it was at first", "مثل روز اول")}</button><button class="btn primary" data-edit>${say("Finish", "پایان")}</button></div>`));
   } else {
     for (const element of document.querySelectorAll(".is-hidden")) element.classList.remove("is-hidden");
+    for (const button of tabs.querySelectorAll(".tab")) button.title = PAGES[button.dataset.tab]();
     if (lastState) blocks.asks.hidden = $("requestsbox").hidden;
   }
   sceneKey = null;
   if (lastState) renderScene(lastState, lastQueue);
 }
+// ---- Dragging, with a mouse, a finger or a pen: a part over the page, a page along the rail, and the line between the
+// columns. The part in hand becomes a strip that says where it lands; the order is kept once it is let go.
+const PLACES = ["top", "main", "side"];
+let drag = null, dropped = false;
+const keepLayout = () => keep(LAYOUT_KEY, JSON.stringify(layout));
+const sideFor = x => { const at = columns.getBoundingClientRect(), width = Math.round((rtl() ? x - at.left : at.right - x) - 10); return width < 150 ? 0 : Math.min(640, Math.max(230, Math.min(width, Math.round(at.width * .55)))); };
+const middleOf = at => at.top + at.height / 2;
+function placeDrag() {
+  const {element, x, y, page} = drag;
+  if (drag.ghost) drag.ghost.style.transform = `translate(${Math.max(6, Math.min(innerWidth - drag.ghost.offsetWidth - 6, x + (rtl() ? -drag.ghost.offsetWidth - 14 : 14)))}px, ${y + 14}px)`;
+  let into = tabs;
+  if (!page) {
+    const far = zone => { const at = zone.getBoundingClientRect(); return Math.hypot(Math.max(at.left - x, 0, x - at.right), Math.max(at.top - y, 0, y - at.bottom)); };
+    into = Object.values(zones).reduce((best, zone) => far(zone) < far(best) ? zone : best);
+  }
+  const others = [...into.querySelectorAll(page ? ":scope > .tab" : ":scope > .block")].filter(other => other !== element), abreast = !page && getComputedStyle(into).gridTemplateColumns.split(" ").length > 1;
+  const next = others.find(other => { const at = other.getBoundingClientRect(); return y < at.top || y <= at.bottom && (abreast ? (rtl() ? x > at.left + at.width / 2 : x < at.left + at.width / 2) : y < middleOf(at)); }) || null;
+  const after = page ? element.nextElementSibling?.nextElementSibling || null : element.nextElementSibling;
+  if (element.parentElement === into && after === next) return;
+  const tail = page && element.nextElementSibling;
+  into.insertBefore(element, next);
+  if (tail) element.after(tail);
+}
+function startDrag() {
+  drag.on = true;
+  getSelection()?.removeAllRanges();
+  document.body.classList.add(drag.line ? "lining" : "dragging");
+  if (drag.line) return;
+  drag.element.classList.add("in-hand");
+  if (drag.page) return;
+  const name = BLOCKS[drag.element.dataset.block]();
+  drag.element.dataset.lands = say(`Lands here: ${name}`, `اینجا می‌نشیند: ${name}`);
+  document.body.append(drag.ghost = make(`<div class="drag-ghost">${esc(name)}</div>`));
+  scrollBy(0, drag.element.getBoundingClientRect().top + 30 - drag.y);  // the others shrank: the strip comes back under the hand
+  drag.scroll = setInterval(() => { const by = drag.y < 90 ? -11 : drag.y > innerHeight - 100 ? 11 : 0; if (by) { scrollBy(0, by); placeDrag(); } }, 16);
+}
+function endDrag(kept) {
+  const {on, line: ofLine, element, ghost, scroll, width} = drag;
+  drag = null;
+  if (!on) return;
+  clearInterval(scroll);
+  ghost?.remove();
+  document.body.classList.remove("dragging", "lining");
+  dropped = true;
+  setTimeout(() => { dropped = false; }, 60);  // the click that ends a drag presses nothing
+  if (ofLine) { if (kept) { layout.width = width; keepLayout(); } shareWidth(layout.width); return; }
+  element.classList.remove("in-hand");
+  if (kept) {
+    layout.nav = [...tabs.querySelectorAll(":scope > .tab")].map(button => button.dataset.tab).filter(name => START.nav.includes(name));
+    for (const place of PLACES) layout[place] = [...zones[place].children].map(part => part.dataset.block).filter(Boolean);
+    keepLayout();
+  }
+  drawEdit();
+  if (element.dataset.block) element.scrollIntoView({block: "nearest"});
+}
+document.addEventListener("pointerdown", e => {
+  if (e.button || drag) return;
+  const near = selector => e.target.closest?.(selector), ofLine = near(".column-line");
+  if (!ofLine && (!editing || near("[data-move]"))) return;
+  const page = !ofLine && near(".rail .tabs .tab"), part = !ofLine && !page && (near(".handles") || e.pointerType === "mouse") && near(".block");
+  if (!ofLine && !page && !part) return;
+  if (ofLine) e.preventDefault();
+  drag = {line: Boolean(ofLine), page: Boolean(page), element: ofLine || page || part, id: e.pointerId, from: [e.clientX, e.clientY], x: e.clientX, y: e.clientY, width: layout.width, on: false};
+});
+document.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (!drag.on) {
+    if (Math.hypot(drag.x - drag.from[0], drag.y - drag.from[1]) < 6) return;
+    try { root.setPointerCapture(drag.id); } catch {}
+    startDrag();
+  }
+  if (drag.line) shareWidth(drag.width = sideFor(drag.x)); else placeDrag();
+});
+document.addEventListener("pointerup", e => { if (drag && e.pointerId === drag.id) endDrag(true); });
+document.addEventListener("pointercancel", e => { if (drag && e.pointerId === drag.id) endDrag(false); });
+document.addEventListener("dragstart", e => { if (editing) e.preventDefault(); });
+document.addEventListener("click", e => {
+  if (!dropped && !(editing && e.target.closest?.(".rail .tabs .tab"))) return;  // while editing, a page in the rail is moved, not opened
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+line.addEventListener("dblclick", () => { layout.width = layout.width ? 0 : START.width; keepLayout(); shareWidth(layout.width); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && drag) { endDrag(false); return; }
+  const way = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right"}[e.key];
+  if (!way) return;
+  if (e.target === line && (way === "left" || way === "right")) {
+    e.preventDefault();
+    const by = (way === "right") === rtl() ? 24 : -24, was = layout.width;
+    layout.width = !was ? (by > 0 ? 230 : 0) : was + by < 230 ? 0 : Math.min(640, was + by);
+    keepLayout(); shareWidth(layout.width);
+    return;
+  }
+  const grip = editing && e.target.closest?.(".grip, .rail .tabs .tab");
+  if (!grip) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const name = grip.dataset.grip || grip.dataset.tab;
+  if (way === "up" || way === "down") moveBlock(`${name}:${way}`); else if (grip.dataset.grip) moveBlock(`${name}:place`);
+  document.querySelector(grip.dataset.grip ? `[data-grip="${name}"]` : `.rail [data-tab="${name}"]`)?.focus();
+}, true);
 // ---- The sheets: a task, and a project's settings. Each says one thing once: first what holds the task and what to
 // press, then the way it went, then the facts. The page still makes every button; this only gives each its place.
 const tokenText = value => { const text = tokenShort(value).replace(/(\p{Nd})(\p{L})$/u, "$1\u202f$2"); return rtl() ? `\u2067${text}\u2069` : text; };  // the number, then its letter
@@ -923,12 +1068,12 @@ function widenField() {
   if (lastState) renderScene(lastState, lastQueue);
 }
 function moveBlock(what) {
-  const [name, act] = what.split(":"), places = ["top", "main", "side"], place = ["nav", ...places].find(p => layout[p].includes(name)), list = layout[place], at = list?.indexOf(name);
+  const [name, act] = what.split(":"), place = ["nav", ...PLACES].find(p => layout[p].includes(name)), list = layout[place], at = list?.indexOf(name);
   if (act === "reset") layout = structuredClone(START);
   if (act === "hide") layout.hidden = layout.hidden.includes(name) ? layout.hidden.filter(other => other !== name) : [...layout.hidden, name];
   if (act === "up" && at > 0) [list[at - 1], list[at]] = [list[at], list[at - 1]];
   if (act === "down" && at < list.length - 1) [list[at + 1], list[at]] = [list[at], list[at + 1]];
-  if (act === "place") { list.splice(at, 1); layout[places[(places.indexOf(place) + 1) % 3]].push(name); }
+  if (act === "place") { list.splice(at, 1); layout[PLACES[(PLACES.indexOf(place) + 1) % 3]].push(name); }
   keep(LAYOUT_KEY, JSON.stringify(layout));
   drawEdit();
 }

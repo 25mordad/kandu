@@ -85,6 +85,28 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
                     kept: $("setbody").querySelector(".fold").open, flipped: before !== run(), save: !!$("setfoot").querySelector("[data-set-save]")};
   $("setsheet").close();
   return {top, task, settings}; })()`;
+// The same theme's own layout: how much of the page's width and window the overview fills, then, while the page is being
+// edited, a part dragged to the other column, a page dragged to the rail's end and the columns' line pulled inward, each
+// with the pointer events a mouse sends; and the layout the browser kept.
+const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait = ms => new Promise(done => setTimeout(done, ms)), find = name => document.querySelector(name);
+  const main = find("main"), side = parseFloat(getComputedStyle(main).paddingLeft) + parseFloat(getComputedStyle(main).paddingRight), scene = $("scene").getBoundingClientRect();
+  const fills = {width: Math.round(scene.width - (main.clientWidth - side)), mainEnds: Math.round(innerWidth - main.getBoundingClientRect().width - (find(".rail").getClientRects().length ? find(".rail").offsetWidth : 0) - (innerWidth - document.documentElement.clientWidth)),
+                 below: Math.round(innerHeight - scene.bottom - scrollY)};
+  const at = el => { const box = el.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; };
+  const drag = async (el, to) => { const [x, y] = at(el), send = (type, [clientX, clientY]) => (type === "pointerdown" ? el : document).dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 7, pointerType: "mouse", clientX, clientY}));
+    send("pointerdown", [x, y]); send("pointermove", [x + 9, y + 9]); send("pointermove", to()); send("pointermove", to()); await wait(60); send("pointerup", to()); await wait(120); };
+  const kept = () => JSON.parse(localStorage.getItem("kandu-garden-layout")), hasRail = !!find(".rail").getClientRects().length, hasLine = !!find(".column-line").getClientRects().length;
+  find(".edit-button").click(); await wait(100);
+  find('[data-block="now"]').scrollIntoView({block: "center"});
+  await drag(find('[data-grip="now"]'), () => at(find('[data-block="comb"] .handles')));
+  const part = kept().main.includes("now") && !kept().side.includes("now");
+  if (hasRail) await drag(find('.rail [data-tab="meadow"]'), () => { const box = [...document.querySelectorAll(".rail .tabs .tab")].at(-1).getBoundingClientRect(); return [box.left + 9, box.bottom + 5]; });
+  const page = hasRail ? kept().nav.at(-1) === "meadow" && tab === "meadow" : true;
+  find('.edit-bar [data-edit]').click(); await wait(100);
+  if (hasLine) { const box = find(".columns").getBoundingClientRect(), rtl = document.documentElement.dir === "rtl"; await drag(find(".column-line"), () => [rtl ? box.left + 410 : box.right - 410, 300]); }
+  const line = hasLine ? kept().width : 400, left = document.querySelectorAll(".in-hand, .drag-ghost, .handles, .editing, .dragging, .lining").length;
+  localStorage.removeItem("kandu-garden-layout");
+  return {fills, part, page, line, left}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
@@ -140,6 +162,7 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
       }
       // The page keeps the open tab for the next visit: leave it on the overview.
       await evaluate(`document.querySelector('button.tab[data-tab="meadow"]').click()`); await sleep(300);
+      if (seen.sheets) seen.layout = await evaluate(LAYOUT);
     }
     results.push({asked, seen});
   }

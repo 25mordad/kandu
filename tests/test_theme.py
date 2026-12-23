@@ -364,7 +364,7 @@ class ThemeBrowserTest(Served):
 
     def test_garden_puts_every_page_in_a_side_rail_opens_dark_and_fits_every_width(self):
         choose(self.root / "local", "garden")
-        asked = ["en/light", "fa/light", "en/light/1024", "fa/light/390"]
+        asked = ["en/light", "fa/light", "en/light/1024", "fa/light/390", "en/light/2400"]
         seen = self.drive(asked)
         dark = theme.describe("garden")["colors"]["dark"]["bg"]
         for case in asked:
@@ -380,6 +380,9 @@ class ThemeBrowserTest(Served):
             self.assertTrue(task["title"] and task["now"] and task["flight"] and task["close"], (case, task))
             self.assertTrue(settings["kept"] and settings["flipped"] and settings["save"], (case, settings))
             self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)
+            layout = page["layout"]  # no empty strip beside the pages, and each part, page and line follows the hand
+            self.assertEqual((layout["fills"]["width"], layout["fills"]["mainEnds"], layout["part"], layout["page"], layout["left"]), (0, 0, True, True, 0), (case, layout))
+            self.assertAlmostEqual(layout["line"], 400, delta=2, msg=case)
             self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
         self.assertEqual(seen["fa/light"]["dir"], "rtl")
 
