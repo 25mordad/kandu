@@ -452,10 +452,9 @@ const OVERVIEW = (() => {
     const entry = (id, label) => `<span><i class="legend-picture">${picture(id)}</i>${esc(label)}</span>`;
     const group = (title, entries) => `<div class="legend-group"><b>${title}</b>${entries.join("")}</div>`;
     const flower = column => entry(COLUMNS[column], tr(column === "waiting" ? "waiting for machine" : column));
-    const say = (english, persian) => (lang === "fa" ? persian : english);
-    return `<div class="legend-row four">${group(say("Needs you", "منتظر تو"), [...["Your approval", "Needs info", "Needs split"].map(flower), entry("hand", t("by_hand_yours"))])}
-      ${group(say("Moving", "در راه"), ["Ready", "In progress", "In review", "Approved"].map(flower))}${group(say("Waiting its turn", "در صف"), ["waiting", "Backlog", "Technical debt"].map(flower))}
-      ${group(say("Stopped", "ایستاده"), ["Stuck", "Blocked"].map(flower))}</div><div class="legend-row three">
+    return `<div class="legend-row four">${group(t("lay_group_you"), [...["Your approval", "Needs info", "Needs split"].map(flower), entry("hand", t("by_hand_yours"))])}
+      ${group(t("lay_group_moving"), ["Ready", "In progress", "In review", "Approved"].map(flower))}${group(t("lay_group_line"), ["waiting", "Backlog", "Technical debt"].map(flower))}
+      ${group(t("lay_stopped"), ["Stuck", "Blocked"].map(flower))}</div><div class="legend-row three">
       ${group(
         t("legend_marks"),
         [

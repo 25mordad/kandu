@@ -115,6 +115,16 @@ class ShippedThemesTest(unittest.TestCase):
                 for word in words:
                     self.assertIsNone(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", bare, re.IGNORECASE), (code, word, s))
 
+    def test_a_themes_script_keeps_no_text_of_its_own_and_names_only_words_the_language_files_have(self):
+        """DESIGN §7, Languages: a new language needs one file and no code, a theme's own layout included."""
+        page, used = read_json(LANGUAGES / "en.json")["page"], set()
+        for path in SHIPPED.glob("*/*.js"):
+            code = path.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"[\u0600-\u06ff]", code), path)
+            self.assertNotRegex(code, r'\blang === "', path)
+            used |= set(re.findall(r'"(lay_\w+)"', code))
+        self.assertEqual({key for key in page if key.startswith("lay_")}, used)
+
     def test_with_hive_every_language_reads_with_no_key_left(self):
         for code, words in text.all_languages().items():
             self.assertEqual([s for s in strings(words) if KEY.search(s)], [], code)
@@ -364,7 +374,7 @@ class ThemeBrowserTest(Served):
 
     def test_garden_puts_every_page_in_a_side_rail_opens_dark_and_fits_every_width(self):
         choose(self.root / "local", "garden")
-        asked = ["en/light", "fa/light", "en/light/1024", "fa/light/390", "en/light/2400"]
+        asked = ["en/light/1280", "fa/light/1280", "en/light/1024", "fa/light/390", "en/light/2400"]
         seen = self.drive(asked)
         dark = theme.describe("garden")["colors"]["dark"]["bg"]
         for case in asked:
@@ -399,8 +409,17 @@ class ThemeBrowserTest(Served):
             if case.rpartition("/")[2] in ("1024", "2400"):  # every project is seen at once in a laptop's short window
                 self.assertGreaterEqual(layout["seven"]["spare"], 0, (case, layout["seven"]))
             self.assertAlmostEqual(layout["line"], 400, delta=2, msg=case)
+            use = page["use"]  # the search, the filters and the day picker draw this layout's own lists, never the page's
+            self.assertEqual({name: use[name]["old"] for name in ("all", "found", "stopped", "both")}, dict.fromkeys(("all", "found", "stopped", "both"), 0), case)
+            self.assertEqual((sorted(use["all"]["rows"]), use["found"]["rows"], use["stopped"]["rows"], use["both"]["rows"]), (sorted(use["board"]), ["3"], ["3"], []), case)
+            self.assertGreaterEqual(len(use["board"]), 5, case)
+            digits = {"11": "۱۱", "33": "۳۳"} if case.startswith("fa") else {"11": "11", "33": "33"}
+            self.assertEqual((use["latest"], use["chosen"]), tuple({"days": [f"a/shop#{n}"], "tables": 0, "tokens": digits[n]} for n in ("33", "11")), case)
+            self.assertEqual((use["bars"], use["unread"]), ([1, 0, 1], [False, True, False]), case)  # one unread day leaves the rest drawn
+            self.assertEqual(use["requests"], ["shop:", "Wrap the gifts"], case)
+            self.assertEqual(page["reopened"], {"rail": ["work", "meadow", "projects", "days", "sessions", "bazras", "activity"], "blocks": ["field", "legend", "comb", "flights"]}, case)
             self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
-        self.assertEqual(seen["fa/light"]["dir"], "rtl")
+        self.assertEqual(seen["fa/light/1280"]["dir"], "rtl")
 
 
 if __name__ == "__main__":

@@ -149,6 +149,35 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   localStorage.removeItem("kandu-garden-layout");
   const h1 = find("header.top h1"), title = h1.clientWidth > 20 && h1.scrollWidth <= h1.clientWidth + 1 && h1.textContent === find('.rail [data-tab="meadow"] span').textContent;
   return {start, fills, seven, title, comb, bell, request, pulse, queen, note, part, page, line, left}; })()`;
+// The same theme's lists, used as a hand uses them: the task search and a filter, another day on Usage, a day the chart
+// cannot read, and a request that is only its project's name. The days and their answers are made here.
+const USE = `(async () => { const $ = id => document.getElementById(id), wait = ms => new Promise(done => setTimeout(done, ms)), fetched = window.fetch;
+  const press = name => { document.querySelector('button.tab[data-tab="' + name + '"]').click(); return wait(150); };
+  const list = () => ({rows: [...document.querySelectorAll("#projects .task-group .task-row")].map(row => row.dataset.review.split("#")[1]), old: document.querySelectorAll("#projects details.project").length});
+  const type = async words => { $("search").value = words; $("search").dispatchEvent(new Event("input", {bubbles: true})); await wait(50); return list(); };
+  await press("work");
+  const board = fields(lastState, lastQueue).flatMap(p => p.tasks).filter(item => item.column !== "Done").map(item => item.task.split("#")[1]);
+  const all = list(), found = await type("task 3"); await type("");
+  document.querySelector('#taskfilter [data-filter="stopped"]').click(); await wait(50);
+  const stopped = list(), both = await type("task 1"); await type("");
+  document.querySelector('#taskfilter [data-filter="all"]').click(); await wait(50);
+  const used = total => ({input: total, output: 0, cache_read: 900, cache_creation: 0, total: total + 900});
+  const day = (name, total) => ({day: name, total: used(total), tasks: {["a/shop#" + total]: used(total)}, no_task: used(0), models: {}, roles: {worker: used(total)}, finished: []});
+  const answers = {"/api/v1/days": {days: ["2026-01-01", "2026-01-02", "2026-01-03"]}, "/api/v1/days/2026-01-01": day("2026-01-01", 11), "/api/v1/days/2026-01-03": day("2026-01-03", 33)};
+  window.fetch = (url, ...rest) => { const path = String(url); return !path.startsWith("/api/v1/days") ? fetched(url, ...rest) : Promise.resolve(answers[path] ? new Response(JSON.stringify(answers[path])) : new Response("{}", {status: 500})); };
+  await press("days"); await wait(300);
+  const shown = () => ({days: [...document.querySelectorAll("#byday .day-row")].map(row => row.dataset.review), tables: document.querySelectorAll("#byday table").length, tokens: document.querySelector("#byday .day-row b").textContent});
+  const latest = shown(); $("day").value = "2026-01-01"; $("day").dispatchEvent(new Event("change", {bubbles: true})); await wait(300);
+  const chosen = shown(), bars = [...document.querySelectorAll(".chart-day")].map(el => el.querySelectorAll(".bars i").length);
+  const unread = [...document.querySelectorAll(".chart-day")].map(el => (el.title || el.dataset.tip || "").includes(t("lay_day_unread")));
+  window.fetch = fetched;
+  renderRequests([{project: "shop", requests: [{id: "a", text: "shop:", map: null}, {id: "b", text: "shop: wrap the gifts", map: null}]}]);
+  const requests = [...document.querySelectorAll("#requests .wait p")].map(p => p.textContent);
+  renderRequests([]); await press("meadow");
+  return {board, all, found, stopped, both, latest, chosen, bars, unread, requests}; })()`;
+// A layout this browser kept: the page opens with it, and leaves out a part it does not know.
+const KEPT = {nav: ["work", "meadow", "projects", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["legend", "comb", "gone"], side: ["flights"], hidden: [], width: 0};
+const ORDER = `({rail: [...document.querySelectorAll(".rail .tabs [data-tab]")].map(el => el.dataset.tab), blocks: [...document.querySelectorAll(".zone [data-block]")].map(el => el.dataset.block)})`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
@@ -204,10 +233,17 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
       }
       // The page keeps the open tab for the next visit: leave it on the overview.
       await evaluate(`document.querySelector('button.tab[data-tab="meadow"]').click()`); await sleep(300);
-      if (seen.sheets) seen.layout = await evaluate(LAYOUT);
+      if (seen.sheets) {
+        seen.layout = await evaluate(LAYOUT);
+        seen.use = await evaluate(USE);
+        await evaluate(`localStorage.setItem("kandu-garden-layout", ${JSON.stringify(JSON.stringify(KEPT))})`);
+        await send("Page.navigate", {url: base + "/"}); await sleep(1200);
+        seen.reopened = await evaluate(ORDER);
+        await evaluate(`localStorage.removeItem("kandu-garden-layout")`);
+      }
     }
     results.push({asked, seen});
   }
   // Exit only once the whole report is written: a pipe takes 64 KB at a time.
   process.stdout.write(JSON.stringify({errors, results}) + "\n", () => { stop(0); });
-})().catch(error => fail(error.stack || String(error)));
+})().catch(error => fail((error.stack || String(error)) + (errors.length ? "\nThe page's own errors:\n" + errors.join("\n") : "")));

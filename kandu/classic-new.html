@@ -2932,10 +2932,10 @@ $("wake").onclick = async e => {
   await act(button, "/wake");
 };
 $("reload").onclick = e => busy(e.currentTarget, () => refreshQueue(lastState, true));
-$("day").onchange = refreshDays;
+$("day").onchange = () => refreshDays();  // looked up when it fires: a theme's page.js may replace it
 $("usagerange").onchange = () => refreshUsage().catch(() => {});
 $("usagefrom").onchange = $("usageto").onchange = () => refreshUsage().catch(() => {});
-$("search").oninput = renderProjects;
+$("search").oninput = () => renderProjects();
 $("lang").onclick = () => setLanguage(nextLanguage());
 addEventListener("resize", () => { if (lastState) renderScene(lastState, lastQueue); });
 
