@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0 - 2026-12-23
+
+### Features
+- Move a check only the user can make after the merge to a by-hand task (#332)
+- The Garden theme: a layout of its own, from a contributed PR; Hive stays the default (#333)
+
 ## 3.1.0 - 2026-12-21
 
 **Update required:** this release fixes bugs in earlier versions.
