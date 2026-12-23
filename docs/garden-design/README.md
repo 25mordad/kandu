@@ -13,7 +13,7 @@ is a workbench, not part of the dashboard: Kandu never loads it, and a change ma
 - Every colour is computed in OKLCH, a colour space where equal steps look equal. The neutrals, the brand colour and the
   ground all come from one base hue, honey (82).
 - Eight families say who has to act: wait (grey), go (pink), work (blue), you (orange), trouble (red), honey (yellow, for
-  what is done and for the bees), queen (the brightest yellow, for her and her home) and debt (dark green).
+  what is done and for the bees), queen (a full, bright yellow with no pale end, for her and her home) and debt (garden green, a spanner on it).
 - Colour says who has to act and shape says what is going on. States of one family share a colour and differ in shape and sign.
 - Red means a real problem, nothing else.
 - Text and buttons have a contrast of at least 4.5, by day and by night. The page shows this live.

@@ -16,8 +16,8 @@
   "fam-you": "#fea242",
   "fam-bad": "#f23d5b",
   "fam-done": "#ffcf45",
-  "fam-queen": "#ffe362",
-  "fam-debt": "#213b15"
+  "fam-queen": "#fdd000",
+  "fam-debt": "#2b611d"
  },
  "dark": {
   "bg": "#100e0a",
@@ -36,7 +36,7 @@
   "fam-you": "#fea242",
   "fam-bad": "#f23d5b",
   "fam-done": "#ffcf45",
-  "fam-queen": "#ffe362",
-  "fam-debt": "#405c34"
+  "fam-queen": "#fdd000",
+  "fam-debt": "#4d8541"
  }
 }

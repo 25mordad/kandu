@@ -387,6 +387,9 @@ class ThemeBrowserTest(Served):
             self.assertIn(layout["comb"], ([["#7", "0m ago", False], ["#8", "30h ago", True], ["#9", "3d ago", True]],
                                            [["#۷", "۰ د پیش", False], ["#۸", "۳۰ س پیش", True], ["#۹", "۳ روز پیش", True]]), case)
             self.assertIn(layout["bell"], [{"count": two, "question": True, "request": True} for two in ("2", "۲")], case)
+            own = "rtl" if case.startswith("fa") else "ltr"
+            self.assertEqual(layout["note"], {"hidden": False, "title": ["Sell gifts", "ltr"], "why": own, "signs": 2,
+                                              "hint": ["ltr", "rtl"]}, case)
             self.assertEqual(layout["queen"], {"hints": True, "first": "Nothing new.", "folded": True,
                                                "sent": ["supervisor.queen_daily_token_limit", "2500000"]}, case)
             if case.rpartition("/")[2] in ("1024", "2400"):  # every project is seen at once in a laptop's short window

@@ -22,8 +22,8 @@ const OVERVIEW = (() => {
       you: [63, 0.79, 0.153],
       bad: [17, 0.64, 0.215],
       done: [89, 0.874, 0.19],
-      queen: [97, 0.915, 0.19],
-      debt: [137, 0.32, 0.07],
+      queen: [93, 0.872, 0.18],
+      debt: [140, 0.44, 0.115],
     },
   };
   const HUE = 82;
@@ -89,7 +89,7 @@ const OVERVIEW = (() => {
     waiting: shape("task", "wait", {form: "bud", sign: "glass"}),
     blocked: shape("task", "bad", {form: "half", sign: "cross", extra: "bar"}),
     backlog: shape("task", "wait", {form: "seed", sign: "crown"}),
-    debt: shape("task", "debt", {form: "grass"}),
+    debt: shape("task", "debt", {form: "grass", sign: "wrench"}),
     hand: shape("task", "you", {petal: "block", sign: "hand"}),
     done: shape("task", "done", {form: "cell", sign: "tick"}),
     m_door: shape("mark", "wait", {sign: "lock"}),
@@ -97,7 +97,7 @@ const OVERVIEW = (() => {
     m_slice: shape("mark", "work", {sign: "slice"}),
     m_unsized: shape("mark", "wait", {sign: "ruler"}),
     m_ask: shape("mark", "you", {sign: "three"}),
-    m_yours: shape("mark", "you", {sign: "bang"}),
+    m_yours: shape("mark", "you", {sign: "person"}),
     b_queen: shape("bee", "queen", {tool: "crown"}),
     b_worker: shape("bee", "done", {}),
     b_reviewer: shape("bee", "go", {tool: "lens"}),
@@ -122,7 +122,8 @@ const OVERVIEW = (() => {
     const up = h >= 70 && h < 110 ? 4 / turn : h >= 0 && h < 70 ? 1 : -1;
     return {
       main: lch(l, c, h),
-      lite: lch(sat(l + (1 - l) * 0.42, 0, 0.955), c * 0.72, h + turn * up),
+      // The queen's yellow stays full at its light end too; every other family's goes softer.
+      lite: family === "queen" ? lch(l + 0.035, c * 1.04, h + 8) : lch(sat(l + (1 - l) * 0.42, 0, 0.955), c * 0.72, h + turn * up),
       low: lch(l * 0.88, c, h - turn * 0.5 * up),
       half: dark ? lch(l * 0.8, c * 0.66, h) : lch(sat(l + (1 - l) * 0.46, 0, 0.93), c * 0.52, h),
       deep: lch(sat(l - 0.3, 0.33, 0.44), sat(c * 0.72, 0.02, 0.12), h),
@@ -155,7 +156,9 @@ const OVERVIEW = (() => {
     cut: ["M8.500 7l-5 5 5 5M15.500 7l5 5-5 5", 0, 3],
     lock: ["M8 11V8a4 4 0 0 1 8 0v3", "M6.500 11.500h11v7.500h-11z"],
     back: ["M9 14.500L4 9.500l5-5M4.500 9.500H15a5 5 0 0 1 0 10h-3.500", 0, 2.8],
-    slice: ["M11 4a8.500 8.500 0 1 0 9 9h-9zM15.500 3.800a8.500 8.500 0 0 1 4.700 4.700h-4.700z", 0, 2.4],
+    slice: ["M4 4h16v16H4zM4 12h8M12 20v-8", "M12.500 4.500h7v7h-7z", 2.6],
+    wrench: ["M14.700 6.300a1 1 0 0 0 0 1.400l1.600 1.600a1 1 0 0 0 1.400 0l3.770-3.770a6 6 0 0 1-7.940 7.940l-6.910 6.910a2.120 2.120 0 0 1-3-3l6.910-6.910a6 6 0 0 1 7.940-7.940z", 0, 2.6],
+    person: ["M5 20c.500-4 3.200-6 7-6s6.500 2 7 6", "M12 4.500a3.400 3.400 0 1 0 0 6.800 3.400 3.400 0 0 0 0-6.800z", 3],
     ruler: ["M3 8h18v8H3zM7.500 8v3.200M12 8v4M16.500 8v3.200", 0, 2.3],
     lens: ["M10.500 4.500a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM15 15l5 5", 0, 2.8],
     flag: ["M6 21V4", "M6 5c4-2 7 2 12 0v8.500c-5 2-8-2-12 0z"],
@@ -269,19 +272,19 @@ const OVERVIEW = (() => {
           ["", "M56 90C58 66 66 50 80 40 76 62 70 78 64 90z", true],
           ["", "M36 90C36 62 38 38 34 16 48 34 52 64 50 90z", false],
           ["", "M50 90C50 66 54 44 62 26 66 48 64 72 60 90z", false],
-        ]),
+        ]) + k.heart(48, 68, 13, spec.sign),
       cell: () => set(k, [["", hexagon(48, 48, 46, 0.03, 0), false]]) + sign(spec.sign, 48, 48, 44, tone.deep),
     };
     let drawn = FORMS[spec.form]();
     if (spec.extra === "bar")
-      drawn += `<rect x="16" y="66" width="64" height="15" rx="7.500" fill="${tone.deep}"/><path d="M27 73.500H69" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-dasharray="7 10.300"/>`;
+      drawn += `<path d="M27 78v12M69 78v12" stroke="${tone.deep}" stroke-width="5" stroke-linecap="round"/><clipPath id="${k.id + "r"}"><rect x="14" y="64" width="68" height="17" rx="5"/></clipPath><g clip-path="url(#${k.id + "r"})"><path d="M14 64h68v17H14z" fill="#ffffff"/><path d="M8 81l12-17h11L19 81zM30 81l12-17h11L41 81zM52 81l12-17h11L63 81zM74 81l12-17h11L85 81z" fill="${tone.main}"/></g><rect x="14" y="64" width="68" height="17" rx="5" fill="none" stroke="${tone.deep}" stroke-width="2.600"/>`;
     if (spec.extra === "fall") drawn += set(k, [["translate(62 90) rotate(-78) scale(.62)", PETAL.kite, false]]);
     return k.defs + drawn;
   }
   const SOFT_SQUARE = "M48 14C77.24 14 82 18.76 82 48C82 77.24 77.24 82 48 82C18.76 82 14 77.24 14 48C14 18.76 18.76 14 48 14z";
   function drawMark(spec, tone, page) {
     const k = pen(tone, page);
-    return k.defs + set(k, [["", SOFT_SQUARE, false]]) + sign(spec.sign, 48, 48, 38, onFill(tone));
+    return k.defs + set(k, [["", SOFT_SQUARE, false]]) + sign(spec.sign, 48, 48, 44, onFill(tone));
   }
   const WINGS = {
     open: [
@@ -381,10 +384,10 @@ const OVERVIEW = (() => {
 
   function mark(id, x, count) {
     const tone = coat(SHAPES[id].family, page());
-    return `<g transform="translate(${x} 45)"><circle r="9.500" fill="${page().card}"/>${
+    return `<g transform="translate(${x} 43.5)"><circle r="10" fill="${page().card}"/>${
       count === undefined
-        ? `<g transform="scale(.235) translate(-48 -48)">${shown(id)}</g>`
-        : `<circle r="8" fill="${tone.main}"/><text class="mark-count" y="4" fill="${tone.deep}">${num(count)}</text>`
+        ? `<g transform="scale(.268) translate(-48 -48)">${shown(id)}</g>`
+        : `<circle r="9" fill="${tone.main}"/><text class="mark-count" y="4" fill="${tone.deep}">${num(count)}</text>`
     }</g>`;
   }
   // The marks a task carries, from the local log, under its flower.
@@ -401,8 +404,9 @@ const OVERVIEW = (() => {
   }
   function task(item) {
     const marks = marksOf(item),
-      start = -(marks.length - 1) * 8.5;
-    return `<g class="bloom" transform="translate(0 34) scale(${SCALE}) translate(-48 -90)">${shown(shapeOf(item))}</g>${marks.map(([id, count], i) => mark(id, start + i * 17, count)).join("")}`;
+      step = marks.length > 3 ? 14.5 : 19.5,
+      start = (-(marks.length - 1) * step) / 2;
+    return `<g class="bloom" transform="translate(0 34) scale(${SCALE}) translate(-48 -90)">${shown(shapeOf(item))}</g>${marks.map(([id, count], i) => mark(id, start + i * step, count)).join("")}`;
   }
 
   const beeOf = phase => (/^review/.test(phase) ? "b_reviewer" : /^sizing/.test(phase) ? "b_splitter" : phase === "live check" ? "b_scout" : "b_worker");
@@ -480,6 +484,8 @@ const OVERVIEW = (() => {
     legend,
     picture,
     shapeOf,
+    marksOf,
+    colour: id => coat(SHAPES[id].family, page()).main,
     home: asleep => shown(asleep ? "hive_off" : "hive_on"),
     homeBox: BOXES.hive,
     icons: {

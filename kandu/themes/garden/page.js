@@ -620,6 +620,36 @@ applyLanguage = function () {
   drawEdit();
   drawUsage(); drawChart(); drawSessions(); drawLimits();
 };
+// ---- The note under the pointer. Each line, and each part of it between two dots, runs in its own direction, so a name
+// or a number in the other script never turns a sentence round.
+const writes = text => /[\u0590-\u08ff]/.test(text) && (rtl() || !/[a-z]/i.test(text)) ? "rtl" : "ltr";
+const tipLines = text => text.split("\n").map(line => `<div dir="${writes(line)}">${line.split(" · ").map(part => `<bdi dir="${writes(part)}">${esc(part)}</bdi>`).join(' <i class="dot">·</i> ')}</div>`).join("");
+const MARK_WORDS = {m_door: () => t("mark_door"), m_back: () => t("sent_back"), m_slice: () => t("mark_slice"), m_unsized: () => t("mark_unsized"), m_yours: () => t("waits_for_you"), m_ask: count => `${t("mark_questions")}: ${num(count)}`};
+// A task's note: its state in its colour, its number, its title, why it stands still, and each sign under it in words.
+function taskNote(item) {
+  const id = OVERVIEW.shapeOf(item), status = item.mark?.status, held = heldLines(item.mark, item.blockers);
+  const why = status?.state === "stuck" ? statusText(status) : "";
+  return `<header><i>${OVERVIEW.picture(id)}</i><strong style="--c:${OVERVIEW.colour(id)}">${esc(stateText(item))}</strong><bdi dir="ltr">${esc(repoOf(item.task))} ${numberOf(item.task)}</bdi></header>
+    <b dir="auto">${esc(item.title || item.task)}</b>${why ? `<p dir="${writes(why)}">${esc(why)}</p>` : ""}${held.map(line => `<p dir="${writes(line)}">${esc(line)}</p>`).join("")}
+    ${item.column === "Done" ? (item.closed_at ? `<p>${esc(when(item.closed_at))}</p>` : "") : OVERVIEW.marksOf(item).map(([mark, count]) => `<span><i>${OVERVIEW.picture(mark)}</i>${esc(MARK_WORDS[mark](count))}</span>`).join("")}`;
+}
+function taskAt(node) {
+  const id = node.closest("#scene, #comb") && node.dataset.review;
+  if (!id) return null;
+  if (node.closest("#comb")) { const item = finished.done.find(done => done.task === id); return item && {...item, column: "Done"}; }
+  return fields(lastState, lastQueue).flatMap(patch => patch.tasks).find(item => item.task === id);
+}
+showTip = function (node) {
+  const host = node.closest("dialog[open]") || document.body, item = taskAt(node);
+  if (tip.parentNode !== host) host.append(tip);
+  tip.className = item ? "tip tip-task" : "tip";
+  tip.innerHTML = item ? taskNote(item) : tipLines(node.dataset.tip);
+  tip.style.left = tip.style.top = "0";
+  tip.hidden = false;
+  const box = node.getBoundingClientRect(), own = tip.getBoundingClientRect(), below = box.bottom + 8 + own.height <= innerHeight;
+  tip.style.top = `${below ? box.bottom + 8 : Math.max(6, box.top - 8 - own.height)}px`;
+  tip.style.left = `${Math.min(Math.max(8, box.left + box.width / 2 - own.width / 2), root.clientWidth - own.width - 8)}px`;
+};
 const pageTab = showTab;
 showTab = function (chosen) {
   if (open) setOpen(null);

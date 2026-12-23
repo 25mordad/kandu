@@ -114,7 +114,15 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   const sent = [], save = changeInstall; changeInstall = async (_, key, values) => { sent.push(key, ...values); };
   $("pop").querySelectorAll("[data-budget]")[1].click(); changeInstall = save;
   const queen = {hints: [...$("pop").querySelectorAll(".tile")].every(b => b.title && b.querySelector("svg") && b.nextElementSibling.textContent === b.title), first: find("#pop .decided > p").textContent, folded: !find("#pop .decided details").open, sent};
-  document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"})); [lastState, lastQueue] = was; renderStats(lastState);
+  document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"}));
+  // The note under the pointer: a task's title in its own direction inside a page of the other, its signs in words, and
+  // a plain hint with both scripts, each part in its own direction.
+  lastState.flowers["a/shop#9"] = {door: "one-way", slice: true, size: "Small", status: {state: "stuck", why: "blocked"}}; sceneKey = null; renderScene(lastState, lastQueue);
+  const over = el => { el.dispatchEvent(new MouseEvent("mouseover", {bubbles: true})); return find(".tip"); }, runs = el => getComputedStyle(el).direction;
+  const task = over(find('#scene [data-review="a/shop#9"]')), note = {hidden: task.hidden, title: [task.querySelector(":scope > b").textContent, runs(task.querySelector(":scope > b"))], why: runs(task.querySelector("p")), signs: task.querySelectorAll(":scope > span").length};
+  const hint = Object.assign(document.createElement("i"), {title: "Bread two \u00b7 \u0646\u0627\u0646"}); document.body.append(hint);
+  note.hint = [...over(hint).querySelectorAll("bdi")].map(runs); hint.remove(); find(".tip").hidden = true;
+  [lastState, lastQueue] = was; sceneKey = null; renderScene(lastState, lastQueue); renderStats(lastState);
   const at = el => { const box = el.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; };
   const drag = async (el, to) => { const [x, y] = at(el), send = (type, [clientX, clientY]) => (type === "pointerdown" ? el : document).dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 7, pointerType: "mouse", clientX, clientY}));
     send("pointerdown", [x, y]); send("pointermove", [x + 9, y + 9]); send("pointermove", to()); send("pointermove", to()); await wait(60); send("pointerup", to()); await wait(120); };
@@ -131,7 +139,7 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   const line = hasLine ? kept().width : 400, left = document.querySelectorAll(".in-hand, .drag-ghost, .handles, .editing, .dragging, .lining").length;
   localStorage.removeItem("kandu-garden-layout");
   const h1 = find("header.top h1"), title = h1.clientWidth > 20 && h1.scrollWidth <= h1.clientWidth + 1 && h1.textContent === find('.rail [data-tab="meadow"] span').textContent;
-  return {fills, seven, title, comb, bell, queen, part, page, line, left}; })()`;
+  return {fills, seven, title, comb, bell, queen, note, part, page, line, left}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
