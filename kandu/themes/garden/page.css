@@ -89,6 +89,7 @@ body.garden { padding-inline-start:var(--rail); min-height:100dvh; font-size:15p
 .garden .session.open > :first-child { padding-inline-end:10px; font-weight:650; }
 .garden .session .session-close { width:34px; padding:0; border-inline-start:1px solid #0000002b; }
 .garden .session-close .ico { width:15px; height:15px; }
+.session-button { display:none; } .pop-sessions { display:grid; gap:8px; } .pop-sessions h2 { margin:0; }
 .tools-bar { display:inline-flex; align-items:center; gap:12px; }
 .versions { display:inline-flex; align-items:center; }
 .version-button, .gap-button { display:inline-flex; align-items:center; gap:5px; height:32px; padding:0 10px; border:1px solid var(--line2); border-radius:12px; background:var(--surface); color:var(--muted); font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; }
@@ -352,9 +353,11 @@ body.garden:not(.worded) > :is(.rail, .dock, header.top, main), body.first-run >
   .queen-button.small { display:flex; order:-2; width:50px; margin:0; padding:0; gap:0; } .small .queen-home { width:46px; height:46px; border-radius:0; background:none; overflow:visible; } .small .queen-home > svg { width:44px; height:46px; inset:0; } .queen-button.small .queen-home { animation:none; } .small .queen-home::before, .small .queen-home::after { top:15px; width:20px; height:20px; margin:-10px 0 0 -10px; border-width:2px; }
   .tools-bar { margin-inline-start:auto; gap:4px; } .gap-button { display:none; } .claude-button { padding:2px 4px; } .tool-group { background:none; padding:0; } .garden .bell b { outline-color:transparent; }
   .garden .tool-group [data-mode-switch] { display:none; }
-  /* One row: an open session shows only its sign. It opens from here, and closes on the sessions page. */
-  .garden .session-bar { order:0; flex:none; margin:0; gap:6px; } .garden .session-bar .flightbox { flex:none; } .session:not(.open), .session .session-close, .session > * > span { display:none; } .garden .session.open { min-height:0; border:2px solid var(--honey); border-radius:14px; background:none; } .garden .session.open > :first-child { min-height:0; padding:0; } .garden .session .kind { display:grid; width:36px; height:36px; border-radius:11px; }
-  .garden[data-page]:not([data-page="meadow"]) .bar:has(.session.open) .claude-button .ring { display:none; }
+  /* One row: Didban and Zanbourdar share one button, honey while one is open. Its box opens and closes them. */
+  .garden .session-bar { order:0; flex:none; margin:0; } .garden .session-bar .flightbox { display:none; }
+  .garden .session-button { display:flex; padding:2px; border:2px solid var(--line2); border-radius:14px; background:none; color:inherit; cursor:pointer; } .garden .session-button.open { border-color:var(--honey); } .session-button .kind { width:34px; height:34px; border-radius:10px; } .session-button .kind + .kind { margin-inline-start:-12px; }
+  /* The number says which window it is: its name stands under it, in the ring's place. */
+  .garden .claude-button .ring { display:none; } .garden .window { flex-direction:column; gap:0; line-height:1.25; } .garden .window small { display:block; font-size:11px; }
   .garden dialog.sheet, .garden #setsheet { width:100%; height:auto; max-height:90dvh; inset:auto 0 0; border:0; border-top:1px solid var(--line2); border-radius:22px 22px 0 0; } .garden .sheet-body { padding:16px 16px 24px; } .keeper .actions, .keeper .btn { flex:1 1 100%; justify-content:center; }
   .menu-item.phone { display:flex; }
   .garden main { padding-bottom:20px; gap:14px; }
@@ -428,7 +431,7 @@ i.kind { flex:none; display:grid; place-items:center; width:42px; height:42px; b
   .garden [data-panel="settings"]:not([hidden]) { grid-template-columns:minmax(0, 1fr); gap:12px; } .settings-menu { position:static; display:flex; overflow-x:auto; scrollbar-width:none; margin-inline:calc(var(--edge) * -1); padding-inline:var(--edge); } .settings-menu button { flex:none; white-space:nowrap; }
 }
 @media (max-width:700px) {
-  .usage-top .card, .garden .card.pad { padding:16px 14px; } .chart { height:180px; } .chart-day:nth-child(even) small { visibility:hidden; }
+  .usage-top .card, .garden .card.pad { padding:16px 14px; } .chart { height:180px; } .chart-day:nth-last-child(even) small { visibility:hidden; }  /* today, the last one, keeps its name */
   .usage-row { grid-template-columns:minmax(0, 1fr) auto; gap:4px 12px; padding:10px 0; } .usage-row .usage-bar { grid-column:1 / -1; order:3; height:7px; } .usage-row > small { order:4; grid-column:1 / -1; } .usage-row > small:empty { display:none; } .usage-row > .pill { order:4; }
   .garden .day-card .toolbar { grid-template-columns:minmax(0, 1fr); }
   .past-heads { display:none; } .past-row { grid-template-columns:minmax(0, 1fr) auto; gap:8px 12px; padding:12px 14px; } .past-name { grid-column:1; grid-row:1; } .past-row > b { grid-column:2; grid-row:1; } .past-use { grid-column:1 / -1; grid-template-columns:auto 1fr; align-items:center; gap:10px; } .past-day h3 { flex-wrap:wrap; padding-inline:14px; } .past-day h3 small { margin-inline-start:57px; margin-top:-8px; width:100%; }

@@ -222,12 +222,16 @@ class Permissions:
     queen: Rules | None = None
 
 
+CALENDARS = ("language", "gregorian", "persian")
+
+
 @dataclass
 class Dashboard:
     bind: str
     port: int
     show_requests: bool = False    # list open requests with their decision maps; off until the user turns it on
     theme: str = "hive"            # what the user sees: a shipped theme, or the install's own under `<local>/themes/`
+    calendar: str = "language"     # the calendar of the page's dates, in every language; "language": each language's own
 
 
 @dataclass
@@ -530,6 +534,7 @@ def _check_settings(s, problems):
         problems.append(f"dashboard.port: must be between 1 and 65535, got {s.dashboard.port}")
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", s.dashboard.theme):
         problems.append(f"dashboard.theme: a theme's folder name, lowercase letters, digits and dashes, got {s.dashboard.theme!r}")
+    _check_one_of(s.dashboard.calendar, CALENDARS, "dashboard.calendar", problems)
 
 
 def _check_agent_memory(memory, problems):
@@ -1466,6 +1471,7 @@ SECRET_ENV_NAME = re.compile(r"KANDU_[A-Z0-9_]+")  # the prefix keeps a secret's
 INSTALL_SETTINGS = {
     "language": ("language", None),  # the install's default; each browser may choose its own
     "dashboard.theme": ("theme", None),  # a theme present and whole (theme.py)
+    "dashboard.calendar": ("choice", CALENDARS),
     "notify.language": ("language", None),  # the languages with a file (text.py)
     "notify.adapter": ("choice", ("telegram", "none")),
     "notify.digest_at": ("clock_off", None),  # HH:MM, or empty: no daily digest

@@ -525,8 +525,11 @@ class Api:
 
     def languages(self, query):
         """The words of every language Kandu has a file for (text.py), keyed by its code, English first, each with
-        English for a key it lacks, and each themed word in the active theme's vocabulary."""
-        return {"languages": text.all_languages(self.theme_name(), self.local_dir)}
+        English for a key it lacks, and each themed word in the active theme's vocabulary. How a language writes
+        includes the calendar of its dates, the install's `dashboard.calendar`."""
+        calendar = self.config.settings.dashboard.calendar
+        return {"languages": {code: {**words, "language": {**words["language"], "calendar": calendar}}
+                              for code, words in text.all_languages(self.theme_name(), self.local_dir).items()}}
 
     def theme_name(self):
         """The install's theme, `dashboard.theme`; Hive when it names none that is present (theme.py)."""

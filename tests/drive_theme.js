@@ -69,6 +69,13 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
   const session = {key: "zanbourdar", kind: "zanbourdar", status: "open", url: "https://example.com/"};
   flights.open.push(session); renderFlights();
   const bar = document.querySelector(".top .bar"), top = {height: bar.offsetHeight, past: past(bar), sessions: bar.querySelectorAll(".session.open").length};
+  const button = bar.querySelector(".session-button"), shut = bar.querySelector(".session-close");
+  if (button.getClientRects().length) {  // a phone: one button, whose box opens the one and closes the other
+    button.click();
+    const presses = name => [...$("pop").querySelectorAll("[data-" + name + "]")].filter(el => el.getClientRects().length).map(el => el.dataset[name]);
+    top.ways = {opens: presses("fly"), closes: presses("land")};
+    button.click();
+  } else top.ways = {opens: [...bar.querySelectorAll("[data-fly]")].map(el => el.dataset.fly), closes: shut.getClientRects().length ? [shut.dataset.land] : []};
   flights.open.splice(flights.open.indexOf(session), 1); renderFlights();
   const first = fields(lastState, lastQueue).flatMap(p => p.tasks)[0];
   await showTask(first.task);

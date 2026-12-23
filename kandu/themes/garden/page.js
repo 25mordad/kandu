@@ -104,7 +104,7 @@ const held = make(`<div hidden></div>`);  // the page's own buttons that the men
 for (const id of ["stop", "reload", "wake", "restart", "telegram", "calm", "pulse"]) held.append($(id));
 document.body.append(held);
 const sessionsBar = make(`<span class="session-bar"></span>`);
-sessionsBar.append($("didbanbox"), $("zanbourdarbox"));
+sessionsBar.append($("didbanbox"), $("zanbourdarbox"), make(`<button class="session-button" data-open="sessions" aria-expanded="false"></button>`));  // the button stands for both on a phone
 const tools = make(`<span class="tools-bar"><span class="versions"><button class="version-button" data-open="version" aria-expanded="false"></button><button class="gap-button" data-open="version" hidden></button></span>
   <button class="claude-button" data-open="claude" aria-expanded="false"></button>
   <span class="tool-group"><button class="tool" data-mode-switch></button><button class="tool" data-open="menu" aria-expanded="false">${icon("more")}</button><button class="tool bell" data-open="bell" aria-expanded="false">${icon("bell")}<b hidden></b></button></span></span>`);
@@ -251,10 +251,15 @@ function atWork(s) {
     + (looking ? `<div class="at-work"><button ${looking.judging ? `data-run="${esc(looking.run_id)}"` : 'data-tab="bazras"'}>${OVERVIEW.picture("b_inspector")}<span><strong>${bdi(looking.project)}</strong><small>${t(looking.judging ? "bazras_judging" : "bazras_looking")}</small></span></button></div>` : "");
 }
 // The sessions open now, each with the way in and the way to close it.
+const sessionRow = (f, fresh = f.key) => { const kind = kindOfSession(f), about = f.task ? `${bdi(repoOf(f.task))} ${numberOf(f.task)}` : f.project ? bdi(f.project) : "";
+    return `<div class="open-session"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${t("lay_open_since")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, fresh, t("lay_open"), t("lay_open"), t("close"))}</span></div>`; };
 function drawOpenSessions() {
-  const row = f => { const kind = kindOfSession(f), about = f.task ? `${bdi(repoOf(f.task))} ${numberOf(f.task)}` : f.project ? bdi(f.project) : "";
-    return `<div class="open-session"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${t("lay_open_since")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, f.key, "", t("lay_open"), t("close"))}</span></div>`; };
-  fill(blocks.flights, BLOCKS.flights(), flights.open.filter(f => f.status !== "failed").map(row).join("") || `<p class="muted">${t("lay_no_session")}</p>`);
+  const up = ["didban", "zanbourdar"].filter(kind => flights.open.some(f => f.kind === kind && f.status === "open")), button = sessionsBar.querySelector(".session-button");
+  const sign = (up.length ? up : ["didban"]).map(kind => `<i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon("eye")}</i>`).join("");
+  if (button.drawn !== sign + root.dataset.mode) { button.drawn = sign + root.dataset.mode; button.innerHTML = sign; }
+  button.classList.toggle("open", up.length > 0);
+  button.title = [t("lay_sessions"), ...up.map(kind => sessionName[kind]())].join(" · "); button.setAttribute("aria-label", button.title);
+  fill(blocks.flights, BLOCKS.flights(), flights.open.filter(f => f.status !== "failed").map(f => sessionRow(f)).join("") || `<p class="muted">${t("lay_no_session")}</p>`);
 }
 function fill(box, title, html) {
   box.querySelector("h2").textContent = title;
@@ -293,6 +298,11 @@ const POPS = {
     return `<h2>${t("lay_claude_usage")}</h2>${windows(s).reverse().map(([key, value, limit, , name]) => `<div class="limit-row">${ring(value, limit, 58, dash(value) ? "—" : pct(value))}<div><strong>${esc(name)}</strong><small>${dash(value) ? t("lay_no_such_limit") : resets[key] ? fillIn("lay_resets", {at: when(resets[key])}) : ""}</small>
       <span>${t("limit")}<span class="stepper"><button data-limit-step="${key}:-5" aria-label="${esc(`${t("less")}: ${name}`)}"${s.limits[key] <= 5 ? " disabled" : ""}>−</button><output>${pct(s.limits[key])}</output><button data-limit-step="${key}:5" aria-label="${esc(`${t("more")}: ${name}`)}"${s.limits[key] >= 100 ? " disabled" : ""}>+</button></span></span></div></div>`).join("")}
       <p class="muted small">${t("limits_why")}</p><div class="pair"><button class="btn" data-tab="days">${t("lay_usage_detail")}</button><button class="btn" data-limits>${t("limits_title")}</button></div>`;
+  },
+  // On a phone: Didban and Zanbourdar to open and to close, and every other session that is open.
+  sessions() {
+    const live = flights.open.filter(f => f.status !== "failed"), fixed = ["didban", "zanbourdar"];
+    return `<h2>${t("lay_sessions")}</h2>${fixed.map(kind => sessionRow(live.find(f => f.kind === kind) || {kind}, kind)).join("")}${live.filter(f => !fixed.includes(f.kind)).map(f => sessionRow(f)).join("")}`;
   },
   version(s) {
     const v = s.version_badge, u = s.upstream;
@@ -589,7 +599,7 @@ function drawComb() {
   cells.style.height = `${tall}px`;
   cells.innerHTML = list.map((item, i) => {
     const [x, y] = centre(i), parts = item.project.split(/(?<=-)/), size = Math.min(10.5, 12 * (w - 12) / Math.max(...parts.map(part => wide(part, "600 12px"))));
-    const said = `${item.title}\n${item.project} ${numberOf(item.task)}${item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(locale(), {dateStyle: "medium", timeStyle: "short"})}` : ""}`;
+    const said = `${item.title}\n${item.project} ${numberOf(item.task)}${item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(dateLocale(), {dateStyle: "medium", timeStyle: "short"})}` : ""}`;
     return `<button class="cell full${item.closed_at && daysAgo(item.closed_at) ? " old" : ""}" data-review="${esc(item.task)}" title="${esc(said)}" aria-label="${esc(said)}" style="width:${w.toFixed(2)}px;height:${h.toFixed(2)}px;inset-inline-start:${(x - w / 2).toFixed(2)}px;top:${(y - h / 2).toFixed(2)}px"><b><bdi dir="ltr">#${num(Number(item.task.split("#")[1]))}</bdi></b><bdi style="font-size:${size.toFixed(1)}px">${parts.map(esc).join("<wbr>")}</bdi>${item.closed_at ? `<small class="ago">${since(item.closed_at)}</small>` : ""}</button>`;
   }).join("") + `<svg class="cell-lines" aria-hidden="true" width="${width}" height="${tall}">${lines}</svg>`;
   if (done.length > most) box.append(make(`<button class="btn wide" data-comb-all>${combAll ? t("show_less") : fillIn("lay_all_tasks", {n: num(done.length)})}</button>`));
@@ -616,6 +626,7 @@ renderFlights = function () {
   if (tab === "projects") drawProjects();
   drawSessions();
   drawOpenSessions();
+  if (open === "sessions") drawPop();
 };
 
 // ---- The projects as rows: on or off, what is open, today's tokens against the limit, its Kanduban and settings.
@@ -783,7 +794,7 @@ function drawChart() {
     return {day, parts, total: parts.reduce((sum, part) => sum + part[2], 0)};
   });
   const top = Math.max(...rows.map(row => row.total), 1), unit = 10 ** Math.floor(Math.log10(top)), step = [.25, .5, 1, 2, 2.5].map(n => n * unit).find(n => top / n <= 4) || unit * 2.5, most = Math.ceil(top / step) * step;
-  const lines = Array.from({length: Math.round(most / step) + 1}, (_, i) => i * step), date = (day, options) => new Date(day + "T12:00").toLocaleDateString(locale(), options);
+  const lines = Array.from({length: Math.round(most / step) + 1}, (_, i) => i * step), date = (day, options) => new Date(day + "T12:00").toLocaleDateString(dateLocale(), options);
   const html = cardHead(t("lay_tokens_each_day")) + `<div class="chart" role="img" aria-label="${t("lay_tokens_each_day")}"><div class="chart-lines">${lines.reverse().map(value => `<span><small>${esc(value ? tokenShort(value) : num(0))}</small></span>`).join("")}</div>
     <div class="chart-days">${rows.map(row => `<div class="chart-day" tabindex="0" title="${esc([dayName(row.day), dayUse.has(row.day) ? `${t("total")}: ${tokenLong(row.total)}` : t("lay_day_unread"), ...row.parts.filter(part => part[2]).map(part => `${part[1]}: ${tokenLong(part[2])}`)].join("\n"))}"><span class="bars">${row.parts.filter(part => part[2]).reverse().map(part => `<i style="height:${(100 * part[2] / most).toFixed(2)}%; background:var(--${part[0]})"></i>`).join("")}</span><small>${esc(date(row.day, {day: "numeric"}))}</small></div>`).join("")}</div></div>
     <div class="keys">${SERIES.map(([color, name]) => `<span><i style="background:var(--${color})"></i>${esc(name())}</span>`).join("")}</div>`;
@@ -861,7 +872,7 @@ function drawSessions() {
   const past = [...didbanPast.map(s => ({...s, kind: "didban"})), ...flights.flown].filter(s => s.started).sort((a, b) => a.started < b.started ? 1 : -1).map(s => ({...s, kind: kindOfSession(s), spent: s.tokens.input + s.tokens.output + s.tokens.cache_creation}));
   const list = allPast ? past : past.slice(0, PAST), most = Math.max(1, ...list.map(s => s.spent)), groups = [];
   for (const s of list) { const day = new Date(s.started).toDateString(); if (groups.at(-1)?.day === day) groups.at(-1).rows.push(s); else groups.push({day, rows: [s]}); }
-  const part = (iso, options) => new Date(iso).toLocaleDateString(locale(), options), heads = [t("lay_start"), t("session_title"), t("lay_result"), t("lay_length"), t("tokens")];
+  const part = (iso, options) => new Date(iso).toLocaleDateString(dateLocale(), options), heads = [t("lay_start"), t("session_title"), t("lay_result"), t("lay_length"), t("tokens")];
   const long = s => { const m = s.ended ? Math.max(1, Math.round((new Date(s.ended) - new Date(s.started)) / 6e4)) : 0; return !m ? "—" : m < 60 ? fillIn("lay_minutes", {n: num(m)}) : fillIn("lay_hours", {n: num(Math.round(m / 60))}); };
   const html = cardHead(t("lay_ended_sessions")) + (groups.map(({rows}) => `<section class="past-day"><h3><i class="day-cell">${esc(part(rows[0].started, {day: "numeric"}))}</i><span>${esc(part(rows[0].started, {month: "long"}))}${t("lay_comma")}${esc(part(rows[0].started, {weekday: "long"}))}</span><small>${fillIn(rows.length === 1 ? "lay_session_of_day" : "lay_sessions_of_day", {n: num(rows.length), tokens: tokenLong(rows.reduce((sum, s) => sum + s.spent, 0))})}</small></h3>
     <div class="past-row past-heads" aria-hidden="true">${heads.map(head => `<span>${esc(head)}</span>`).join("")}</div>${rows.map(s => { const did = didDuring(s.actions); return `<div class="past-row"><b>${esc(clock(s.started))}</b><span class="past-name"><i class="kind ${s.kind}">${s.kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[s.kind])}</i><span><strong>${esc(sessionName[s.kind]())}</strong><small dir="auto">${aboutTask(s)}${s.title ? ` ${esc(s.title)}` : ""}</small></span></span><span class="past-did">${did === "—" ? `<small>${t("lay_no_new_task")}</small>` : `<b class="${s.kind}">${esc(did)}</b>`}</span><span class="past-long">${long(s)}</span><span class="past-use" title="${esc(num(s.spent + s.tokens.cache_read))}"><b>${esc(tokenLong(s.spent))}</b><i class="line"><i class="${s.kind}" style="width:${Math.max(3, 100 * s.spent / most).toFixed(0)}%"></i></i></span></div>`; }).join("")}</section>`).join("") || `<div class="empty">${t("no_free_flights")}</div>`)

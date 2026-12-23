@@ -138,6 +138,13 @@ class RouteTest(Base):
         self.assertEqual(body["languages"]["fa"]["page"]["empty_meadow"], "مرغزار خالی است: هنوز تسکی روی هیچ بوردی نیست.")
         self.assertEqual(body["languages"]["fa"]["language"]["dir"], "rtl")
 
+    def test_every_language_is_told_the_calendar_the_install_chose(self):
+        def told():
+            return [words["language"]["calendar"] for words in self.get("/api/v1/languages")[1]["languages"].values()]
+        self.assertEqual(told(), ["language", "language"])
+        self.api.config.settings.dashboard.calendar = "gregorian"
+        self.assertEqual(told(), ["gregorian", "gregorian"])
+
     def test_an_added_file_is_served_and_opens_sessions_in_it(self):
         add_language(self)
         body = self.get("/api/v1/languages")[1]
@@ -178,7 +185,22 @@ class NumbersTest(unittest.TestCase):
                                                                          "const digits = ", "const tokenShort = "))
                                 + 'console.log(JSON.stringify([num(1234), pct(50), digits("in 12 days"), tokenShort(1200000), tokenShort(400000), tokenShort(12)]));')
         self.assertEqual(seen["en"], ["1,234", "50%", "in 12 days", "1.2M", "400K", "12"])
-        self.assertEqual(seen["fa"], ["۱٬۲۳۴", "۵۰٪", "in ۱۲ days", "۱٫۲م", "۴۰۰ه", "۱۲"])
+        self.assertEqual(seen["fa"], ["۱٬۲۳۴", "\u061c۵۰٪", "in ۱۲ days", "۱٫۲م", "۴۰۰ه", "۱۲"])
+
+
+@unittest.skipUnless(NODE, "needs node to run the page's script")
+class CalendarTest(unittest.TestCase):
+    """A day in the calendar the install chose, in both languages alike; with none chosen, in each language's own."""
+
+    def test_a_day_in_each_calendar_and_language(self):
+        script = "".join(line(PAGE, start) for start in ("const locale = ", "const dateLocale = ", "const dayName = "))
+        seen = {lang: run_js(f"let lang = {json.dumps(lang)};\n" + languages_js() + script + "const days = [];"
+                             'for (const calendar of [undefined, "language", "gregorian", "persian"]) {'
+                             ' LANGUAGES[lang].language.calendar = calendar; days.push(dayName("2026-12-23")); }'
+                             "console.log(JSON.stringify(days));") for lang in ("en", "fa")}
+        self.assertEqual(seen["en"][:3], ["23 December 2026"] * 3)
+        self.assertTrue(seen["en"][3].startswith("2 Dey 1405"), seen["en"][3])
+        self.assertEqual(seen["fa"], ["۲ دی ۱۴۰۵", "۲ دی ۱۴۰۵", "۲۳ دسامبر ۲۰۲۶", "۲ دی ۱۴۰۵"])
 
 
 @unittest.skipUnless(NODE and browser(), "needs node and a Chromium to open the page")

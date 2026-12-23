@@ -665,20 +665,23 @@ try { closed = new Set(JSON.parse(saved(CLOSED_KEY)) || []); } catch {}
 const written = () => LANGUAGES[lang]?.language || {};
 const rtl = () => written().dir === "rtl";
 const locale = () => written().locale || "en-GB";
+// A day is written in the calendar the install chose, whatever the language; with none chosen, in the language's own.
+const dateLocale = () => locale() + ({gregorian: "-u-ca-gregory", persian: "-u-ca-persian"}[written().calendar] || "");
 const t = key => TEXT[lang][key];
 const num = value => value.toLocaleString(written().numbers || "en-US");
-const pct = value => written().local_digits ? num(value) + written().percent : value + (written().percent || "%");
+// The invisible mark in front keeps the percent sign after the number, on its left, in a right-to-left language.
+const pct = value => written().local_digits ? (rtl() ? "\u061c" : "") + num(value) + written().percent : value + (written().percent || "%");
 const faDigits = text => text.replace(/\d/g, d => num(Number(d)));
 const digits = text => written().local_digits ? faDigits(String(text)) : String(text);
 const short = value => new Intl.NumberFormat(locale(), {notation: "compact", maximumFractionDigits: 1}).format(value);
 // Tokens in short: 1.2M, 4M, 400K; in another language the same with its own marks for million and thousand, and in
 // its own digits where its file says so.
 const tokenShort = value => { const [size, letter] = value >= 999950 ? [1e6, written().million] : value >= 1000 ? [1e3, written().thousand] : [1, ""]; return num(Math.round(value / size * 10) / 10) + letter; };
-const when = iso => new Date(iso).toLocaleString(locale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
+const when = iso => new Date(iso).toLocaleString(dateLocale(), {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"});
 const clock = iso => new Date(iso).toLocaleTimeString(locale(), {hour: "2-digit", minute: "2-digit"});
 // While GitHub refuses Kandu for a rate limit, the header says so and when Kandu calls it again.
 const githubRefused = s => s?.github_refused ? t("github_refused").replace("{at}", clock(s.github_refused.at)) : "";
-const dayName = day => new Date(day + "T12:00").toLocaleDateString(locale(), {year: "numeric", month: "long", day: "numeric"});
+const dayName = day => new Date(day + "T12:00").toLocaleDateString(dateLocale(), {year: "numeric", month: "long", day: "numeric"});
 const bdi = text => `<bdi>${esc(text)}</bdi>`;
 // Isolated, so `#` stays before its number inside right-to-left text.
 const numberOf = task => `\u2066#${num(Number(task.split("#")[1]))}\u2069`;
@@ -995,7 +998,7 @@ function renderComb(done, days) {
   done = [...done].sort((a, b) => (b.closed_at || "").localeCompare(a.closed_at || ""));
   const free = done.length ? 0 : COMB_ROW;  // no empty cells after the full ones: they only took room
   const ago = item => item.closed_at ? `<small class="ago" dir="ltr">${hoursAgo(item.closed_at)}h ago</small>` : "";
-  const when = item => item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(locale(), {dateStyle: "medium", timeStyle: "short"})}` : "";
+  const when = item => item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(dateLocale(), {dateStyle: "medium", timeStyle: "short"})}` : "";
   const full = done.map(item => `<button class="cell full" data-review="${esc(item.task)}" title="${esc(item.title + when(item))}">${numberOf(item.task)}<small>${esc(item.project)}</small>${ago(item)}</button>`);
   const label = days ? t("done_in_hive").replace("{count}", num(done.length)).replace("{days}", num(days)) : "";
   $("comb").innerHTML = `<b>${t("hive")}${label ? ` · ${label}` : ""}</b><div class="cells">${full.join("")}${'<span class="cell"></span>'.repeat(free)}</div>`;
@@ -1772,7 +1775,7 @@ async function changeWeeklyPace(box) {
 // after the whole config passes its check; a refused one shows the check's message and the field goes back.
 // `permissions`, `brain.*` and secrets are not here, and the API refuses them.
 const INSTALL_GROUPS = [
-  ["ins_group_look", ["dashboard.theme", "language"]],
+  ["ins_group_look", ["dashboard.theme", "language", "dashboard.calendar"]],
   ["ins_group_notify", ["notify.language", "notify.adapter", "notify.digest_at"]],
   ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
   ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.effort.worker", "claude.effort.reviewer", "claude.effort.splitter", "claude.effort.live_check", "claude.effort.queen", "claude.effort.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
@@ -1830,7 +1833,7 @@ function installField(key, ins) {
     control = `<select data-install="${name}" aria-label="${label}">${field.choices.map(c => `<option value="${esc(c)}"${c === value ? " selected" : ""}>${esc(shown(c))}</option>`).join("")}</select>${broken}`;
   } else if (field.kind === "choice") {
     const choices = field.choices.includes(value ?? "") ? field.choices : [value ?? "", ...field.choices];
-    control = `<select data-install="${name}" aria-label="${label}">${choices.map(c => `<option value="${esc(c)}"${c === (value ?? "") ? " selected" : ""}>${esc(c || t("ins_default"))}</option>`).join("")}</select>`;
+    control = `<select data-install="${name}" aria-label="${label}">${choices.map(c => `<option value="${esc(c)}"${c === (value ?? "") ? " selected" : ""}>${esc(c ? t(`${insWord(key)}_${c}`) || c : t("ins_default"))}</option>`).join("")}</select>`;
   } else if (field.kind === "model") {
     const beside = key.replace(".models.", ".effort.");
     control = modelField(name, label, value ?? "", field, {name: esc(beside), label: esc(t(insWord(beside))), choices: ins.fields[beside].choices, value: ins.values[beside] ?? ""});
@@ -1867,7 +1870,7 @@ async function changeInstall(control, key, values) {
   if (ok) {
     toast(t(answer.restart?.length ? "ins_saved_restart" : "ins_saved"));
     if (lastState) lastState.install_settings = answer.install_settings;
-    if (key === "dashboard.theme") return location.reload();  // The theme's words, colours and picture load with the page.
+    if (["dashboard.theme", "dashboard.calendar"].includes(key)) return location.reload();  // They load with the page: the theme's words, colours and picture, and how a date is written.
   }
   control.disabled = false;
   renderSettings.key = null;  // Whatever the answer, the card shows what the file holds.
@@ -2446,7 +2449,7 @@ function keptLines(kept) {
 function testsView(task, pr) {
   const tests = pr.tests;
   if (!tests?.failed) return "";
-  const when = tests.last_run ? ` ${t("tests_last_run")}: ${esc(new Date(tests.last_run).toLocaleString(lang))}.` : "";
+  const when = tests.last_run ? ` ${t("tests_last_run")}: ${esc(new Date(tests.last_run).toLocaleString(dateLocale()))}.` : "";
   const control = tests.can_test_again ? `<button class="btn" data-test-again="${esc(task)}" data-head="${esc(pr.head_sha)}">${t("test_again")}</button>` : tests.asked ? ` ${t("tests_asked")}` : "";
   return `<p class="muted">${t("tests_waiting")}${when}</p>${control}`;
 }
