@@ -151,6 +151,7 @@ class ThemeCardTest(Base):
                   "let insOwners = null, insAsking = false;\n"
                   + page.split("const INSTALL_GROUPS = ", 1)[1].split("];\n", 1)[0].join(["const INSTALL_GROUPS = ", "];\n"])
                   + "const insWord = key => \"ins_\" + key.replaceAll(\".\", \"_\");\n"
+                  + function("modelTitle") + function("menuOption") + function("styledMenu") + function("modelField") + function("modelsNote")
                   + function("installField") + function("installHtml")
                   + f"console.log(installHtml({json.dumps(self.state()['install_settings'])}));\n")
         done = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, timeout=30)

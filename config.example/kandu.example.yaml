@@ -36,6 +36,8 @@ claude:
                                # A project's own `models` in projects.yaml wins for its runs, except the queen's
     splitter: claude-sonnet-5-5
     live_check: claude-sonnet-5-5
+  # effort:                    # optional; the same roles, each low, medium, high, xhigh or max. A role not named runs at
+  #   reviewer: high           # its model's own effort. It counts for every project, whichever model the role runs on
 
 github:
   account: your-github-login

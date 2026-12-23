@@ -277,6 +277,31 @@ dialog::backdrop { background:#0000006b; backdrop-filter:blur(2px); }
 #installsettings .set-group h3 { padding-top:10px; }
 #installsettings .set-field { padding:6px 0; }
 #installsettings .set-label { font-size:13px; }
+/* A role's model and its effort: the menus look like the page, where the browser can style one. */
+.model-pair { display:flex; gap:8px; flex:0 1 400px; min-width:0; }
+.model-pair > * { flex:2 1 0; width:0; } .model-pair > :last-child { flex-grow:1.55; }
+.model-heads { align-self:flex-end; font-size:13px; color:var(--muted); } .model-heads span { padding-inline-start:12px; }
+@media (max-width:700px) { .model-pair { flex-basis:100%; } .model-pair > :last-child { flex-grow:2; } .model-pair select { padding-inline:10px; } }
+@supports (appearance: base-select) {
+  .model-menu, .model-menu::picker(select) { appearance:base-select; }
+  .model-menu { display:flex; align-items:center; gap:6px; cursor:pointer; }
+  .model-menu:hover { background:var(--sunken); }
+  .model-menu > button { flex:1; min-width:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:start; pointer-events:none; }
+  .model-menu selectedcontent { overflow:hidden; white-space:nowrap; }
+  .model-menu selectedcontent, .model-menu option { display:flex; align-items:baseline; gap:8px; }
+  .model-menu i { display:none; }
+  .model-menu small { color:var(--muted); font-size:13px; }
+  .model-menu::picker-icon { content:""; flex:none; width:7px; height:7px; margin-block-end:3px; border:solid var(--muted); border-width:0 1.7px 1.7px 0; rotate:45deg; transition:rotate .15s; }
+  .model-menu:open::picker-icon { rotate:225deg; margin-block-end:-3px; }
+  .model-menu::picker(select) { min-width:anchor-size(width); margin-block:6px; padding:6px; border:1px solid var(--line2, var(--line)); border-radius:14px; background:var(--surface); color:var(--ink); box-shadow:0 12px 32px #00000059; }
+  .model-menu option { min-height:38px; padding:6px 10px; border-radius:9px; align-items:center; outline:0; }
+  .model-menu option small { margin-inline-start:auto; }
+  .model-menu option:is(:hover, :focus-visible) { background:var(--sunken); }
+  .model-menu option:checked { font-weight:650; }
+  .model-menu option::checkmark { content:"✓"; order:9; width:14px; color:var(--pri2, var(--honey)); }
+  .model-menu option:not(:checked)::checkmark { visibility:hidden; }
+  .model-menu hr { margin:6px 4px; border:0; border-top:1px solid var(--line); }
+}
 #installsettings input[type=text], #installsettings input[type=number] { width:11em; min-height:30px; padding:2px 8px; font:13px var(--sans); }
 .ins-restart { color:var(--accent); }
 .ins-owners { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:center; }
@@ -1716,7 +1741,7 @@ const INSTALL_GROUPS = [
   ["ins_group_look", ["dashboard.theme", "language"]],
   ["ins_group_notify", ["notify.language", "notify.adapter", "notify.digest_at"]],
   ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
-  ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
+  ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.effort.worker", "claude.effort.reviewer", "claude.effort.splitter", "claude.effort.live_check", "claude.effort.queen", "claude.effort.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
   ["ins_group_queen", ["supervisor.queen", "supervisor.queen_max_retries", "supervisor.queen_daily_token_limit"]],
   ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "supervisor.back_to_back", "bazras.at", "watchdog.enabled"]],
   ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project", "upstream.release_fixes"]],
@@ -1727,6 +1752,34 @@ const INSTALL_GROUPS = [
 let insOwners = null;  // the owners GitHub listed, once "Choose from GitHub" asked
 let insAsking = false;  // turning "merge by itself, by default" on waits for the user's yes; turning it off asks nothing
 const insWord = key => "ins_" + key.replaceAll(".", "_");
+// "claude-opus-5-6" reads as "Opus 5.6"; a name of another shape stays as it is.
+function modelTitle(id) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?$/.exec(id || "");
+  return m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}` : id || "";
+}
+// One choice of a menu, with a quiet note beside it.
+function menuOption(v, text, note, value) {
+  return `<option value="${esc(v)}"${v === value ? " selected" : ""}><span>${esc(text)}</span>${note ? `<i> · </i><small>${esc(note)}</small>` : ""}</option>`;
+}
+function styledMenu(name, label, options) {
+  return `<select class="model-menu" data-install="${name}" aria-label="${label}"><button><selectedcontent></selectedcontent></button>${options}</select>`;
+}
+// A role's model, from a menu: the default, or the newest model of a family, each with its version today. An exact
+// version set in the file stays in the menu as a fixed one. Beside it the effort, whose default is the chosen model's
+// own. A browser without styled menus shows each choice as text.
+function modelField(name, label, value, field, effort) {
+  const family = c => c[0].toUpperCase() + c.slice(1), version = c => modelTitle(field.names[c]).replace(family(c) + " ", "");
+  const models = menuOption("", t("ins_model_default"), modelTitle(field.default), value) + "<hr>" + field.choices.map(c => menuOption(c, family(c), version(c), value)).join("")
+    + (value && !field.choices.includes(value) ? "<hr>" + menuOption(value, modelTitle(value), t("ins_model_fixed"), value) : "");
+  const own = field.efforts[value], efforts = menuOption("", t("ins_model_default"), own ? t("ins_effort_" + own) : "", effort.value) + "<hr>"
+    + effort.choices.map(c => menuOption(c, t("ins_effort_" + c), "", effort.value)).join("");
+  return `<div class="model-pair">${styledMenu(name, label, models)}${styledMenu(effort.name, effort.label, efforts)}</div>`;
+}
+// Above the roles: what the default is, and what a choice does.
+function modelsNote(field) {
+  return `<div class="set-field models-note"><div class="set-label"><span>${esc(t("ins_models"))}</span><small>${esc(field.default ? fillIn(field.efforts[""] ? "ins_models_default_effort" : "ins_models_default", {model: modelTitle(field.default), effort: t("ins_effort_" + field.efforts[""])}) : t("ins_models_default_unknown"))} ${esc(t("ins_models_hint"))}</small></div>
+    <div class="model-pair model-heads" aria-hidden="true"><span>${esc(t("ins_model"))}</span><span>${esc(t("ins_effort"))}</span></div></div>`;
+}
 function installField(key, ins) {
   const field = ins.fields[key], value = ins.values[key], name = esc(key), label = esc(t(insWord(key)));
   let control;
@@ -1744,12 +1797,15 @@ function installField(key, ins) {
   } else if (field.kind === "choice") {
     const choices = field.choices.includes(value ?? "") ? field.choices : [value ?? "", ...field.choices];
     control = `<select data-install="${name}" aria-label="${label}">${choices.map(c => `<option value="${esc(c)}"${c === (value ?? "") ? " selected" : ""}>${esc(c || t("ins_default"))}</option>`).join("")}</select>`;
+  } else if (field.kind === "model") {
+    const beside = key.replace(".models.", ".effort.");
+    control = modelField(name, label, value ?? "", field, {name: esc(beside), label: esc(t(insWord(beside))), choices: ins.fields[beside].choices, value: ins.values[beside] ?? ""});
   } else if (field.kind === "logins") {
     const all = [...new Set([...(insOwners || []), ...value])];
     control = `<div class="ins-owners">${all.map(o => `<label><input type="checkbox" data-install-owner="${esc(o)}"${value.includes(o) ? " checked" : ""}> <bdi dir="ltr">${esc(o)}</bdi></label>`).join("")}
       <button type="button" class="btn small" data-install-owners title="${esc(t("ins_owners_find_hint"))}">${esc(t("ins_owners_find"))}</button></div>`;
   } else {
-    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" || field.kind === "model" ? t("ins_default") : field.kind === "clock_off" ? t("ins_off") : "")}" data-install="${name}" aria-label="${label}">`;
+    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" ? t("ins_default") : field.kind === "clock_off" ? t("ins_off") : "")}" data-install="${name}" aria-label="${label}">`;
   }
   const restart = ins.restart.includes(key) ? `<small class="ins-restart">${esc(t("ins_restart"))}</small>` : "";
   const ask = key === "supervisor.auto_merge" && insAsking ? `<div class="sheet-note tone-amber">${esc(t("ins_merge_ask"))}</div>
@@ -1758,7 +1814,7 @@ function installField(key, ins) {
 }
 function installHtml(ins) {
   if (!ins) return "";
-  const groups = INSTALL_GROUPS.map(([group, keys]) => `<div class="set-group"><h3>${esc(t(group))}</h3>${keys.filter(k => k in ins.fields).map(k => installField(k, ins)).join("")}</div>`);
+  const groups = INSTALL_GROUPS.map(([group, keys]) => `<div class="set-group"><h3>${esc(t(group))}</h3>${keys.includes("claude.models.worker") ? modelsNote(ins.fields["claude.models.worker"]) : ""}${keys.filter(k => k in ins.fields && ins.fields[k].kind !== "effort").map(k => installField(k, ins)).join("")}</div>`);
   return `<h2 class="card-title" title="${esc(t("ins_about"))}">${t("ins_title")} <span class="info" data-hint="ins_about">ⓘ</span></h2><div class="set-groups">${groups.join("")}</div>`;
 }
 // Sends one option, as a form, so a list goes as one value per item; the answer redraws the card.

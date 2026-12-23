@@ -777,7 +777,8 @@ class Supervisor:
         stop_one = self.store.worker_stop_file(run_id)
         result = self.runner.run_agent(task.project.machine, cwd, prompt, allowed, denied, run_id,
                                        lambda: self._hard_stop() or stop_one.exists(), self._model(role, task.project), tokens,
-                                       schema, resume, tools=READ_ROLES.get(role, WORK_TOOLS))
+                                       schema, resume, tools=READ_ROLES.get(role, WORK_TOOLS),
+                                       effort=self.config.effort_for(role))
         self.store.record("run_finished", task=task.key, project=task.project.name, run_id=run_id, role=role,
                           models=result.models, duration_ms=result.duration_ms, is_error=result.is_error)
         if stop_one.exists():
@@ -2445,7 +2446,8 @@ class Supervisor:
         try:
             result = self.runner.run_agent(self.config.settings.brain.machine, str(ROOT), prompt, allowed, denied,
                                            run_id, self._hard_stop, self._model("queen"),
-                                           schema=agents.QUEEN_SCHEMA, tools=NO_TOOLS, persist=False)
+                                           schema=agents.QUEEN_SCHEMA, tools=NO_TOOLS, persist=False,
+                                           effort=self.config.effort_for("queen"))
         finally:
             self.queen_run = None
             self._snapshot("awake")

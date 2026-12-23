@@ -199,6 +199,14 @@ class ConfigTest(unittest.TestCase):
         self.edit("kandu.yaml", lambda d: d["claude"].update(models={"worker": "--dangerously-skip-permissions"}))
         self.assertIn("claude.models.worker: not a model name", self.problems())
 
+    def test_an_effort_is_chosen_per_role_from_the_known_levels(self):
+        self.assertIsNone(load_config(self.local).effort_for("worker"))
+        self.edit("kandu.yaml", lambda d: d["claude"].update(effort={"worker": "high"}))
+        self.assertEqual(load_config(self.local).effort_for("worker"), "high")
+        self.edit("kandu.yaml", lambda d: d["claude"].update(effort={"worker": "--huge", "wroker": "high"}))
+        self.assertIn("claude.effort.worker: must be one of", self.problems())
+        self.assertIn("claude.effort: must be one of", self.problems())
+
     def test_a_projects_own_model_wins_then_the_global_one_then_claudes_default(self):
         self.edit("kandu.yaml", lambda d: d["claude"].update(models={"worker": "global-worker", "queen": "global-queen"}))
         self.edit("projects.yaml", lambda d: (d["projects"][0].update(models={"worker": "own-worker", "reviewer": "own-reviewer"}),
