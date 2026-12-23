@@ -304,7 +304,8 @@ def _default_branch(host, copy):
 
 
 def look_at_repo(runner, project, repo, now, logs_dir, run_id):
-    """Returns (findings, Kandu's commits, the checkout) for one repo, on its default branch."""
+    """Returns (findings, Kandu's commits, the checkout, trouble) for one repo, on its default branch. Tests or a
+    check that could not run are trouble: what the rest of the look found stands."""
     host = runner.hosts[project.machine]
     copy = host.absolute(repo_path(project, repo))
     base = _default_branch(host, copy)
@@ -317,19 +318,28 @@ def look_at_repo(runner, project, repo, now, logs_dir, run_id):
     is_kandu = lambda sha: bool(KANDU_RUN.search(host.run(["git", "show", "-s", "--format=%B", sha], cwd=cwd).stdout))
     findings, mine = commit_findings(parse_log(log), now, project.inspect.ignore, is_kandu)
     label = f" in {repo}" if len(project.repos) > 1 else ""
+    trouble = []
     if project.inspect.tests:
         name = f"{run_id}-tests-{repo.split('/')[1]}"
-        code = runner.run_test(project, cwd, name)
+        code = 0
+        try:
+            code = runner.run_test(project, cwd, name)
+        except RunnerError as e:
+            trouble.append(f"{repo}: the tests: {e}")
         if code != 0:
             findings.append(Finding("tests", f"The tests fail on {base}{label} (exit {code}).",
                                     _tail(Path(logs_dir) / f"{name}.log")))
     for i, command in enumerate(project.inspect.checks):
         name = f"{run_id}-check-{i}"
-        code = runner.run_command(project, cwd, command, name)
+        code = 0
+        try:
+            code = runner.run_command(project, cwd, command, name)
+        except RunnerError as e:
+            trouble.append(f"{repo}: the check `{command}`: {e}")
         if code != 0:
             findings.append(Finding("check", f"The check `{command}`{label} exited {code}.",
                                     _tail(Path(logs_dir) / f"{name}.log")))
-    return findings, mine, cwd
+    return findings, mine, cwd, trouble
 
 
 def _reported_file(project, local_dir):
@@ -369,13 +379,14 @@ def look(runner, project, now, logs_dir, run_id, local_dir=None, projects=()):
     cwd = None
     for repo in project.repos:
         try:
-            findings, mine, checkout = look_at_repo(runner, project, repo, now, logs_dir, run_id)
+            findings, mine, checkout, trouble = look_at_repo(runner, project, repo, now, logs_dir, run_id)
         except RunnerError as e:
             result.trouble.append(f"{repo}: {e}")
             continue
         cwd = cwd or checkout
         result.findings += findings
         result.kandu_commits += mine
+        result.trouble += trouble
     for unit in project.inspect.units:
         try:
             result.findings += unit_findings(host, unit)
