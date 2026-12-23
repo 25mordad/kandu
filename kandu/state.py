@@ -163,8 +163,8 @@ EVENT_FIELDS = {
     "upgrade_read": ("version",),  # the user marked the upgrade notice as read, up to this version
 }
 # Fields an event holds only when they say something; readers use `.get`.
-OPTIONAL_FIELDS = {"queen_decided": ("bring_base",), "decision": ("used", "limit"),
-                   "project_paused": ("by", "why", "until")}  # an `over_budget`: its tokens
+OPTIONAL_FIELDS = {"queen_decided": ("bring_base",), "decision": ("used", "limit"),  # an `over_budget`: its tokens
+                   "project_paused": ("by", "why", "until")}
 # Each setting a project may have in the dashboard's settings section, with its values. One there wins over the registry.
 PROJECT_SETTINGS = {"split_approval": SPLIT_APPROVALS, "queen_answers_one_way": (True, False),
                     "watch_main": (True, False)}
