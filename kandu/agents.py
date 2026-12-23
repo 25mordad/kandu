@@ -11,6 +11,7 @@ from pathlib import Path
 from . import queen, reference, sizing
 from .config import BOARD_FIELDS, DEFAULT_LOCAL_DIR
 from .review import CODE_FENCE, Contradiction
+from .tasks import required_sections
 
 PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 # The one command an agent runs to read an issue or a PR: it prints it from Kandu's copy (DESIGN §3), from any folder.
@@ -393,6 +394,8 @@ def queen_prompt(events, projects, steps, step_limit, language, today, debts=(),
     facts = [f"- Today: {today}", f"- Language of the brief: {language}",
              f"- Each of {', '.join(f'`{a}`' for a in queen.LIMITED)} "
              f"may be taken {step_limit} times per task",
+             f"- The sections a new task's body must have, each under its `## ` heading: "
+             + ", ".join(f"`{s}`" for s in required_sections()),
              f"- `drop_blocker` is {'on' if drop_blockers else 'off: code refuses it, so do not use it'}"]
     compact = lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":"))  # she reads it as well
     parts = [_read("queen.md"), "## This look", *facts, "## Projects", "```json",

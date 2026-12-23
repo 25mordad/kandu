@@ -628,6 +628,58 @@ class QueenStepsTest(Base):
         self.assertIn("misses", refused[0])
         self.assertEqual(self.github.created, [])
 
+    def unfit(self, **more):
+        """A new task whose body names the user's check `## Your check`, as she wrote it with no sections named to her."""
+        body = "\n\n".join(f"## {s}\n- [ ] text" for s in tasks.required_sections()).replace("How to test", "Your check")
+        return self.step("new_task", title="Check it live", body=body, priority="Low", kind="Chore", size="Small", **more)
+
+    def test_a_refused_new_task_reaches_her_next_look_and_a_second_stops_the_task(self):
+        self.github.set_status(self.config.projects[0].board, self.github.items[0].url, "Blocked")
+        why = "the issue misses: How to test"
+        self.sup._finish_look("q-1", "The check is moved.", [self.unfit()], queen.all_events(self.store), [], [], [])
+        brief = self.events("queen_finished")[-1]["brief"]
+        self.assertEqual(brief, f"Refused, so not done: new_task of {KEY}: {why}\nThe check is moved.")
+        events = queen.all_events(self.store)
+        self.assertEqual(queen.steps_on(events, [KEY]), {KEY: [{"action": "new_task", "refused": why}]})
+        before, news = queen.since_last_look(self.store)
+        self.assertEqual(queen.in_full(before, news, [KEY], self.store.today()), {KEY})  # with its texts, not as one line
+        self.assertTrue(queen.worth_a_look(before, news, [], self.store.today()))  # nobody else hears of it
+        self.assertIsNone(self.store.last_event("loop_stopped"))
+        self.sup._finish_look("q-2", "The check is moved.", [self.unfit()], events, [], [], [])
+        self.assertEqual(self.store.last_event("loop_stopped", task=KEY)["reason"], f"her new_task was refused twice: {why}")
+        self.assertFalse(queen.worth_a_look(*queen.since_last_look(self.store), [], self.store.today()))
+        self.sup._carry_out([self.unfit()], queen.all_events(self.store))
+        self.assertEqual((len(self.events("loop_stopped")), len(self.events("queen_refused"))), (1, 2))
+        self.assertEqual(self.github.created, [])
+
+    def test_a_refusal_wakes_her_once_a_day_and_not_when_she_took_another_step(self):
+        self.sup._finish_look("q-1", "b", [self.unfit(), self.step("ask_user")], [], [], [], [])
+        self.assertFalse(queen.worth_a_look(*queen.since_last_look(self.store), [], self.store.today()))
+        self.sup._finish_look("q-2", "b", [self.step("rework")], queen.all_events(self.store), [], [], [])
+        self.assertEqual(len(self.events("queen_refused")), 2)
+        self.assertFalse(queen.worth_a_look(*queen.since_last_look(self.store), [], self.store.today()))
+
+    def test_a_refusal_never_stops_a_task_that_is_not_stopped(self):
+        self.github.set_status(self.config.projects[0].board, self.github.items[0].url, "In progress")
+        for _ in range(3):
+            self.sup._carry_out([self.unfit(), self.step("release")], queen.all_events(self.store))
+        self.assertEqual([e["action"] for e in self.events("queen_refused")], ["new_task", "release"])  # each once
+        self.assertEqual((self.events("loop_stopped"), self.github.status(1)), ([], "In progress"))
+
+    def test_an_error_of_github_stops_no_task(self):
+        self.github.set_status(self.config.projects[0].board, self.github.items[0].url, "Blocked")
+        with mock.patch("kandu.supervisor.tasks.create_task", side_effect=GitHubError("HTTP 502")):
+            for _ in range(3):
+                refused, _ = self.sup._carry_out([self.unfit()], queen.all_events(self.store))
+        self.assertIn("GitHub did not take it: HTTP 502", refused[0])
+        self.assertEqual((len(self.events("queen_refused")), self.events("loop_stopped")), (1, []))
+
+    def test_a_refusal_before_the_same_step_was_taken_does_not_count(self):
+        events = [{"type": "queen_refused", "task": KEY, "action": "new_task", "head_sha": None, "reason": "r"}]
+        self.assertTrue(queen.refused_before(events, KEY, "new_task", "r"))
+        for after in ({"type": "queen_decided", "task": KEY, "action": "new_task"}, {"type": "question_answered", "task": KEY}):
+            self.assertFalse(queen.refused_before(events + [after], KEY, "new_task", "r"))
+
     def test_a_merge_order_waits_on_another_task(self):
         self.config.settings.supervisor.queen_max_retries = 3
         self.github.add(2)
@@ -6236,7 +6288,7 @@ class DeferCriterionTest(Base):
         self.runner.steps = [json.dumps(reply)]
         self.cycle()
         brief = self.events("queen_finished")[-1]["brief"]
-        self.assertIn(f"Refused: defer_criterion of {KEY}: {REPO}#5 does not wait on {KEY}", brief)
+        self.assertIn(f"Refused, so not done: defer_criterion of {KEY}: {REPO}#5 does not wait on {KEY}", brief)
 
     def test_a_move_cut_off_after_its_first_edit_is_finished_by_the_next_cycle_and_never_moved_twice(self):
         edit = self.github.edit_issue

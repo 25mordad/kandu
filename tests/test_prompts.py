@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-from kandu import agents, queen
+from kandu import agents, queen, tasks
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPTS = ROOT / "prompts"
@@ -63,6 +63,15 @@ class TemplatesTest(unittest.TestCase):
         text = (PROMPTS / "to-spec.md").read_text(encoding="utf-8")
         self.assertIn("the map holds the user's yes to a chain with an open task that changes the same code", text)
         self.assertIn("Only a ✅ chain names an open task: you propose none here.", text)
+
+    def test_the_queen_is_told_every_section_a_new_task_must_have(self):
+        line = next(each for each in agents.queen_prompt([], [], {}, 3, "en", "2026-12-23").splitlines()
+                    if each.startswith("- The sections a new task's body must have"))
+        self.assertEqual(re.findall(r"`([^`]+)`", line.partition("heading: ")[2]), tasks.required_sections())
+        text = (PROMPTS / "queen.md").read_text(encoding="utf-8")
+        self.assertIn('every section "This look" names', text)
+        self.assertIn("goes under `## How to test`", text)
+        self.assertIn("never say that one is done", text)
 
     def test_the_queen_does_not_guess_overlap(self):
         self.assertNotIn("same code", (PROMPTS / "queen.md").read_text(encoding="utf-8"))

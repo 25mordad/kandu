@@ -112,7 +112,7 @@ EVENT_FIELDS = {
     "queen_step_done": TASK_FIELDS + ("action", "decided", "result", "summary", "head_sha", "run_id"),
     "queen_opened": TASK_FIELDS + ("url",),
     "loop_stopped": TASK_FIELDS + ("action", "reason"),
-    "queen_refused": TASK_FIELDS + ("action", "head_sha", "reason"),  # code refused her yes to a head
+    "queen_refused": TASK_FIELDS + ("action", "head_sha", "reason"),  # code refused her decision; head_sha is null but for an approve
     "backup_made": ("copy", "files", "removed"),
     "backup_failed": ("reason",),
     "backup_changed": ("enabled", "at", "destination", "keep"),

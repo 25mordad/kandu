@@ -12,7 +12,8 @@ cannot merge, deploy or pass a lock: the merge gate still decides.
 
 The loop guard is in code: each of her steps on one task has a limit. A step
 past it stops the task in `Blocked` and tells the user, and she takes no step on
-that task again until the user has acted on it. A task she asked the user
+that task again until the user has acted on it. A step refused twice for the same
+reason on a stopped task stops it the same way. A task she asked the user
 about is not hers to judge again until something new happens on it.
 """
 import json
@@ -102,12 +103,15 @@ def worth_a_look(before, news, backlog, today, paused_repos=(), by_hand=(), spli
     """`backlog` holds the Backlog tasks nothing blocks. She sees the same list only once a day.
 
     Pausing a project takes its tasks off the list, which is no reason to wake her.
-    A note she left unparked also gets one look a day.
+    A note she left unparked also gets one look a day. A step code refused, on a task she did nothing else on, wakes
+    her once that day: nothing else may happen on the task, and nobody would hear that the step was not taken.
     `by_hand` holds the open by-hand tasks: one she has not seen wakes her once, so her brief can name it.
     `splits` names each split proposal she may accept, by task and version: one she has not seen wakes her once, and
     one she left wakes her again only once it changes.
     """
     if any(_is_news(event, before) for event in news):
+        return True
+    if first_refusals(before + news, today):
         return True
     looks = [e for e in before if e["type"] == "queen_finished"]
     for name, now in (("by_hand", by_hand), ("splits", splits)):
@@ -162,6 +166,21 @@ def asked(events, today):
     return {task: e for task, e in open_asks(events).items() if e.get("ts", today).startswith(today)}
 
 
+def _since_the_look_before(events):
+    """Everything since the look before her last one ended: what her last look did, and what came after it."""
+    looks = [i for i, e in enumerate(events) if e["type"] == "queen_finished"]
+    return events[looks[-2] + 1:] if len(looks) > 1 else events
+
+
+def first_refusals(events, today):
+    """The tasks a step of her last look was refused on, for the first time today, with nothing taken on them since."""
+    refused = [e for e in events if e["type"] == "queen_refused" and e["action"] in LIMITED
+               and e.get("ts", today).startswith(today)]
+    done = {e.get("task") for e in _since_the_look_before(events) if e["type"] in ("queen_decided", "loop_stopped")}
+    return {e["task"] for e in _since_the_look_before(events) if e in refused
+            and sum(1 for r in refused if r["task"] == e["task"]) == 1} - done
+
+
 def stopped_tasks(news, waiting):
     """The tasks she must see through: each that stopped since her last look, and each that waits."""
     return sorted({e["task"] for e in news if e["type"] == "task_finished" and e["outcome"] in NEEDS_A_LOOK}
@@ -170,8 +189,8 @@ def stopped_tasks(news, waiting):
 
 def in_full(before, news, stopped, today, project_of=None):
     """The stopped or waiting tasks whose issue, PR and last run she is given in full: each with news since her last
-    look that read them, and all of them in her first look of the day. Every other one she saw in full earlier today
-    and nothing has happened to it since; it costs her prompt one line. Without this each look sent every waiting
+    look that read them or a decision that look had refused, and all of them in her first look of the day. Every other
+    one she saw in full earlier today and nothing has happened to it since; it costs her prompt one line. Without this each look sent every waiting
     task's texts again, which was most of what she cost.
 
     A look that could not finish read nothing, so it does not count. News of a project with no task, such as a
@@ -182,7 +201,8 @@ def in_full(before, news, stopped, today, project_of=None):
     if not looks or not events[looks[-1]]["ts"].startswith(today):
         return set(stopped)
     since = events[looks[-1] + 1:]
-    moved = {e.get("task") for e in since}
+    moved = {e.get("task") for e in since} | {e["task"] for e in _since_the_look_before(events)
+                                              if e["type"] == "queen_refused"}
     projects = {e["project"] for e in since
                 if e.get("project") and not e.get("task") and e["type"] not in TASKLESS_NOISE}
     project_of = project_of or {}
@@ -249,18 +269,25 @@ def retries_used(events, task):
     return steps_used(events, task, "retry")
 
 
-def refused_before(events, task, head, reason):
-    """True when code already refused her yes to this head for this reason, since it last stopped the task."""
-    return any(e["type"] == "queen_refused" and e["task"] == task and e["head_sha"] == head and e["reason"] == reason
-               for e in _since_loop_stop(events, task))
+def refused_before(events, task, action, reason, head=None):
+    """True when code already refused her this decision for this reason, since it last stopped the task, took the same
+    step of hers, or the user answered on it. `head` is the PR's head an `approve` was for."""
+    for e in reversed(_since_loop_stop(events, task)):
+        if e.get("task") != task:
+            continue
+        if e["type"] == "queen_refused" and (e["action"], e["head_sha"], e["reason"]) == (action, head, reason):
+            return True
+        if head is None and (e["type"] in USER_ANSWERS or e["type"] == "queen_decided" and e["action"] == action):
+            return False
+    return False
 
 
 def steps_on(events, tasks):
-    """What she already did on each task, so she can see herself going round: her limited steps, and each yes code
-    refused, with why."""
+    """What she already did on each task, so she can see herself going round: her limited steps, and each decision
+    code refused, with why."""
     def step(e):
         if e["type"] == "queen_refused":
-            return {"action": e["action"], "head_sha": e["head_sha"], "refused": e["reason"]}
+            return {"action": e["action"], **({"head_sha": e["head_sha"]} if e["head_sha"] else {}), "refused": e["reason"]}
         return {"action": e["action"], "note": e["note"], **({"bring_base": True} if e.get("bring_base") else {})}
     return {task: [step(e) for e in _since_loop_stop(events, task) if e.get("task") == task and (
                    e["type"] == "queen_refused" or e["type"] == "queen_decided" and e["action"] in LIMITED)]

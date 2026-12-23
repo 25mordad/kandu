@@ -58,7 +58,7 @@ state/
 | `queen_step_done` | `task`, `project`, `action`, `decided`, `result`, `summary`, `head_sha`, `run_id` |
 | `queen_opened` | `task`, `project`, `url` |
 | `loop_stopped` | `task`, `project`, `action`, `reason` |
-| `queen_refused` | `task`, `project`, `action`, `head_sha`, `reason` |
+| `queen_refused` | `task`, `project`, `action`, `head_sha`, `reason`: code refused a decision of hers. `head_sha` is the head an `approve` was for, else `null` |
 | `task_picked` | `task`, `project` |
 | `phase_changed` | `task`, `project`, `phase` |
 | `decision` | `task`, `project`, `decision`, `reason`; an `over_budget` also holds `used` and `limit`, the project's tokens of the day |
