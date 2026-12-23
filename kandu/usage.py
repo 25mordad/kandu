@@ -3,11 +3,16 @@
 Fails closed: if usage cannot be read, the caller must treat it as over the limit.
 """
 import json
+import os
 import re
+import shutil
 import subprocess
+import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 SESSION = re.compile(r"Current session:\s*(\d+)% used(.*)")
@@ -24,6 +29,103 @@ UNKNOWN_SHAPE = "usage text has an unknown shape"
 
 class UsageError(Exception):
     pass
+
+
+# The short names `claude --model` takes for the newest model of a family. Each new model moves its short name along
+# with an update of Claude Code, so a role set to one never has to be changed by hand.
+MODEL_FAMILIES = ("opus", "sonnet", "haiku", "fable")
+DEFAULT_MODEL = "default"  # what a run without `--model` gets: the `model` in the user's own Claude settings, or Claude's
+MODEL_NAMES_EVERY = 6 * 3600
+MODEL_NAMES_TICK = 60
+
+
+EFFORT = re.compile(r"(?:currently|effort level:) (low|medium|high|xhigh|max)\b", re.I)
+
+
+def model_name(short, timeout=TIMEOUT_SECONDS):
+    """The exact model `claude --model SHORT` runs on today and the effort it runs at by itself, each None when Claude
+    Code does not say.
+
+    `/effort status` is answered by Claude Code itself, so it costs no tokens; the address that leads nowhere makes
+    sure that nothing reaches Claude."""
+    command = ["claude", "-p", "--output-format", "stream-json", "--verbose", "--setting-sources", "user",
+               "--settings", '{"disableAllHooks": true}', "--strict-mcp-config", "--tools", "",
+               "--no-session-persistence", *([] if short == DEFAULT_MODEL else ["--model", short]), "/effort status"]
+    env = {**os.environ, "ANTHROPIC_BASE_URL": "http://127.0.0.1:9", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1"}
+    model = effort = None
+    try:
+        with tempfile.TemporaryDirectory() as cwd:
+            done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, env=env, cwd=cwd,
+                                  timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None, None
+    for line in done.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("subtype") == "init":
+            model = event.get("model") or None
+        elif event.get("type") == "result":
+            found = EFFORT.search(str(event.get("result")))
+            effort = found.group(1).lower() if found else None
+    return model, effort
+
+
+class ModelNames:
+    """Which exact model the default and each short name mean today, and the effort each runs at by itself, read in the
+    background. A name not read yet, or one Claude Code does not know, is left out. `also` gives more names to read: the
+    exact versions the config names."""
+
+    def __init__(self, read=model_name, also=lambda: ()):
+        self._read = read
+        self._also = also
+        self._names = {}
+        self._efforts = {}
+        self._stamp = None
+        self._at = None
+
+    def names(self):
+        return dict(self._names)
+
+    def efforts(self):
+        return dict(self._efforts)
+
+    @staticmethod
+    def stamp():
+        """Changes when Claude Code is updated or the user's Claude settings change: then every name is read again."""
+        home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+        found = []
+        for path in (shutil.which("claude"), home / "settings.json"):
+            try:
+                real = Path(path or "").resolve()
+                found.append((str(real), real.stat().st_mtime))
+            except OSError:
+                found.append(None)
+        return found
+
+    def refresh(self, clock=time.monotonic):
+        """Reads the names again when something changed or they are old; a name that cannot be read keeps its last."""
+        wanted = [DEFAULT_MODEL, *MODEL_FAMILIES, *sorted(set(self._also()) - set(MODEL_FAMILIES))]
+        stamp = [self.stamp(), wanted]
+        if stamp == self._stamp and self._at is not None and clock() - self._at < MODEL_NAMES_EVERY:
+            return
+        self._stamp, self._at = stamp, clock()
+        for short in wanted:
+            name, effort = self._read(short)
+            if name:
+                self._names = {**self._names, short: name}
+            if effort:
+                self._efforts = {**self._efforts, short: effort}
+
+    def refresh_forever(self, every=MODEL_NAMES_TICK):
+        def run():
+            while True:
+                self.refresh()
+                time.sleep(every)
+        threading.Thread(target=run, daemon=True).start()
 
 
 @dataclass

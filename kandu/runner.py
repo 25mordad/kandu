@@ -805,14 +805,14 @@ class Runner:
             pass
 
     def run_agent(self, machine, cwd, prompt, allowed, denied, run_id, should_stop, model=None, tokens=None,
-                  schema=None, resume=None, tools=WORK_TOOLS, persist=True, env=None):
+                  schema=None, resume=None, tools=WORK_TOOLS, persist=True, env=None, effort=None):
         """Runs one `claude` process to its end; `should_stop` is polled while it runs.
 
         The run is in its own scope (`Host.scoped`): when it ends, or is
         stopped, every process it started on the machine ends with it, over
         SSH too. Where the machine's option is on, the run has its own run
         temporary folder, removed when it ends. With no `model`,
-        `claude` picks its own default. `tokens` is (file, names): those
+        `claude` picks its own default, and without an `effort` the model's own. `tokens` is (file, names): those
         values alone reach this process, in its environment. If one is
         missing the run ends with an error. With a `schema`, `claude` holds the
         reply to that JSON Schema, and the text is the object it returns.
@@ -830,6 +830,7 @@ class Runner:
                    "--strict-mcp-config", "--disable-slash-commands", "--tools", ",".join(tools),
                    *([] if persist else ["--no-session-persistence"]),
                    *(["--model", model] if model else []),
+                   *(["--effort", effort] if effort else []),
                    *(["--resume", resume] if resume else []),
                    *(["--json-schema", json.dumps(schema)] if schema else []),
                    *(["--disallowedTools", *denied] if denied else [])]

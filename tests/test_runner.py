@@ -587,9 +587,9 @@ class RunnerTest(GitCase):
         self.runner.prepare_review(self.project(), "o/site", "kandu/1-a", second)
         self.assertEqual(git("rev-parse", "HEAD", cwd=directory), second)
 
-    def agent(self, should_stop=lambda: False, prompt="the prompt", model=None, schema=None):
+    def agent(self, should_stop=lambda: False, prompt="the prompt", model=None, schema=None, effort=None):
         return self.runner.run_agent("box", str(self.home), prompt, ["Read", "Bash(npm test *)"], ["Edit"], "r-1",
-                                     should_stop, model, schema=schema)
+                                     should_stop, model, schema=schema, effort=effort)
 
     def test_a_schema_is_passed_and_its_object_is_the_text(self):
         self.agent()
@@ -620,6 +620,13 @@ class RunnerTest(GitCase):
         self.agent(model="claude-sonnet-5-5")
         args = (self.home / "claude.args").read_text().splitlines()
         self.assertEqual(args[args.index("--model") + 1], "claude-sonnet-5-5")
+
+    def test_an_effort_is_passed_only_when_one_is_set(self):
+        self.agent()
+        self.assertNotIn("--effort", (self.home / "claude.args").read_text().splitlines())
+        self.agent(effort="high")
+        args = (self.home / "claude.args").read_text().splitlines()
+        self.assertEqual(args[args.index("--effort") + 1], "high")
 
     def test_agent_result_and_arguments(self):
         result = self.agent()

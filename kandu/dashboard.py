@@ -31,6 +31,7 @@ from .config import (DEFAULT_LOCAL_DIR, INSTALL_SETTINGS, NOTIFY_EVENTS, PACE_SE
 from .github import AGENT_LABEL, GitHubError, blocker_is_done, reachable_owners, task_blockers
 from .notify import notifier_for
 from . import telegram_bot
+from .usage import DEFAULT_MODEL, MODEL_FAMILIES, ModelNames
 from .usage import pace as pace_now
 from .mirror import FRESH_SECONDS, open_github
 from .runner import DEFAULT_LOGS_DIR, RunnerError
@@ -373,6 +374,7 @@ class Api:
         self.release_command = release or (lambda args: run_release(install_dir, args))
         self._release_lock = threading.Lock()  # one release at a time
         self.bot = telegram_bot.Bot(self, self._approve_from_telegram)  # it takes presses only once main() starts it
+        self.model_names = ModelNames(also=lambda: self.config.settings.claude.models.values())  # it reads nothing until main() starts it
         self.digest_adapter = None  # what sends the daily digest; None: Telegram, as the config names it
         self._config_stamp = config_stamp(local_dir)
         self._config_lock = threading.Lock()
@@ -988,11 +990,16 @@ class Api:
         """Each install-wide option the settings tab changes: its value, its kind and choices, and which take effect
         only after a restart."""
         projects = ["", *(p.name for p in self.config.projects)]
+        names, efforts = self.model_names.names(), self.model_names.efforts()
         fields = {key: {"kind": kind, "choices": list(choices)} if choices else {"kind": kind}
                   for key, (kind, choices) in INSTALL_SETTINGS.items()}
         for key, (kind, _) in INSTALL_SETTINGS.items():
             if kind == "language":  # offered as a choice of the languages Kandu has a file for
                 fields[key] = {"kind": "choice", "choices": text.languages()}
+            if kind == "model":  # offered: the default and the newest of each family, each with its exact model today
+                fields[key] = {"kind": "model", "choices": list(MODEL_FAMILIES), "default": names.get(DEFAULT_MODEL),
+                               "names": {short: names[short] for short in MODEL_FAMILIES if short in names},
+                               "efforts": {"" if short == DEFAULT_MODEL else short: effort for short, effort in efforts.items()}}
         fields["upstream.project"] = {"kind": "choice", "choices": projects}  # empty: none
         # Offered: every theme present and whole; listed: every one, a broken one with its problem (theme.py).
         fields["dashboard.theme"] = {"kind": "theme", "choices": theme.offered(self.local_dir),
@@ -2349,6 +2356,7 @@ def main():
     upstream.tick_forever(api.upstream_tick)  # does nothing while `upstream.enabled` is off; reads releases daily
     upstream.tick_forever(api.digest_tick, every=digest.TICK_SECONDS)  # the daily digest at `notify.digest_at`
     upstream.tick_forever(api.watchdog_tick, every=digest.TICK_SECONDS)  # nothing while `watchdog.enabled` is off
+    api.model_names.refresh_forever()  # which exact model each choice in the settings means; costs no tokens
     threading.Thread(target=api.bot.run_forever, daemon=True).start()  # Telegram's buttons; idle without a token
     server = ThreadingHTTPServer((bind, port), make_handler(api))
     api.store.write_dashboard_address(bind, port)  # the watchdog asks here, not a port changed since and not yet in use

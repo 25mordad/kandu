@@ -13,6 +13,7 @@ from kandu.config import load_config
 from kandu.dashboard import Api, dispatch
 from kandu.github import GitHubError, reachable_owners
 from kandu.state import StateStore
+from kandu.usage import ModelNames
 from tests.words import words
 from tests.example_config import copy_kandu_yaml
 
@@ -28,6 +29,7 @@ CHANGES = {
     "github.account": ("acme-org", lambda s: s.github.account),
     "github.sync_every_minutes": ("15", lambda s: s.github.sync_every_minutes),
     "claude.models.worker": ("claude-opus-5-5", lambda s: s.claude.models.get("worker")),
+    "claude.effort.worker": ("xhigh", lambda s: s.claude.effort.get("worker")),
     "claude.models.queen": ("claude-opus-5-5", lambda s: s.claude.models.get("queen")),
     "claude.login_warn_days": ("3", lambda s: s.claude.login_warn_days),
     "claude.limits.week_starts": ("fri 20:00", lambda s: s.claude.limits.week_starts),
@@ -50,6 +52,9 @@ CHANGES = {
     "agent_memory.max": ("2G", lambda s: s.agent_memory.max),
 }
 EXPECTED = {"15": 15, "3": 3, "5": 5, "3000000": 3000000, "2": 2, "6": 6, "8": 8, "8791": 8791, "true": True, "false": False}
+
+# What the card's script needs from the rest of the page.
+FILL_IN = "const fillIn = (key, values) => Object.entries(values).reduce((s, [k, v]) => s.replaceAll(`{${k}}`, v), t(key));\n"
 
 
 class Base(unittest.TestCase):
@@ -76,6 +81,27 @@ class Base(unittest.TestCase):
 
     def state(self):
         return dispatch(self.api, "GET", "/api/v1/state")[1]
+
+
+class ModelNamesTest(Base):
+    def test_the_state_says_which_model_each_choice_is_today(self):
+        self.api.model_names = ModelNames(read=lambda short: {
+            "default": ("claude-opus-5-6", "medium"), "sonnet": ("claude-sonnet-5-6", None)}.get(short, (None, None)))
+        self.api.model_names.refresh()
+        field = self.state()["install_settings"]["fields"]["claude.models.worker"]
+        self.assertEqual((field["default"], field["names"], field["efforts"]),
+                         ("claude-opus-5-6", {"sonnet": "claude-sonnet-5-6"}, {"": "medium"}))
+
+    def test_an_effort_is_saved_refused_when_unknown_and_taken_out_when_empty(self):
+        self.assertEqual(self.change([("claude.effort.reviewer", "high")])[0], 200)
+        self.assertEqual(load_config(self.local).effort_for("reviewer"), "high")
+        self.assertEqual(self.change([("claude.effort.reviewer", "huge")])[0], 400)
+        self.assertEqual(self.change([("claude.effort.reviewer", "")])[0], 200)
+        self.assertIsNone(load_config(self.local).effort_for("reviewer"))
+
+    def test_a_short_name_is_saved_as_the_model(self):
+        self.assertEqual(self.change([("claude.models.worker", "opus")])[0], 200)
+        self.assertEqual(load_config(self.local).settings.claude.models["worker"], "opus")
 
 
 class ChangeTest(Base):
@@ -260,11 +286,12 @@ class PageTest(unittest.TestCase):
 
     @unittest.skipUnless(NODE, "needs node to run the page's script")
     def test_the_card_draws_each_option_and_says_which_need_a_restart(self):
-        script = ("const lang = 'en', TEXT = " + json.dumps(self.words) + ";\nconst t = k => TEXT[lang][k] ?? k;\n"
-                  "const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\"/g, '&quot;');\n"
+        script = ("const lang = 'en', TEXT = " + json.dumps(self.words) + ";\nconst t = k => TEXT[lang][k] ?? k;\n" + FILL_IN
+                  + "const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\"/g, '&quot;');\n"
                   "let insOwners = null, insAsking = false;\n"
                   + self.page.split("const INSTALL_GROUPS = ", 1)[1].split("];\n", 1)[0].join(["const INSTALL_GROUPS = ", "];\n"])
                   + "const insWord = key => \"ins_\" + key.replaceAll(\".\", \"_\");\n"
+                  + self.function("modelTitle") + self.function("menuOption") + self.function("styledMenu") + self.function("modelField") + self.function("modelsNote")
                   + self.function("installField") + self.function("installHtml")
                   + f"console.log(installHtml({json.dumps(self.install)}));\n")
         done = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, timeout=30)
@@ -280,12 +307,74 @@ class PageTest(unittest.TestCase):
         self.assertEqual(html.count(self.words["en"]["ins_restart"]), 2)
         self.assertNotRegex(html, re.compile(r"permissions|brain\.|bot_token"))
 
+    def model_menu(self, value, default="claude-opus-5-6", names=None, effort=None):
+        """The card with `value` as the worker's model: the worker's menu as it is drawn, and the note above the roles."""
+        fields = {**self.install["fields"], "claude.models.worker": {
+            "kind": "model", "choices": ["opus", "sonnet"], "default": default,
+            "names": {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6"} if names is None else names,
+            "efforts": {"": "medium", "sonnet": "high"} if names is None else {}}}
+        install = {**self.install, "fields": fields, "values": {**self.install["values"], "claude.models.worker": value,
+                                                                   "claude.effort.worker": effort}}
+        script = ("const lang = 'en', TEXT = " + json.dumps(self.words) + ";\nconst t = k => TEXT[lang][k] ?? k;\n" + FILL_IN
+                  + "const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\"/g, '&quot;');\n"
+                  "let insOwners = null, insAsking = false;\n"
+                  "const insWord = key => 'ins_' + key.replaceAll('.', '_');\n"
+                  + self.function("modelTitle") + self.function("menuOption") + self.function("styledMenu") + self.function("modelField") + self.function("modelsNote")
+                  + self.function("installField")
+                  + f"const ins = {json.dumps(install)}, key = 'claude.models.worker';\n"
+                  "console.log(JSON.stringify([installField(key, ins), modelsNote(ins.fields[key])]));\n")
+        done = subprocess.run([NODE, "-"], input=script, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        menu, note = json.loads(done.stdout)
+        menu, efforts = menu.split("</select>")[:2]
+        self.efforts = self.options(efforts)
+        return menu, self.options(menu), note
+
+    @staticmethod
+    def options(menu):
+        return [(chosen != "", re.sub(r"<[^>]+>", "", text)) for chosen, text in
+                re.findall(r'<option value="[^"]*"( selected)?>(.*?)</option>', menu)]
+
+    @unittest.skipUnless(NODE, "needs node to run the page's script")
+    def test_the_effort_is_chosen_beside_the_model_and_its_default_is_the_models_own(self):
+        note = self.model_menu(None)[2]
+        self.assertEqual(self.efforts, [(True, "Default · Medium"), (False, "Low"), (False, "Medium"), (False, "High"),
+                                        (False, "Extra high"), (False, "Max")])
+        self.assertIn("The default is Opus 5.6 at effort Medium", note)
+        self.model_menu("sonnet", effort="max")
+        self.assertEqual((self.efforts[0], self.efforts[-1]), ((False, "Default · High"), (True, "Max")))
+
+    @unittest.skipUnless(NODE, "needs node to run the page's script")
+    def test_a_model_is_chosen_from_a_menu_that_says_what_the_default_is(self):
+        menu, options, note = self.model_menu(None)
+        self.assertEqual(options, [(True, "Default · Opus 5.6"), (False, "Opus · 5.6"), (False, "Sonnet · 5.6")])
+        self.assertNotIn("<input", menu)
+        self.assertIn("The default is Opus 5.6", note)
+        menu, options, _ = self.model_menu("sonnet")
+        self.assertEqual([text for chosen, text in options if chosen], ["Sonnet · 5.6"])
+        self.assertIn('<option value="sonnet" selected>', menu)
+
+    @unittest.skipUnless(NODE, "needs node to run the page's script")
+    def test_an_exact_version_in_the_file_stays_chosen_as_a_fixed_one(self):
+        self.assertEqual(self.model_menu("claude-opus-4-8")[1][-1], (True, "Opus 4.8 · fixed"))
+        self.assertEqual(self.model_menu("my-model[1m]")[1][-1], (True, "my-model[1m] · fixed"))
+
+    @unittest.skipUnless(NODE, "needs node to run the page's script")
+    def test_the_menu_works_before_claude_code_named_any_model(self):
+        _, options, note = self.model_menu(None, default=None, names={})
+        self.assertEqual(options, [(True, "Default"), (False, "Opus"), (False, "Sonnet")])
+        self.assertNotIn("{model}", note)
+
+    def test_the_menu_offers_what_claude_code_named_and_nothing_when_it_named_none(self):
+        field = self.install["fields"]["claude.models.queen"]
+        self.assertEqual((field["choices"], field["default"], field["names"]), (["opus", "sonnet", "haiku", "fable"], None, {}))
+
     def run_merge_switch(self, lang, steps):
         """Runs the card's script in node with the network replaced: each step is "on", "off", "yes" or "no". Prints
         what was sent to POST /settings and the card as drawn after the steps, as JSON."""
         script = ("const TEXT = " + json.dumps(self.words) + ";\nlet lang = " + json.dumps(lang) + ";\n"
-                  "const t = k => TEXT[lang][k] ?? k;\n"
-                  "const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\"/g, '&quot;');\n"
+                  "const t = k => TEXT[lang][k] ?? k;\n" + FILL_IN
+                  + "const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/\"/g, '&quot;');\n"
                   "let insOwners = null, insAsking = false;\n"
                   "const sent = [], ins = " + json.dumps(self.install) + ";\n"
                   "let lastState = {install_settings: ins}, html = '';\n"
@@ -294,6 +383,7 @@ class PageTest(unittest.TestCase):
                   "const document = {querySelectorAll: () => []};\n"
                   + self.page.split("const INSTALL_GROUPS = ", 1)[1].split("];\n", 1)[0].join(["const INSTALL_GROUPS = ", "];\n"])
                   + "const insWord = key => \"ins_\" + key.replaceAll(\".\", \"_\");\n"
+                  + self.function("modelTitle") + self.function("menuOption") + self.function("styledMenu") + self.function("modelField") + self.function("modelsNote")
                   + self.function("installField") + self.function("installHtml")
                   + self.function("installMergeAnswer") + self.function("installChanged")
                   + "const box = checked => ({dataset: {install: 'supervisor.auto_merge'}, type: 'checkbox', checked});\n"

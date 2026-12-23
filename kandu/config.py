@@ -27,6 +27,7 @@ ROLES = ("worker", "reviewer", "splitter", "live_check", "queen")
 MODEL_ROLES = ROLES + ("bazras",)  # Bazras's tools are fixed in code, so it has no `permissions` entry.
 PROJECT_MODEL_ROLES = tuple(role for role in MODEL_ROLES if role != "queen")  # the queen works for every project at once
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+EFFORTS = ("low", "medium", "high", "xhigh", "max")  # what `claude --effort` takes; a model without one runs its nearest lower
 MODEL = re.compile(r"[a-z][\w.\[\]-]*")  # It reaches `claude --model`, so it cannot be a flag.
 GIT_NAME = re.compile(r"\w[\w./-]*")  # a remote or branch that reaches git as an argument, so never a flag
 TECHNICAL_DEBT = "Technical debt"
@@ -98,6 +99,7 @@ class Claude:
     limits: ClaudeLimits
     login_warn_days: int = 7
     models: dict[str, str] = field(default_factory=dict)  # role -> model; a role not named runs on Claude's default
+    effort: dict[str, str] = field(default_factory=dict)  # role -> effort, for every project; not named: the model's own
 
 
 @dataclass
@@ -358,6 +360,10 @@ class Config:
             return project.models[role]
         return self.settings.claude.models.get(role)
 
+    def effort_for(self, role):
+        """The effort `role` runs at, for every project and whichever model it runs on; None: the model's own default."""
+        return self.settings.claude.effort.get(role)
+
     def auto_merge_for(self, project):
         if project.auto_merge is not None:
             return project.auto_merge
@@ -381,6 +387,8 @@ def _build(tp, raw, where, problems):
         item = get_args(tp)[0]
         return [_build(item, v, f"{where}[{i}]", problems) for i, v in enumerate(raw)]
     if origin is dict:
+        if raw is None:  # a block whose last line was taken out, as the dashboard does: nothing is set
+            return {}
         if not isinstance(raw, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in raw.items()):
             problems.append(f"{where}: must map text to text")
             return {}
@@ -487,6 +495,9 @@ def _check_settings(s, problems):
         _check_one_of(role, MODEL_ROLES, "claude.models", problems)
         if not MODEL.fullmatch(model):
             problems.append(f"claude.models.{role}: not a model name: {model!r}")
+    for role, effort in s.claude.effort.items():
+        _check_one_of(role, MODEL_ROLES, "claude.effort", problems)
+        _check_one_of(effort, EFFORTS, f"claude.effort.{role}", problems)
 
     _check_one_of(s.notify.adapter, ("telegram", "none"), "notify.adapter", problems)
     if s.notify.adapter == "telegram" and s.notify.telegram is None:
@@ -1449,6 +1460,7 @@ INSTALL_SETTINGS = {
     "github.owners": ("logins", None),
     "github.sync_every_minutes": ("int", None),
     **{f"claude.models.{role}": ("model", None) for role in MODEL_ROLES},
+    **{f"claude.effort.{role}": ("effort", EFFORTS) for role in MODEL_ROLES},
     "claude.login_warn_days": ("int", None),
     "claude.limits.week_starts": ("text", None),
     "supervisor.queen": ("bool", None),
@@ -1520,6 +1532,10 @@ def _read_install_value(key, raw, problems, local_dir=DEFAULT_LOCAL_DIR):
     if kind == "choice":
         _check_one_of(value, choices, key, problems)
         return value
+    if kind == "effort":
+        if value:
+            _check_one_of(value, choices, key, problems)
+        return value or None  # empty takes the line out: back to the model's own
     if kind == "language":
         _check_language(value, key, problems)
         return value
