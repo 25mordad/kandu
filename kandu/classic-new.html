@@ -449,6 +449,7 @@ body.first-run > header.top, body.first-run > main { display:none; }
 .fr-missing code { font-size:12px; }
 .fr-error { color:var(--bad); min-height:1.4em; margin:8px 0 0; }
 </style>
+<link rel="stylesheet" href="/theme/page.css">
 </head>
 <body>
 <section id="firstrun" class="firstrun" hidden><div class="card"><h1 data-t="fr_title"></h1><p class="muted" data-t="fr_why"></p><div id="frbody"></div><p id="frerror" class="fr-error" role="alert"></p></div></section>
@@ -3106,6 +3107,7 @@ function startDashboard() {
 }
 // The words come first: nothing is drawn before them. The browser's own choice of language wins.
 get("/languages").then(async data => {
+  if (document.readyState === "loading") await new Promise(done => document.addEventListener("DOMContentLoaded", done, {once: true}));  // a theme's own page script runs first
   LANGUAGES = data.languages;
   TEXT = Object.fromEntries(Object.entries(LANGUAGES).map(([code, words]) => [code, words.page]));
   if (LANGUAGES[saved(LANGUAGE_KEY)]) lang = saved(LANGUAGE_KEY);
@@ -3118,5 +3120,6 @@ get("/languages").then(async data => {
   $("toast").hidden = false;
 });
 </script>
+<script src="/theme/page.js"></script>
 </body>
 </html>

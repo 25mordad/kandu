@@ -111,6 +111,12 @@ const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => e
         await evaluate(`document.querySelector('button.tab[data-tab="${tab}"]').click()`); await sleep(700);
         seen.words.push(await evaluate(WORDS));
       }
+      // A theme with a heading over each page: the heading follows a change of language on the open page.
+      if (await evaluate(`!!document.querySelector(".rail")`)) {
+        const press = async () => { await evaluate(`document.getElementById("lang").click()`); await sleep(300);
+          return evaluate(`[document.querySelector("header.top h1").textContent, document.querySelector('.rail [data-tab="' + document.body.dataset.page + '"] span').textContent]`); };
+        seen.headings = [await press(), await press()];
+      }
       // The page keeps the open tab for the next visit: leave it on the overview.
       await evaluate(`document.querySelector('button.tab[data-tab="meadow"]').click()`); await sleep(300);
     }

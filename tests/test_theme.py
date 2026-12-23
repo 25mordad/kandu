@@ -162,7 +162,7 @@ class VocabularyTest(unittest.TestCase):
     def test_an_own_theme_with_a_shipped_name_or_a_bad_name_is_left_out(self):
         own_theme(self.local, name="hive", vocabulary={"en": {"queen": "foreman"}})
         own_theme(self.local, name="Bad_Name")
-        self.assertEqual(list(theme.themes(self.local)), ["hive", "construction", "plain"])
+        self.assertEqual(list(theme.themes(self.local)), ["hive", "construction", "garden", "plain"])
         self.assertEqual(theme.vocabulary("hive", "en", self.local)["queen"], "queen")
 
     def test_a_theme_not_present_shows_hive(self):
@@ -207,8 +207,9 @@ class ThemeRouteTest(Base):
         self.assertEqual(set(shown["vocabulary"]), {"en", "fa"})
         self.assertEqual((shown["vocabulary"]["en"]["queen"], shown["vocabulary"]["fa"]["queen"]), ("queen", "ملکه"))
         self.assertEqual(shown["colors"]["light"]["honey"], "#f5b301")
-        self.assertEqual(shown["files"], {"overview": "/theme/overview.js", "style": "/theme/overview.css", "logo": "/theme/logo.svg"})
-        self.assertEqual([each["name"] for each in body["themes"]], ["hive", "construction", "plain"])
+        self.assertEqual(shown["files"], {"overview": "/theme/overview.js", "style": "/theme/overview.css", "logo": "/theme/logo.svg",
+                                          "page_style": "/theme/page.css", "page": "/theme/page.js", "heading": "/theme/heading.ttf"})
+        self.assertEqual([each["name"] for each in body["themes"]], ["hive", "construction", "garden", "plain"])
 
     def test_an_installs_own_theme_gives_its_words_and_hive_for_those_it_lacks(self):
         own_theme(self.local, vocabulary={"en": {"queen": "foreman", "meadow": "site plan"}})
@@ -279,6 +280,30 @@ class ThemeFilesTest(Served):
         choose(local, "site")
         self.assertNotIn("display:none", self.fetch("/theme/overview.css")[1].decode("utf-8"))
 
+    def test_a_theme_without_a_layout_of_its_own_gets_empty_layout_files(self):
+        for name in ("hive", "construction", "plain"):
+            choose(self.root / "local", name)
+            for path in ("/theme/page.css", "/theme/page.js", "/theme/heading.ttf"):
+                self.assertEqual(self.fetch(path)[1], b"", (name, path))
+
+    def test_a_dark_theme_opens_dark_whatever_the_browser_prefers(self):
+        choose(self.root / "local", "garden")
+        css = self.fetch("/theme/overview.css")[1].decode("utf-8")
+        dark, light = css.split(':root[data-mode="light"]')[:2]
+        colors = theme.describe("garden")["colors"]
+        self.assertIn(f"--bg:{colors['dark']['bg']}", dark)
+        self.assertIn(f"--bg:{colors['light']['bg']}", light.split("}")[0])
+        self.assertNotIn("prefers-color-scheme", dark)
+        self.assertEqual((theme.describe("garden")["scheme"], theme.describe("hive")["scheme"]), ("dark", "auto"))
+
+    def test_garden_serves_its_layout_and_heading_font_and_loads_nothing_from_outside(self):
+        choose(self.root / "local", "garden")
+        for path, kind in (("page.css", "text/css; charset=utf-8"), ("page.js", "text/javascript; charset=utf-8"), ("heading.ttf", "font/ttf")):
+            self.assertEqual(self.fetch("/theme/" + path), (kind, (SHIPPED / "garden" / path).read_bytes()), path)
+        for path in ("page.css", "page.js", "overview.css", "overview.js"):
+            body = (SHIPPED / "garden" / path).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"@import|url\(['\"]?https?:|(src|href)=['\"]https?:", body), path)
+
     def test_no_other_file_of_the_folder_is_served(self):
         for path in ("/theme/theme.json", "/theme/vocabulary/en.json", "/theme/../theme.py"):
             with self.assertRaises(urllib.error.HTTPError, msg=path) as caught:
@@ -336,6 +361,21 @@ class ThemeBrowserTest(Served):
             self.assertIn(f'<div class="own-legend">{queen}</div>', seen[code]["legend"], code)
             self.assertIn("own-wake", seen[code]["wake"], code)
             self.assertEqual(seen[code]["bg"], "#fafafa", code)
+
+    def test_garden_puts_every_page_in_a_side_rail_opens_dark_and_fits_every_width(self):
+        choose(self.root / "local", "garden")
+        asked = ["en/light", "fa/light", "en/light/1024", "fa/light/390"]
+        seen = self.drive(asked)
+        dark = theme.describe("garden")["colors"]["dark"]["bg"]
+        for case in asked:
+            page = seen[case]
+            self.assertEqual((page["bg"], page["sideways"], page["sceneOut"]), (dark, 0, 0), case)
+            self.assertIn('class="clickable flower', page["scene"], case)
+            for heading, name in page["headings"]:
+                self.assertEqual(heading, name, case)
+            self.assertNotEqual(*[heading for heading, _ in page["headings"]], case)
+            self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
+        self.assertEqual(seen["fa/light"]["dir"], "rtl")
 
 
 if __name__ == "__main__":
