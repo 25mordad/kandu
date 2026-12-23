@@ -94,25 +94,44 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
                  below: Math.round(innerHeight - scene.bottom - scrollY)};
   // Seven projects in a laptop's short window (1024 px wide or more): how far the meadow's end stays inside it.
   const queue = {projects: Object.fromEntries([4, 2, 2, 1, 1, 1, 1].map((count, p) => ["project-" + p, {"In progress": Array.from({length: count}, (_, i) => ({task: "a/project-" + p + "#" + (i + 1), title: "A task", url: "#"}))}]))};
-  const news = $("upgrade"), high = innerHeight; if (news) news.style.display = "none";  // no notice above it Object.defineProperty(window, "innerHeight", {value: 623, configurable: true, writable: true});
+  const news = $("upgrade"), high = innerHeight; if (news) news.style.display = "none";  // no notice above it
+  Object.defineProperty(window, "innerHeight", {value: 623, configurable: true, writable: true});
   renderScene({...lastState, workers: [], waiting_for_machine: []}, queue);
   const seven = {names: [0, 1, 2, 3, 4, 5, 6].filter(p => $("scene").textContent.includes("project-" + p)).length, spare: Math.round(623 - $("scene").getBoundingClientRect().bottom - scrollY)};
   if (news) news.style.display = ""; window.innerHeight = high; sceneKey = null; renderScene(lastState, lastQueue);
+  // Finished tasks: just now, 30 hours ago and 3 days ago; what each cell says and which are dimmed.
+  const ago = hours => new Date(Date.now() - hours * 36e5).toISOString(), was = [lastState, lastQueue];
+  renderComb([0, 30, 73].map((hours, i) => ({task: "a/shop#" + (i + 7), project: "shop", title: "A task", closed_at: ago(hours)})), 5);
+  const comb = [...document.querySelectorAll("#comb .cell")].map(cell => [cell.querySelector("b").textContent, cell.querySelector(".ago").textContent, cell.classList.contains("old")]);
+  // A stuck task with a question and a request with an open question: the bell counts both and tells the question itself.
+  lastQueue = {projects: {shop: {"Technical debt": [], Blocked: [{task: "a/shop#9", title: "Sell gifts", url: "#"}]}}};
+  lastState = {...was[0], show_requests: true, workers: [], flowers: {"a/shop#9": {status: {state: "stuck", why: "blocked"}}}, queen: {brief: "", ts: ago(1), tokens: 0, today: 0, limit: 1, drops: [], ...was[0].queen, questions: [{task: "a/shop#9", question: "Which colour?"}]},
+               waiting: [{kind: "request", project: "shop", note: "shop: Wrap the gifts"}]};
+  renderStats(lastState); find('[data-open="bell"]').click(); await wait(60);
+  const bell = {count: find(".bell b").textContent, question: $("pop").textContent.includes("Which colour?"), request: $("pop").contains($("requestsbox"))};
+  // The queen's pop-up: what each button does, her report cut to its first part, and her budget one press away.
+  find('.rail [data-open="queen"]').click(); lastState.queen.brief = "Nothing new.\\n\\nWaiting: a lot"; lastState.queen.limit = 2e6; renderStats(lastState);
+  const sent = [], save = changeInstall; changeInstall = async (_, key, values) => { sent.push(key, ...values); };
+  $("pop").querySelectorAll("[data-budget]")[1].click(); changeInstall = save;
+  const queen = {hints: [...$("pop").querySelectorAll(".tile")].every(b => b.title && b.querySelector("svg") && b.nextElementSibling.textContent === b.title), first: find("#pop .decided > p").textContent, folded: !find("#pop .decided details").open, sent};
+  document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape"})); [lastState, lastQueue] = was; renderStats(lastState);
   const at = el => { const box = el.getBoundingClientRect(); return [box.left + box.width / 2, box.top + box.height / 2]; };
   const drag = async (el, to) => { const [x, y] = at(el), send = (type, [clientX, clientY]) => (type === "pointerdown" ? el : document).dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 7, pointerType: "mouse", clientX, clientY}));
     send("pointerdown", [x, y]); send("pointermove", [x + 9, y + 9]); send("pointermove", to()); send("pointermove", to()); await wait(60); send("pointerup", to()); await wait(120); };
-  const kept = () => JSON.parse(localStorage.getItem("kandu-garden-layout")), hasRail = !!find(".rail").getClientRects().length, hasLine = !!find(".column-line").getClientRects().length;
+  const kept = () => JSON.parse(localStorage.getItem("kandu-garden-layout")), hasRail = !!find(".rail").getClientRects().length;
   find(".edit-button").click(); await wait(100);
-  find('[data-block="now"]').scrollIntoView({block: "center"});
-  await drag(find('[data-grip="now"]'), () => at(find('[data-block="comb"] .handles')));
-  const part = kept().main.includes("now") && !kept().side.includes("now");
+  find('[data-block="flights"]').scrollIntoView({block: "center"});
+  await drag(find('[data-grip="flights"]'), () => at(find(".side-zone")));
+  const part = kept().side.includes("flights") && !kept().main.includes("flights");
   if (hasRail) await drag(find('.rail [data-tab="meadow"]'), () => { const box = [...document.querySelectorAll(".rail .tabs .tab")].at(-1).getBoundingClientRect(); return [box.left + 9, box.bottom + 5]; });
   const page = hasRail ? kept().nav.at(-1) === "meadow" && tab === "meadow" : true;
   find('.edit-bar [data-edit]').click(); await wait(100);
+  const hasLine = !!find(".column-line").getClientRects().length;
   if (hasLine) { const box = find(".columns").getBoundingClientRect(), rtl = document.documentElement.dir === "rtl"; await drag(find(".column-line"), () => [rtl ? box.left + 410 : box.right - 410, 300]); }
   const line = hasLine ? kept().width : 400, left = document.querySelectorAll(".in-hand, .drag-ghost, .handles, .editing, .dragging, .lining").length;
   localStorage.removeItem("kandu-garden-layout");
-  return {fills, seven, part, page, line, left}; })()`;
+  const h1 = find("header.top h1"), title = h1.clientWidth > 20 && h1.scrollWidth <= h1.clientWidth + 1 && h1.textContent === find('.rail [data-tab="meadow"] span').textContent;
+  return {fills, seven, title, comb, bell, queen, part, page, line, left}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);

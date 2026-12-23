@@ -16,6 +16,7 @@
   "fam-you": "#fea242",
   "fam-bad": "#f23d5b",
   "fam-done": "#ffcf45",
+  "fam-queen": "#ffe362",
   "fam-debt": "#213b15"
  },
  "dark": {
@@ -35,6 +36,7 @@
   "fam-you": "#fea242",
   "fam-bad": "#f23d5b",
   "fam-done": "#ffcf45",
+  "fam-queen": "#ffe362",
   "fam-debt": "#405c34"
  }
 }

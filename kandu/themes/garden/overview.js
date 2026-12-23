@@ -22,6 +22,7 @@ const OVERVIEW = (() => {
       you: [63, 0.79, 0.153],
       bad: [17, 0.64, 0.215],
       done: [89, 0.874, 0.19],
+      queen: [97, 0.915, 0.19],
       debt: [137, 0.32, 0.07],
     },
   };
@@ -97,14 +98,14 @@ const OVERVIEW = (() => {
     m_unsized: shape("mark", "wait", {sign: "ruler"}),
     m_ask: shape("mark", "you", {sign: "three"}),
     m_yours: shape("mark", "you", {sign: "bang"}),
-    b_queen: shape("bee", "you", {tool: "crown"}),
+    b_queen: shape("bee", "queen", {tool: "crown"}),
     b_worker: shape("bee", "done", {}),
     b_reviewer: shape("bee", "go", {tool: "lens"}),
     b_scout: shape("bee", "work", {tool: "flag", wing: "thin"}),
     b_splitter: shape("bee", "debt", {tool: "ruler"}),
     b_inspector: shape("bee", "bad", {tool: "board"}),
-    hive_on: shape("hive", "done", {}),
-    hive_off: shape("hive", "done", {wing: "fold"}),
+    hive_on: shape("hive", "queen", {}),
+    hive_off: shape("hive", "queen", {wing: "fold"}),
   };
   const sat = (x, a, b) => Math.min(b, Math.max(a, x));
   // The page's greys carry a trace of one hue; the brand colour is its clean form.
@@ -339,10 +340,10 @@ const OVERVIEW = (() => {
       ? `<g fill="none" stroke="${page.ink}" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"><path d="M70 19h7l-7 8h7M81 6h9l-9 10h9"/></g>`
       : "";
     const light = asleep ? "" : `<path d="M42 92.600V84a6 6 0 0 1 12 0v8.600z" fill="${lch(0.8, 0.15, 78)}" opacity=".55"/>`;
-    const queen = drawBee({...SHAPES.b_queen, wing: spec.wing, shut: asleep}, coat("you", page), page);
+    const queen = drawBee({...SHAPES.b_queen, wing: spec.wing, shut: asleep}, coat("queen", page), page);
     return (
       k.defs +
-      `<g ${asleep ? 'opacity=".88"' : ""}>${bands}<path d="M38.500 92.600V83a9.500 9.500 0 0 1 19 0v9.600z" fill="${dark ? lch(0.17, 0.03, 60) : lch(0.27, 0.05, 60)}"/>${light}</g>` +
+      `<g>${bands}<path d="M38.500 92.600V83a9.500 9.500 0 0 1 19 0v9.600z" fill="${dark ? lch(0.17, 0.03, 60) : lch(0.27, 0.05, 60)}"/>${light}</g>` +
       `<g transform="translate(47 36.500) scale(${asleep ? 0.5 : 0.54}) translate(-48 -77)">${queen}</g>${naps}`
     );
   }

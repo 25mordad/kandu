@@ -67,7 +67,7 @@ const PAGES = {
 
 // ---- What each person changed on the page: the order of the rail and of the first page, and what is hidden.
 const LAYOUT_KEY = "kandu-garden-layout";
-const START = {nav: ["meadow", "projects", "work", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["comb", "legend"], side: ["now", "asks", "needs"], hidden: [], width: 312};
+const START = {nav: ["meadow", "projects", "work", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["flights", "comb", "legend"], side: [], hidden: [], width: 312};
 let layout = structuredClone(START), editing = false;
 try {
   const own = JSON.parse(read(LAYOUT_KEY));
@@ -79,10 +79,9 @@ try {
   if (own && Number.isFinite(own.width)) layout.width = own.width && Math.min(640, Math.max(230, own.width));
   // A part this layout gained since then goes where it starts, so nothing is ever lost.
   for (const place of ["nav", "top", "main", "side"]) for (const name of START[place])
-    if (![...layout.nav, ...layout.top, ...layout.main, ...layout.side].includes(name)) layout[place].push(name);
+    if (![...layout.nav, ...layout.top, ...layout.main, ...layout.side].includes(name)) layout[place].splice(START[place].indexOf(name), 0, name);
 } catch { layout = structuredClone(START); }
-const BLOCKS = {field: () => PAGES.meadow(), comb: () => t("hive"), legend: () => say("What each drawing means", "راهنمای شکل‌ها"), now: () => t("active_workers"),
-                asks: () => t("open_requests"), needs: () => say("Needs you", "نیاز به تو")};
+const BLOCKS = {field: () => PAGES.meadow(), comb: () => t("hive"), legend: () => say("Legends", "راهنما"), flights: () => say("Open sessions", "جلسه‌های باز")};
 
 // ---- The frame: the page's own parts, moved.
 document.body.classList.add("garden");
@@ -122,15 +121,14 @@ main.prepend(stopped);
 
 const meadow = main.querySelector('[data-panel="meadow"]'), work = main.querySelector('[data-panel="work"]'), days = main.querySelector('[data-panel="days"]');
 meadow.className = "home";
-$("requestsbox").className = "";
+$("requestsbox").className = "";  // the open requests stand under the bell
+held.append($("requestsbox"));
 const block = (name, ...parts) => { const box = make(`<section class="block block-${name}" data-block="${name}"></section>`); box.append(...parts); return box; };
 const blocks = {
   field: block("field", make(`<div class="block-head"><button class="total" data-tab="days"></button><button class="tool wide-switch" data-wide></button></div>`), $("scene")),
   comb: block("comb", $("comb")),
   legend: block("legend", make(`<details><summary>${icon("down")}<span></span></summary></details>`)),
-  now: block("now", make("<h2></h2>"), make("<div></div>")),
-  asks: block("asks", $("requestsbox")),
-  needs: block("needs", make("<h2></h2>"), make("<div></div>")),
+  flights: block("flights", make("<h2></h2>"), make("<div></div>")),
 };
 blocks.field.querySelector(".block-head").prepend($("fieldtabs"));
 blocks.legend.querySelector("details").append($("legend"));
@@ -180,7 +178,11 @@ function ring(value, limit, size, text = "") {
   const tone = dash(value) ? " none" : value >= limit ? " over" : value >= limit - 15 ? " hot" : "";
   return `<svg class="ring${tone}" width="${size}" height="${size}" viewBox="0 0 36 36" aria-hidden="true"><circle class="ring-back" cx="18" cy="18" r="15"/>${dash(value) ? "" : `<circle class="ring-use" cx="18" cy="18" r="15" stroke-dasharray="${around * Math.min(100, value) / 100} ${around}" transform="rotate(-90 18 18)"/>`}${limit < 100 ? `<path class="ring-limit" d="M${at(11.5)}L${at(18)}"/>` : ""}${text ? `<text x="18" y="21.500">${text}</text>` : ""}</svg>`;
 }
-const waits = s => waitItems(s, lastQueue);
+// A stuck task whose worker asked something: the question itself, not only that it stopped.
+const waits = s => { const asked = new Map((s.queen?.questions || []).map(q => [q.task, q.question]));
+  return waitItems(s, lastQueue).map(item => item.stuck && asked.has(item.task) ? {...item, stuck: false, kind: t("kind_queen"), line: asked.get(item.task)} : item).sort((a, b) => a.stuck - b.stuck || asked.has(b.task) - asked.has(a.task)); };
+// The requests whose decision map still has open questions: they wait for the user too, but have no task yet.
+const openAsks = s => s.show_requests === false ? [] : (s.waiting || []).filter(item => item.kind === "request");
 
 function drawFrame(s) {
   const bees = s.workers || [], most = s.parallel?.total;
@@ -213,26 +215,30 @@ function drawFrame(s) {
     gap.title = u.failed ? t("upstream_failed") : `${t("upstream")}: ${t("upstream_ahead").replace("{n}", num(u.ahead || 0))}, ${t("upstream_behind").replace("{n}", num(u.behind || 0))}`;
   }
   const items = waits(s), bell = tools.querySelector(".bell"), badgeBox = bell.querySelector("b");
-  badgeBox.hidden = !items.length;
-  badgeBox.textContent = num(items.length);
-  bell.title = `${t("waits_for_you_count")}: ${num(items.length)}`;
+  const waiting = items.length + openAsks(s).length;
+  badgeBox.hidden = !waiting;
+  badgeBox.textContent = num(waiting);
+  bell.title = `${t("waits_for_you_count")}: ${num(waiting)}`;
   bell.setAttribute("aria-label", bell.title);
   const all = fields(s, lastQueue), on = all.filter(p => !p.paused);
   const counts = {projects: on.length, work: all.flatMap(p => p.tasks).filter(item => item.column !== "Done").length, bazras: Object.values(s.bazras?.last || {}).filter(look => look && !look.all_well).length};
   for (const [name, value] of Object.entries(counts)) { const b = rail.querySelector(`[data-tab="${name}"] b`); b.hidden = !value; b.textContent = num(value); }
-  drawSide(s, items, all);
+  drawOpenSessions();
   if (open) drawPop();
 }
 
-// ---- The first page's side: who is at work, and what waits for the user.
-const noteRow = item => `<button class="note${item.stuck ? " bad" : ""}" data-review="${esc(item.task)}">${icon(item.stuck ? "warn" : "ask")}<span><strong dir="auto">${esc(item.title || item.task)}</strong><small>${bdi(item.project)} ${numberOf(item.task)} · ${esc(item.kind)}</small></span></button>`;
-function drawSide(s, items, all) {
-  const titles = Object.fromEntries(all.flatMap(p => p.tasks).map(item => [item.task, item.title])), looking = s.bazras?.running;
-  const workers = (s.workers || []).map(w => `<div class="at-work"><button data-review="${esc(w.task)}">${OVERVIEW.picture(/^review/.test(w.phase) ? "b_reviewer" : /^sizing/.test(w.phase) ? "b_splitter" : w.phase === "live check" ? "b_scout" : "b_worker")}<span><strong dir="auto">${esc(titles[w.task] || w.task)}</strong>
-    <small>${bdi(repoOf(w.task))} ${numberOf(w.task)} · ${esc(tr(w.phase))} · ${esc(clock(w.started))}</small></span></button>${w.run_id ? `<span class="row-actions"><button class="btn small" data-run="${esc(w.run_id)}">${t("watch")}</button><button class="btn small danger" data-stop="${esc(w.run_id)}">${t("stop")}</button></span>` : ""}</div>`).join("")
+// ---- Who is at work now, in the queen's pop-up; on the meadow each bee stands on its task.
+function atWork(s) {
+  const titles = Object.fromEntries(fields(s, lastQueue).flatMap(p => p.tasks).map(item => [item.task, item.title])), looking = s.bazras?.running;
+  return (s.workers || []).map(w => `<div class="at-work"><button data-review="${esc(w.task)}">${OVERVIEW.picture(/^review/.test(w.phase) ? "b_reviewer" : /^sizing/.test(w.phase) ? "b_splitter" : w.phase === "live check" ? "b_scout" : "b_worker")}<span><strong dir="auto">${esc(titles[w.task] || w.task)}</strong>
+    <small>${bdi(repoOf(w.task))} ${numberOf(w.task)} · ${esc(tr(w.phase))} · ${esc(clock(w.started))}</small></span></button>${w.run_id ? `<span class="row-actions"><button class="tool" data-run="${esc(w.run_id)}" title="${esc(t("watch"))}" aria-label="${esc(t("watch"))}">${icon("eye")}</button><button class="tool danger" data-stop="${esc(w.run_id)}" title="${esc(t("stop_bee"))}" aria-label="${esc(t("stop_bee"))}">${icon("stop")}</button></span>` : ""}</div>`).join("")
     + (looking ? `<div class="at-work"><button ${looking.judging ? `data-run="${esc(looking.run_id)}"` : 'data-tab="bazras"'}>${OVERVIEW.picture("b_inspector")}<span><strong>${bdi(looking.project)}</strong><small>${t(looking.judging ? "bazras_judging" : "bazras_looking")}</small></span></button></div>` : "");
-  fill(blocks.now, t("active_workers"), workers || `<p class="muted">${say("All are in the hive", "همه در کندو هستند")}</p>`);
-  fill(blocks.needs, BLOCKS.needs(), items.slice(0, 3).map(noteRow).join("") + (items.length > 3 ? `<button class="btn wide" data-open="bell">${say(`All ${num(items.length)}`, `همهٔ ${num(items.length)} مورد`)}</button>` : "") || `<p class="muted">${say("Nothing waits for you", "چیزی منتظر تو نیست")}</p>`);
+}
+// The sessions open now, each with the way in and the way to close it.
+function drawOpenSessions() {
+  const row = f => { const kind = kindOfSession(f), about = f.task ? `${bdi(repoOf(f.task))} ${numberOf(f.task)}` : f.project ? bdi(f.project) : "";
+    return `<div class="open-session"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${say("Open since", "باز از")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, f.key, "", say("Open", "باز کردن"), t("close"))}</span></div>`; };
+  fill(blocks.flights, BLOCKS.flights(), flights.open.filter(f => f.status !== "failed").map(row).join("") || `<p class="muted">${say("No session is open", "هیچ جلسه‌ای باز نیست")}</p>`);
 }
 function fill(box, title, html) {
   box.querySelector("h2").textContent = title;
@@ -243,14 +249,23 @@ function fill(box, title, html) {
 // ---- The pop-ups: one box, drawn for the button that opened it.
 let open = null, opener = null;
 const item = (press, name, label, hint, kind = "") => `<button class="menu-item ${kind}" ${press}>${icon(name)}<span>${esc(label)}${hint ? `<small>${esc(hint)}</small>` : ""}</span></button>`;
+// The queen's daily budget moves by half a million tokens, and by a whole one from five million on.
+const budgetStep = limit => limit < 5e6 ? 5e5 : 1e6;
 const POPS = {
   queen(s) {
-    const q = s.queen, workers = s.workers || [];
-    return `<h2>${esc(queenSays(s))}</h2>${s.queen_run ? `<p class="muted">${t("queen_deciding")}</p>` : ""}${q?.brief ? `<p class="brief" dir="auto">${esc(q.brief)}</p>` : ""}
-      <dl><div><dt>${t("active_workers")}</dt><dd>${s.parallel ? `<button class="textlink link" data-parallel>${num(workers.length)} / ${num(s.parallel.total)}</button>` : num(workers.length)}</dd></div>
-      ${q ? `<div><dt>${say("Last decision", "آخرین تصمیم")}</dt><dd>${esc(when(q.ts))}</dd></div>` : ""}<div><dt>${t("next_wake")}</dt><dd>${wakeText(s)}</dd></div><div><dt>${t("debt")}</dt><dd>${lastQueue ? num(debtCount()) : "—"}</dd></div></dl>
-      ${q ? `<div class="queen-tokens"><span>${say("Her tokens today", "توکن ملکه امروز")}</span><div><b>${esc(tokenLong(q.today))}</b><small>${t("limit")} ${esc(tokenLong(q.limit))}</small></div><i class="line"><i style="width:${Math.min(100, 100 * q.today / q.limit).toFixed(0)}%"></i></i></div>` : ""}
-      <div class="pair">${s.queen_run ? `<button class="btn" data-run="${esc(s.queen_run)}">${t("watch")}</button>` : ""}<button class="btn" data-press="wake">${esc($("wakelabel").textContent)}</button>${s.stop_requested ? "" : `<button class="btn danger" data-press="stop">${t("stop")}</button>`}</div>
+    const q = s.queen, workers = s.workers || [], works = $("wake").dataset.mode !== "wake", waiting = waits(s).length + openAsks(s).length, step = budgetStep(q?.limit || 0);
+    const [first, ...rest] = (q?.brief || "").trim().split(/\n\s*\n/);
+    const tiles = [s.queen_run ? [`data-run="${esc(s.queen_run)}"`, "eye", t("watch"), say("Opens what the queen is thinking and doing right now.", "نشان می‌دهد ملکه همین حالا به چه فکر می‌کند و چه می‌کند.")] : null,
+      ['data-press="wake"', works ? "moon" : "sun", $("wakelabel").textContent, t(works ? "hint_stop_queen" : "hint_wake"), works ? "" : "go"],
+      s.stop_requested ? ['data-press="resume"', "play", t("resume"), t("hint_resume"), "go"] : ['data-press="stop"', "stop", say("Stop Kandu", "توقف کندو"), t("hint_stop"), "danger"]].filter(Boolean).map(([press, name, label, hint, kind]) => [press, name, label, hint.replace(/^[^:]*: *(.)/, (_, letter) => letter.toUpperCase()), kind]);  // the button says its name itself
+    return `<h2>${esc(queenSays(s))}</h2>${s.queen_run ? `<p class="muted">${t("queen_deciding")}</p>` : ""}
+      <div class="tiles" style="--tiles:${tiles.length}">${tiles.map(([press, name, label, hint, kind = ""]) => `<button class="tile ${kind}" ${press} title="${esc(hint)}">${icon(name)}<span>${esc(label)}</span></button><small>${esc(hint)}</small>`).join("")}</div>
+      ${q ? `<div class="queen-tokens"><span>${say("Her tokens today", "توکن ملکه امروز")}</span><div><b>${esc(tokenLong(q.today))}</b></div><i class="line"><i class="${q.today >= q.limit ? "over" : ""}" style="width:${Math.min(100, 100 * q.today / q.limit).toFixed(0)}%"></i></i>
+        <div class="budget"><span>${say("Daily budget", "بودجهٔ روزانه")}</span><span class="stepper"><button data-budget="${q.limit - budgetStep(q.limit - 1)}" title="${esc(t("less"))}" aria-label="${esc(t("less"))}"${q.limit <= step ? " disabled" : ""}>−</button><output>${esc(tokenLong(q.limit))}</output><button data-budget="${q.limit + step}" title="${esc(t("more"))}" aria-label="${esc(t("more"))}">+</button></span></div></div>` : ""}
+      <dl>${waiting ? `<div><dt>${say("Waiting for you", "منتظر تو")}</dt><dd><button class="textlink link" data-open="bell">${num(waiting)}</button></dd></div>` : ""}<div><dt>${t("active_workers")}</dt><dd>${s.parallel ? `<button class="textlink link" data-parallel>${num(workers.length)} / ${num(s.parallel.total)}</button>` : num(workers.length)}</dd></div>
+      <div><dt>${t("next_wake")}</dt><dd>${wakeText(s)}</dd></div><div><dt>${t("debt")}</dt><dd>${lastQueue ? num(debtCount()) : "—"}</dd></div></dl>
+      ${atWork(s)}
+      ${q ? `<div class="decided"><small>${say("Last decision", "آخرین تصمیم")} · ${esc(when(q.ts))}</small>${first ? `<p dir="auto">${esc(first)}</p>` : ""}${rest.length ? `<details><summary>${icon("down")}${say("Her whole report", "گزارش کامل ملکه")}</summary><p class="brief" dir="auto">${esc(rest.join("\n\n"))}</p></details>` : ""}</div>` : ""}
       <p class="muted small">${esc($("state").textContent)}</p>`;
   },
   claude(s) {
@@ -283,14 +298,19 @@ const POPS = {
     const mine = list.filter(entry => !entry.stuck), problems = list.filter(entry => entry.stuck);
     return `<header><h2>${say("Waiting for you", "منتظر تو")}</h2><button class="tool" data-open="" aria-label="${t("close")}">${icon("x")}</button></header>
       ${mine.length ? `<h3>${say("Needs you", "نیاز به تو")} <span>${num(mine.length)}</span></h3>${mine.map(card).join("")}` : ""}${problems.length ? `<h3>${say("Stopped", "ایستاده")} <span>${num(problems.length)}</span></h3>${problems.map(card).join("")}` : ""}
-      ${list.length ? "" : `<p class="muted">${say("Nothing waits for you", "چیزی منتظر تو نیست")}</p>`}`;
+      ${list.length + openAsks(s).length ? "" : `<p class="muted">${say("Nothing waits for you", "چیزی منتظر تو نیست")}</p>`}`;
   },
 };
 function drawPop() {
   const box = $("pop");
   if (!open || !lastState) { box.hidden = true; return; }
   const html = POPS[open](lastState);
-  if (box.hidden || box.drawn !== open + html) { box.drawn = open + html; box.innerHTML = html; }
+  if (box.hidden || box.drawn !== open + html) {
+    if (open === "bell" && box.hidden) refreshRequests().catch(() => {});
+    held.append($("requestsbox"));
+    box.drawn = open + html; box.innerHTML = html;
+    if (open === "bell") box.append($("requestsbox"));
+  }
   box.hidden = false;
   box.className = `pop pop-${open}`;
   if (open === "bell") { box.removeAttribute("style"); return; }
@@ -321,6 +341,11 @@ document.addEventListener("click", e => {
     const [key, by] = step.dataset.limitStep.split(":"), limits = {session: lastState.limits.session, week: lastState.limits.week};
     limits[key] = Math.min(100, Math.max(1, limits[key] + Number(by)));
     act(step, `/limits?session=${limits.session}&week=${limits.week}`);
+    return;
+  }
+  if (near("budget")) {
+    const limit = Number(near("budget").dataset.budget);
+    changeInstall(near("budget"), "supervisor.queen_daily_token_limit", [String(limit)]).then(drawPop);
     return;
   }
   if (press) $(press.dataset.press).click();
@@ -367,8 +392,8 @@ const NAME = "700 15.5px";
 const disc = (x, y, kind, name, attrs, label) => `<g class="clickable disc ${kind}" role="button" tabindex="0" ${attrs} aria-label="${esc(label)}"><title>${esc(label)}</title><rect x="${x - 14.5}" y="${y - 18}" width="29" height="36" fill="transparent"/><circle cx="${x}" cy="${y}" r="13"/><svg x="${x - 9}" y="${y - 9}" width="18" height="18" viewBox="0 0 24 24">${ICONS[name]}</svg></g>`;
 function bedHead(patch) {
   const name = esc(patch.name), y = patch.y + 21, end = patch.x + patch.width - 11, inConfig = lastState.paused_in_config.includes(patch.name), on = !patch.paused, kanduban = kandubanOf(patch.name)?.status === "open";
-  const shift = inConfig ? 38 : 0, mode = patch.merge ? ` · ${t(`mode_${patch.merge}`)}` : "";
-  return `<g class="clickable bed-name" role="button" tabindex="0" data-settings-open="${name}" aria-label="${name}"><title>${esc(t("set_open_hint") + mode)}</title><rect x="${patch.x + 5}" y="${y - 15}" width="${wide(patch.name, NAME) + 19}" height="30" rx="9"/><text class="patch-name" data-name="${name}" x="${patch.x + 14}" y="${y + 5.5}">${name}</text></g>
+  const shift = inConfig ? 38 : 0, mode = patch.merge ? ` · ${t(`mode_${patch.merge}`)}` : "", dot = patch.merge ? 13 : 0;
+  return `<g class="clickable bed-name" role="button" tabindex="0" data-settings-open="${name}" aria-label="${name}"><title>${esc(t("set_open_hint") + mode)}</title><rect x="${patch.x + 5}" y="${y - 15}" width="${wide(patch.name, NAME) + 19 + dot}" height="30" rx="9"/>${dot ? `<circle class="merge-dot ${patch.merge}" cx="${patch.x + 18}" cy="${y}" r="3.5"/>` : ""}<text class="patch-name" data-name="${name}" x="${patch.x + 14 + dot}" y="${y + 5.5}">${name}</text></g>
     ${disc(end - 77 + shift, y, `kanduban-mark${kanduban ? " open" : ""}`, kanduban ? "keeper" : "hive", `data-fly="kanduban:${name}" data-kanduban-for="${name}"`, `${t("open_kanduban")}: ${t("kanduban_hint")}`)}
     ${disc(end - 48 + shift, y, "", "settings", `data-settings-open="${name}"`, t("set_open_hint"))}
     ${inConfig ? "" : `<g class="clickable bed-switch${on ? " on" : ""}" role="switch" aria-checked="${on}" tabindex="0" data-pause="${name}" data-paused="${patch.paused}" data-for="${name}" aria-label="${name}"><title>${t(on ? "pause_project" : "resume_project")}</title><rect x="${end - 34}" y="${y - 19}" width="42" height="38" fill="transparent"/><rect class="track" x="${end - 30}" y="${y - 9}" width="30" height="18" rx="9"/><circle cx="${on !== rtl() ? end - 9 : end - 21}" cy="${y}" r="6.500"/></g>`}`;
@@ -386,7 +411,7 @@ function bedFoot(patch) {
 }
 // `size` is how large the plants stand: 1 is their size on a phone, and a bed keeps its name and foot at any size.
 placePatches = function (projects, width, size = 1, least = 1) {
-  const cell = CELL * size, need = p => Math.max(184, Math.ceil(wide(p.name, NAME)) + 126, Math.min(p.tasks.length * cell + 24, width - 2 * PAD));
+  const cell = CELL * size, need = p => Math.max(184, Math.ceil(wide(p.name, NAME)) + 139, Math.min(p.tasks.length * cell + 24, width - 2 * PAD));
   const wrap = most => {
     const rows = [[]];
     let x = 0;
@@ -397,8 +422,8 @@ placePatches = function (projects, width, size = 1, least = 1) {
   let rows = wrap(width - 2 * PAD), y = FIRST;
   const count = Math.max(least, rows.length);
   for (let low = 0, high = width - 2 * PAD; high - low > 8;) { const half = (low + high) / 2, tried = wrap(half); if (tried.length > count) low = half; else { rows = tried; high = half; } }
-  for (const [i, row] of rows.entries()) {
-    const free = width - 2 * PAD - GAP * (row.length - 1), sum = row.reduce((all, p) => all + need(p), 0), stretch = row.length === 1 && width > 560 && rows.length > 1 && i ? Math.min(free / sum, 1.6) : free / sum;
+  for (const row of rows) {
+    const free = width - 2 * PAD - GAP * (row.length - 1), sum = row.reduce((all, p) => all + need(p), 0), stretch = free / sum;
     let at = PAD, tall = 0;
     for (const p of row) { p.width = need(p) * stretch; p.perRow = Math.max(1, Math.floor((p.width - 16) / cell)); p.x = rtl() ? width - at - p.width : at; p.y = y; tall = Math.max(tall, HEAD + FOOT + (Math.ceil(p.tasks.length / p.perRow) * rowTall(p, size) || BARE)); at += p.width + GAP; }
     for (const p of row) p.height = tall;
@@ -421,11 +446,14 @@ function fitPatches(projects, width, room) {
 // The plants shrink, the number under each never does.
 const rowTall = (patch, size) => (ROW + patch.lift) * size + NUMBER;
 let finished = {done: [], days: null}, combAll = false;
-// The tabs and today's use stand in the sky, and the sun or the moon in its middle, on a phone in the gap between them.
+// The tabs and today's use stand in the sky, and the sun or the moon in its middle, on a phone in the gap between them,
+// or nowhere where that gap is too narrow for it.
 function sunPlace(box) {
   if (box.clientWidth >= 640) return box.clientWidth / 2;
   const [tabs, total] = [".fieldtabs", ".total"].map(name => blocks.field.querySelector(name)?.getBoundingClientRect()), left = box.getBoundingClientRect().left;
-  return tabs?.width && total?.width ? Math.round((Math.min(tabs.right, total.right) + Math.max(tabs.left, total.left)) / 2 - left) : 76;
+  if (!tabs?.width || !total?.width) return 76;
+  const from = Math.min(tabs.right, total.right), to = Math.max(tabs.left, total.left);
+  return to - from < 36 ? -60 : Math.round((from + to) / 2 - left);
 }
 renderScene = function (state, queue) {
   if (tab !== "meadow" || !state) return;
@@ -473,7 +501,9 @@ renderScene = function (state, queue) {
 // short line from each finished task to the one before it.
 const RATIO = Math.sqrt(3) / 2;
 const daysAgo = iso => Math.round((new Date(new Date().toDateString()) - new Date(new Date(iso).toDateString())) / 864e5);
-const since = iso => { const n = daysAgo(iso), h = hoursAgo(iso); return n > 1 ? say(`${n}d`, `${num(n)} روز`) : n ? say("1d", "دیروز") : h < 1 ? say("now", "الان") : say(`${h}h`, `${num(h)} ساعت`); };
+// The time since a task finished, in minutes, then in hours for two days, then in days: "yesterday" could be 3 hours or 40.
+const since = iso => { const m = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000)), h = Math.floor(m / 60);
+  return m < 60 ? say(`${m}m ago`, `${num(m)} د پیش`) : h < 48 ? say(`${h}h ago`, `${num(h)} س پیش`) : say(`${Math.floor(h / 24)}d ago`, `${num(Math.floor(h / 24))} روز پیش`); };
 renderComb = function (done, days) {
   finished = {done: [...done].sort((a, b) => (b.closed_at || "").localeCompare(a.closed_at || "")), days};
   drawComb();
@@ -483,7 +513,7 @@ function drawComb() {
   box.innerHTML = `<h2>${t("hive")}${days ? ` <span>${t("done_in_hive").replace("{count}", num(done.length)).replace("{days}", num(days))}</span>` : ""}</h2><div class="cells"></div>`;
   const cells = box.lastElementChild, width = Math.max(180, cells.clientWidth);
   if (!done.length) { cells.innerHTML = `<p class="muted">${say("No task finished yet", "هنوز تسکی تمام نشده")}</p>`; return; }
-  const gap = 4, across = gap * RATIO, least = width < 520 ? 88 : 92, n = Math.max(1, Math.floor((width - least) / (least * .75 + across)) + 1), w = Math.min(112, (width - (n - 1) * across) / (1 + .75 * (n - 1))), h = w * RATIO, most = (width < 520 ? 5 : 3) * n;
+  const gap = 4, across = gap * RATIO, least = width < 520 ? 76 : 74, n = Math.max(1, Math.floor((width - least) / (least * .75 + across)) + 1), w = Math.min(88, (width - (n - 1) * across) / (1 + .75 * (n - 1))), h = w * RATIO, most = (width < 520 ? 6 : 4) * n;
   const list = combAll ? done : done.slice(0, most);
   // The rows run back and forth, so a finished task always touches the one before it.
   const column = i => Math.floor(i / n) % 2 ? n - 1 - i % n : i % n;
@@ -492,13 +522,13 @@ function drawComb() {
   const lines = list.slice(1).map((_, i) => {
     const [a, b] = centre(i + 1), [c, d] = centre(i), far = Math.hypot(c - a, d - b), ux = (c - a) / far, uy = (d - b) / far, mx = (a + c) / 2, my = (b + d) / 2;
     const at = (along, aside = 0) => `${flip(mx + ux * along - uy * aside).toFixed(1)} ${(my + uy * along + ux * aside).toFixed(1)}`;
-    return `<path d="M${at(-8.5)}L${at(8.5)}M${at(4, -4)}L${at(8.5)}L${at(4, 4)}"/>`;
+    return `<path${daysAgo(list[i].closed_at) ? ' class="old"' : ""} d="M${at(-5)}L${at(5)}M${at(2, -3)}L${at(5)}L${at(2, 3)}"/>`;
   }).join("");
   cells.style.height = `${tall}px`;
   cells.innerHTML = list.map((item, i) => {
-    const [x, y] = centre(i), parts = item.project.split(/(?<=-)/), size = Math.min(12, 12 * (w - 15) / Math.max(...parts.map(part => wide(part, "600 12px"))));
+    const [x, y] = centre(i), parts = item.project.split(/(?<=-)/), size = Math.min(10.5, 12 * (w - 12) / Math.max(...parts.map(part => wide(part, "600 12px"))));
     const said = `${item.title}\n${item.project} ${numberOf(item.task)}${item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(locale(), {dateStyle: "medium", timeStyle: "short"})}` : ""}`;
-    return `<button class="cell full${item.closed_at && daysAgo(item.closed_at) ? " old" : ""}" data-review="${esc(item.task)}" title="${esc(said)}" aria-label="${esc(said)}" style="width:${w.toFixed(2)}px;height:${h.toFixed(2)}px;inset-inline-start:${(x - w / 2).toFixed(2)}px;top:${(y - h / 2).toFixed(2)}px"><b>${num(Number(item.task.split("#")[1]))}</b><bdi style="font-size:${size.toFixed(1)}px">${parts.map(esc).join("<wbr>")}</bdi>${item.closed_at ? `<small class="ago">${since(item.closed_at)}</small>` : ""}</button>`;
+    return `<button class="cell full${item.closed_at && daysAgo(item.closed_at) ? " old" : ""}" data-review="${esc(item.task)}" title="${esc(said)}" aria-label="${esc(said)}" style="width:${w.toFixed(2)}px;height:${h.toFixed(2)}px;inset-inline-start:${(x - w / 2).toFixed(2)}px;top:${(y - h / 2).toFixed(2)}px"><b><bdi dir="ltr">#${num(Number(item.task.split("#")[1]))}</bdi></b><bdi style="font-size:${size.toFixed(1)}px">${parts.map(esc).join("<wbr>")}</bdi>${item.closed_at ? `<small class="ago">${since(item.closed_at)}</small>` : ""}</button>`;
   }).join("") + `<svg class="cell-lines" aria-hidden="true" width="${width}" height="${tall}">${lines}</svg>`;
   if (done.length > most) box.append(make(`<button class="btn wide" data-comb-all>${combAll ? t("show_less") : say(`All ${num(done.length)} tasks`, `همهٔ ${num(done.length)} تسک`)}</button>`));
 }
@@ -523,6 +553,7 @@ renderFlights = function () {
   renderScene(lastState, lastQueue);  // a bed shows whether its Kanduban is open
   if (tab === "projects") drawProjects();
   drawSessions();
+  drawOpenSessions();
 };
 
 // ---- The projects as rows: on or off, what is open, today's tokens against the limit, its Kanduban and settings.
@@ -606,10 +637,9 @@ refreshShown = async function () {
   await pageShown();
   if (tab === "sessions") await refreshDidban();
   if (tab !== "meadow") return;
-  refreshRequests().then(() => { blocks.asks.hidden = !editing && $("requestsbox").hidden; }).catch(() => {});
   if (Date.now() - totalAt < 60000) return;
   totalAt = Date.now();
-  get("/usage?range=today").then(usage => { blocks.field.querySelector(".total").innerHTML = say(`Today <b>${esc(tokenLong(usage.total))}</b> tokens`, `امروز <b>${esc(tokenLong(usage.total))}</b> توکن`); }).catch(() => { totalAt = 0; });
+  get("/usage?range=today").then(usage => { blocks.field.querySelector(".total").innerHTML = say(`Today <b>${esc(tokenLong(usage.total))}</b> tokens`, `امروز <b>${esc(tokenLong(usage.total))}</b> توکن`); if (lastState) renderScene(lastState, lastQueue); }).catch(() => { totalAt = 0; });
 };
 const tokenLong = value => value < 1000 ? num(value) : value < 999500 ? `${num(Math.round(value / 1000))} ${say("thousand", "هزار")}` : `${num(Math.round(value / 1e5) / 10)} ${say("million", "میلیون")}`;
 
@@ -848,7 +878,6 @@ function drawEdit() {
   } else {
     for (const element of document.querySelectorAll(".is-hidden")) element.classList.remove("is-hidden");
     for (const button of tabs.querySelectorAll(".tab")) button.title = PAGES[button.dataset.tab]();
-    if (lastState) blocks.asks.hidden = $("requestsbox").hidden;
   }
   sceneKey = null;
   if (lastState) renderScene(lastState, lastQueue);
