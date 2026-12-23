@@ -5,7 +5,8 @@ from types import SimpleNamespace
 from unittest import mock
 
 from kandu.config import ClaudeLimits
-from kandu.usage import Usage, UsageError, over_limit, parse_usage, read_usage
+from kandu.usage import (MODEL_NAMES_EVERY, ModelNames, Usage, UsageError, model_name, over_limit, parse_usage,
+                         read_usage)
 
 # Shape of the real `/usage` text, read from `claude` itself.
 REAL_TEXT = """Current session: 28% used · resets Oct 30, 6:20pm
@@ -20,6 +21,54 @@ LIMITS = ClaudeLimits(session_5h_percent=70, weekly_percent=60)
 def claude_returns(stdout, returncode=0):
     return mock.patch("kandu.usage.subprocess.run",
                       return_value=SimpleNamespace(stdout=stdout, returncode=returncode))
+
+
+class ModelNamesTest(unittest.TestCase):
+    def claude(self, body):
+        """Puts a stand-in `claude` first on PATH for this test."""
+        import os
+        import tempfile
+        from pathlib import Path
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        stand_in = Path(tmp.name) / "claude"
+        stand_in.write_text("#!/bin/sh\n" + body)
+        stand_in.chmod(0o755)
+        patch = mock.patch.dict(os.environ, {"PATH": f"{tmp.name}:{os.environ['PATH']}"})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_model_and_its_own_effort_come_from_claude_code_at_no_cost(self):
+        self.claude('case "$*" in *"--model sonnet"*) m=claude-sonnet-5-6 e="auto (currently medium)";; *) m=claude-opus-5-6 e="xhigh (Deeper)";; esac\n'
+                    '[ "$ANTHROPIC_BASE_URL" = http://127.0.0.1:9 ] || exit 1\n'
+                    'for last; do :; done; [ "$last" = "/effort status" ] || exit 1\n'
+                    'echo warning\nprintf \'{"type": "system", "subtype": "init", "model": "%s"}\\n\' "$m"\n'
+                    'printf \'{"type": "result", "result": "Current effort level: %s"}\\n\' "$e"\n')
+        self.assertEqual(model_name("sonnet"), ("claude-sonnet-5-6", "medium"))
+        self.assertEqual(model_name("default"), ("claude-opus-5-6", "xhigh"))
+
+    def test_no_name_when_claude_says_none(self):
+        self.claude("echo not logged in\nexit 1\n")
+        self.assertEqual(model_name("opus"), (None, None))
+
+    def test_the_names_are_read_again_only_when_old_or_when_claude_changed(self):
+        asked, answers, stamp = [], {"default": "a", "opus": "a"}, ["one"]
+        more = []
+        names = ModelNames(read=lambda short: asked.append(short) or (answers.get(short), "low" if short == "opus" else None),
+                           also=lambda: more)
+        names.stamp = lambda: list(stamp)
+        names.refresh(clock=lambda: 0)
+        names.refresh(clock=lambda: MODEL_NAMES_EVERY - 1)
+        self.assertEqual((names.names(), len(asked)), ({"default": "a", "opus": "a"}, 5))
+        stamp[0], answers["opus"] = "two", "b"
+        del answers["default"]
+        names.refresh(clock=lambda: 1)
+        self.assertEqual(names.names(), {"default": "a", "opus": "b"})  # one not read keeps its last
+        names.refresh(clock=lambda: 1 + MODEL_NAMES_EVERY)
+        self.assertEqual((len(asked), names.efforts()), (15, {"opus": "low"}))
+        more.extend(["claude-opus-4-8", "opus"])  # an exact version set since is read too, a short name only once
+        names.refresh(clock=lambda: 2 + MODEL_NAMES_EVERY)
+        self.assertEqual(asked[15:], ["default", "opus", "sonnet", "haiku", "fable", "claude-opus-4-8"])
 
 
 class UsageTest(unittest.TestCase):

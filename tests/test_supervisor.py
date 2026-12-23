@@ -321,14 +321,14 @@ class FakeRunner:
         return 1 if command in self.failing else 0
 
     def run_agent(self, machine, cwd, prompt, allowed, denied, run_id, should_stop, model=None, tokens=None,
-                  schema=None, resume=None, tools=None, persist=True):
+                  schema=None, resume=None, tools=None, persist=True, effort=None):
         with self.lock:
             self.running += 1
             self.most_running = max(self.most_running, self.running)
             step = self.steps.pop(0)
         self.runs.append(SimpleNamespace(machine=machine, cwd=cwd, prompt=prompt, allowed=allowed, denied=denied,
                                          model=model, tokens=tokens, schema=schema, resume=resume, tools=tools,
-                                         persist=persist))
+                                         persist=persist, effort=effort))
         result = step() if callable(step) else step
         with self.lock:
             self.running -= 1
@@ -840,6 +840,17 @@ class PausedOnTheDashboardTest(Base):
         self.sup._agent(task, "live_check", "/tmp", "prompt", ((), ()), "r-1")
         self.sup._agent(task, "worker", "/tmp", "prompt", ((), ()), "r-2")
         self.assertEqual([run.model for run in self.runner.runs], ["claude-sonnet-5-5", None])
+
+    def test_each_role_runs_at_its_own_effort_whichever_model_it_has(self):
+        self.config.settings.claude.effort = {"worker": "high"}
+        self.config.projects[0].models = {"worker": "own-worker"}
+        self.github.add(1)
+        task = read_tasks(self.config, self.github)[0]
+        self.sup.workers[task.key] = {}
+        self.runner.steps = ["one", "two"]
+        self.sup._agent(task, "worker", "/tmp", "prompt", ((), ()), "r-1")
+        self.sup._agent(task, "reviewer", "/tmp", "prompt", ((), ()), "r-2")
+        self.assertEqual([(run.model, run.effort) for run in self.runner.runs], [("own-worker", "high"), (None, None)])
 
     def test_a_projects_own_model_wins_for_its_runs_only(self):
         self.config.settings.claude.models = {"worker": "global-worker", "reviewer": "global-reviewer",
