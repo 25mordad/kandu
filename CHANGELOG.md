@@ -1,5 +1,27 @@
 # Changelog
 
+## 3.4.0 - 2026-12-23
+
+**Update required:** this release fixes bugs in earlier versions.
+
+### Features
+- A stop or a pause says who made it, why and until when (#338)
+- The digest ends with what Kandu repaired by itself (#338)
+- An outside listener can hear when the whole machine is down (`watchdog.ping_url_env`, off by default) (#338)
+- A memory limit per machine for starting workers (`max_memory_percent`, off by default) (#338)
+- `tests/run.py` runs the test files side by side (#338)
+
+### Fixes
+- The demo starts again (#338)
+- A project at its daily token limit still lands work that needs no agent; with `auto_merge` on, that includes a PR whose last review was clean (#338)
+- A raised limit counts in the running cycle (#338)
+- A kill at the memory ceiling during setup no longer hides a failed test (#338)
+- Bazras keeps its findings when a check cannot run (#338)
+- An alert Telegram did not take is sent again (#338)
+- Browser tests leave no Chrome and no Chrome files behind (#338)
+- A card opened right after another closed no longer vanishes (#338)
+- A task that ends at once gives its place back (#338)
+
 ## 3.3.0 - 2026-12-23
 
 ### Features
