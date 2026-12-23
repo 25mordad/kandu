@@ -7,6 +7,9 @@ A theme is a folder:
     overview.js           the overview picture and the icons, drawn through one interface, `OVERVIEW` (DESIGN §7)
     overview.css          the overview's own styles, and the logo's mark beside the name
     logo.svg              the logo, the page's icon
+    page.css              optional: the page's own frame and layout, loaded after the page's styles (ADR 0004)
+    page.js               optional: moves the page's parts into that layout, loaded after the page's script (ADR 0004)
+    heading.ttf           optional: a font for the headings, named by page.css
 
 The shipped themes live in `kandu/themes/`; an install's own live in its private config folder, `<local>/themes/`, never
 in the repo, and a name the shipped ones use is theirs. Hive is the default and the fallback: a word, a colour or a
@@ -28,7 +31,10 @@ NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 WORD = re.compile(r"\{\{(\w+)\}\}")
 # The files a theme's folder serves to the page, with their content type; one a theme lacks is Hive's.
 FILES = {"overview.js": "text/javascript; charset=utf-8", "overview.css": "text/css; charset=utf-8",
-         "logo.svg": "image/svg+xml"}
+         "logo.svg": "image/svg+xml", "page.css": "text/css; charset=utf-8",
+         "page.js": "text/javascript; charset=utf-8", "heading.ttf": "font/ttf"}
+# These belong to one theme's own layout, so a theme that lacks one gets an empty file, never another theme's.
+OPTIONAL = ("page.css", "page.js", "heading.ttf")
 
 
 def _own_dir(local_dir):
@@ -114,31 +120,39 @@ def resolve(value, words):
 
 def describe(name=DEFAULT, local_dir=None):
     """The theme as the API serves it: its name, its own names in each language, whether it is the install's own,
-    its colours, and the files of its picture."""
+    its colours, the scheme it opens in ("dark", or "auto" for the browser's own), and the files of its picture."""
     folder = _folder(name, local_dir)
     own = _json(folder / "theme.json")
     hive = _json(DIR / DEFAULT / "theme.json")
     colors = {scheme: hive.get("colors", {}).get(scheme, {}) | own.get("colors", {}).get(scheme, {})
               for scheme in ("light", "dark")}
     return {"name": name, "names": hive.get("names", {}) | own.get("names", {}),
-            "own": folder.parent != DIR, "colors": colors}
+            "own": folder.parent != DIR, "colors": colors, "scheme": "dark" if own.get("scheme") == "dark" else "auto"}
 
 
 def file(name, filename, local_dir=None):
-    """A file of the theme's folder the page loads, as bytes, Hive's where the theme has none. The stylesheet starts
-    with the theme's colours, light and dark."""
+    """A file of the theme's folder the page loads, as bytes, Hive's where the theme has none, or empty for one only a
+    theme with its own layout has. The stylesheet starts with the theme's colours, light and dark."""
     if filename not in FILES:
         raise KeyError(filename)
     path = _folder(name, local_dir) / filename
+    if filename in OPTIONAL and not path.is_file():
+        return b""
     body = (path if path.is_file() else DIR / DEFAULT / filename).read_bytes()
     if filename == "overview.css":
-        body = _colors_css(describe(name, local_dir)["colors"]).encode("utf-8") + body
+        shown = describe(name, local_dir)
+        body = _colors_css(shown["colors"], shown["scheme"]).encode("utf-8") + body
     return body
 
 
-def _colors_css(colors):
+def _colors_css(colors, scheme="auto"):
+    """The theme's colours. A theme that opens dark is dark whatever the browser prefers, until its page sets
+    `data-mode="light"` on the root."""
     def block(values):
         return "; ".join(f"--{key}:{value}" for key, value in values.items() if _SAFE.fullmatch(f"{key}:{value}"))
+    if scheme == "dark":
+        return (f"/* The theme's colours. */\n:root {{ {block(colors['dark'])}; }}\n"
+                f":root[data-mode=\"light\"] {{ {block(colors['light'])}; }}\n")
     return (f"/* The theme's colours. */\n:root {{ {block(colors['light'])}; }}\n"
             f"@media (prefers-color-scheme: dark) {{ :root {{ {block(colors['dark'])}; }} }}\n")
 

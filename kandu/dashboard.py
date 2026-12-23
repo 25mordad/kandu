@@ -40,14 +40,16 @@ from .tasks import TaskError
 CLASSIC_NEW_PAGE = Path(__file__).with_name("classic-new.html")  # the dashboard's one look, on every address (ADR 0002)
 FONT = Path(__file__).with_name("vazirmatn.woff2")
 THEME_PATH = "/theme/"  # the active theme's picture: its drawing, its styles and colours, its logo (theme.py)
-THEME_FILES = {"overview": "overview.js", "style": "overview.css", "logo": "logo.svg"}
+THEME_FILES = {"overview": "overview.js", "style": "overview.css", "logo": "logo.svg",
+               "page_style": "page.css", "page": "page.js", "heading": "heading.ttf"}
 TOKEN_ENV = "KANDU_DASHBOARD_TOKEN"
 MAX_BODY = 16384  # a POST's form body; a longer one is refused whole, never cut, as a cut form would save half a command
 BODY_ONLY = ("token", "chat_id")  # secrets a POST takes only from its body, so no URL or log ever holds one
 API = "/api/v1"
 # Every view of the dashboard has its own address: a tab, then what is open over it, as the page reads it. Each answers
 # with the page, so a reload, Back and Forward or a copied link open the same view; what it names is the page's to find.
-VIEW_TABS = ("today", "tasks", "bazras", "settings", "days", "activity", "meadow", "work")  # today and tasks, Kandu Clean's names, open Meadow and Work
+VIEW_TABS = ("today", "tasks", "bazras", "settings", "days", "activity", "meadow", "work",  # today and tasks, Kandu Clean's names, open Meadow and Work
+             "projects", "sessions")  # pages a theme's own layout may add; the page says so when its theme has none
 VIEW = re.compile(rf"/(?:{'|'.join(VIEW_TABS)})(?:/.*)?")
 QUEUE_CACHE_SECONDS = 900  # GitHub's hourly limit is shared with all else on the account, however many pages are open.
 QUEUE_FRESH_SECONDS = 60

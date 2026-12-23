@@ -1,0 +1,24 @@
+/* The Garden theme's picture: the sky and the land, each project's bed, the tasks standing on it with their marks, the
+   bees, and the legend. The drawings carry their own colours (overview.js); these are the parts the page's colours fill. */
+.bed { fill:var(--bed); opacity:.84; cursor:pointer; transition:opacity .15s; }
+.bed:hover { opacity:1; }
+.bed.off { fill:var(--bed-off); opacity:.66; }
+.bed.off:hover { opacity:.85; }
+.bed.over { stroke:var(--bad); stroke-width:2.5; }
+.patch-off .bloom { filter:grayscale(.3); opacity:.8; }
+.clickable:hover > .bloom { filter:brightness(1.12); }
+.mark-count { font:800 11.5px var(--sans); text-anchor:middle; direction:ltr; }
+.zzz { fill:var(--ink); font:700 24px var(--sans); }
+.asleep { filter:saturate(.6); }
+/* The legend: rows that line up, a drawing and its name in each. */
+.legend .legend-row { display:grid; gap:20px 24px; padding-top:16px; border-top:1px solid var(--line); }
+.legend .legend-row + .legend-row { margin-top:20px; }
+.legend-row.four { grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); }
+.legend-row.three { grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); }
+.legend-row .legend-group { display:grid; gap:8px; align-content:start; }
+.legend-row .legend-group > b { margin-bottom:2px; font-size:14.5px; font-weight:700; color:var(--ink); }
+.legend-row .legend-group > span { display:grid; grid-template-columns:40px minmax(0, 1fr); align-items:center; gap:12px; min-height:40px; font-size:14.5px; line-height:1.5; color:var(--ink); }
+.legend-picture { display:block; justify-self:center; }
+.legend-picture svg { display:block; }
+.legend-limit { justify-self:center; width:30px; height:7px; border-radius:4px; background:var(--bad); }
+.legend-picture svg { width:38px; height:38px; }

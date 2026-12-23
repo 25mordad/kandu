@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from kandu import dashboard, text, theme
@@ -115,6 +116,16 @@ class ShippedThemesTest(unittest.TestCase):
                 for word in words:
                     self.assertIsNone(re.search(rf"(?<!\w){re.escape(word)}(?!\w)", bare, re.IGNORECASE), (code, word, s))
 
+    def test_a_themes_script_keeps_no_text_of_its_own_and_names_only_words_the_language_files_have(self):
+        """DESIGN §7, Languages: a new language needs one file and no code, a theme's own layout included."""
+        page, used = read_json(LANGUAGES / "en.json")["page"], set()
+        for path in SHIPPED.glob("*/*.js"):
+            code = path.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"[\u0600-\u06ff]", code), path)
+            self.assertNotRegex(code, r'\blang === "', path)
+            used |= set(re.findall(r'"(lay_\w+)"', code))
+        self.assertEqual({key for key in page if key.startswith("lay_")}, used)
+
     def test_with_hive_every_language_reads_with_no_key_left(self):
         for code, words in text.all_languages().items():
             self.assertEqual([s for s in strings(words) if KEY.search(s)], [], code)
@@ -162,7 +173,7 @@ class VocabularyTest(unittest.TestCase):
     def test_an_own_theme_with_a_shipped_name_or_a_bad_name_is_left_out(self):
         own_theme(self.local, name="hive", vocabulary={"en": {"queen": "foreman"}})
         own_theme(self.local, name="Bad_Name")
-        self.assertEqual(list(theme.themes(self.local)), ["hive", "construction", "plain"])
+        self.assertEqual(list(theme.themes(self.local)), ["hive", "construction", "garden", "plain"])
         self.assertEqual(theme.vocabulary("hive", "en", self.local)["queen"], "queen")
 
     def test_a_theme_not_present_shows_hive(self):
@@ -207,8 +218,9 @@ class ThemeRouteTest(Base):
         self.assertEqual(set(shown["vocabulary"]), {"en", "fa"})
         self.assertEqual((shown["vocabulary"]["en"]["queen"], shown["vocabulary"]["fa"]["queen"]), ("queen", "ملکه"))
         self.assertEqual(shown["colors"]["light"]["honey"], "#f5b301")
-        self.assertEqual(shown["files"], {"overview": "/theme/overview.js", "style": "/theme/overview.css", "logo": "/theme/logo.svg"})
-        self.assertEqual([each["name"] for each in body["themes"]], ["hive", "construction", "plain"])
+        self.assertEqual(shown["files"], {"overview": "/theme/overview.js", "style": "/theme/overview.css", "logo": "/theme/logo.svg",
+                                          "page_style": "/theme/page.css", "page": "/theme/page.js", "heading": "/theme/heading.ttf"})
+        self.assertEqual([each["name"] for each in body["themes"]], ["hive", "construction", "garden", "plain"])
 
     def test_an_installs_own_theme_gives_its_words_and_hive_for_those_it_lacks(self):
         own_theme(self.local, vocabulary={"en": {"queen": "foreman", "meadow": "site plan"}})
@@ -279,6 +291,60 @@ class ThemeFilesTest(Served):
         choose(local, "site")
         self.assertNotIn("display:none", self.fetch("/theme/overview.css")[1].decode("utf-8"))
 
+    def test_a_theme_without_a_layout_of_its_own_gets_empty_layout_files(self):
+        for name in ("hive", "construction", "plain"):
+            choose(self.root / "local", name)
+            for path in ("/theme/page.css", "/theme/page.js", "/theme/heading.ttf"):
+                self.assertEqual(self.fetch(path)[1], b"", (name, path))
+
+    def test_a_dark_theme_opens_dark_whatever_the_browser_prefers(self):
+        choose(self.root / "local", "garden")
+        css = self.fetch("/theme/overview.css")[1].decode("utf-8")
+        dark, light = css.split(':root[data-mode="light"]')[:2]
+        colors = theme.describe("garden")["colors"]
+        self.assertIn(f"--bg:{colors['dark']['bg']}", dark)
+        self.assertIn(f"--bg:{colors['light']['bg']}", light.split("}")[0])
+        self.assertNotIn("prefers-color-scheme", dark)
+        self.assertEqual((theme.describe("garden")["scheme"], theme.describe("hive")["scheme"]), ("dark", "auto"))
+
+    def test_garden_serves_its_layout_and_heading_font_and_loads_nothing_from_outside(self):
+        choose(self.root / "local", "garden")
+        for path, kind in (("page.css", "text/css; charset=utf-8"), ("page.js", "text/javascript; charset=utf-8"), ("heading.ttf", "font/ttf")):
+            self.assertEqual(self.fetch("/theme/" + path), (kind, (SHIPPED / "garden" / path).read_bytes()), path)
+        for path in ("page.css", "page.js", "overview.css", "overview.js"):
+            body = (SHIPPED / "garden" / path).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"@import|url\(['\"]?https?:|(src|href)=['\"]https?:", body), path)
+
+    def test_gardens_text_reads_on_every_ground_it_stands_on(self):
+        def light(colour):
+            red, green, blue = (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5)))
+            return .2126 * red + .7152 * green + .0722 * blue
+        grounds = ("bg", "surface", "sunken", "sunken2")
+        pairs = [(ink, ground) for ink in ("ink", "muted") for ground in grounds] + [(ink, "surface") for ink in ("good", "warn", "bad", "pri2")] + [
+            ("on-pri", "pri"), ("on-honey", "honey"), ("combink", "comb"), ("combink-old", "comb-old"), ("surface", "focus")]
+        for mode, colours in theme.describe("garden")["colors"].items():
+            for ink, ground in pairs:
+                low, high = sorted((light(colours[ink]), light(colours[ground])))
+                self.assertGreaterEqual((high + .05) / (low + .05), 4.5, (mode, ink, ground))
+
+    def test_the_signs_from_other_icon_sets_carry_their_licences(self):
+        for folder in (SHIPPED / "garden", ROOT / "docs" / "garden-design"):
+            licence = (folder / "icons-LICENSE.txt").read_text(encoding="utf-8")
+            for owner in ("Lucide Icons and Contributors", "Cole Bemis"):
+                self.assertIn(owner, licence)
+
+    @unittest.skipUnless(NODE, "needs node to build the page")
+    def test_the_design_page_is_the_build_of_its_sources_and_loads_nothing_from_outside(self):
+        kept = ROOT / "docs" / "garden-design"
+        with tempfile.TemporaryDirectory() as folder:
+            built = Path(folder) / "garden-design"
+            shutil.copytree(kept, built)
+            subprocess.run([NODE, str(built / "build.mjs")], check=True, capture_output=True, timeout=60)
+            for name in ("index.html", "export/logo.svg", "export/colors.json"):
+                self.assertEqual((built / name).read_bytes(), (kept / name).read_bytes(), name)
+        page = (kept / "index.html").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"@import|url\(['\"]?https?:|(src|href)=['\"]https?:|timeZone", page))
+
     def test_no_other_file_of_the_folder_is_served(self):
         for path in ("/theme/theme.json", "/theme/vocabulary/en.json", "/theme/../theme.py"):
             with self.assertRaises(urllib.error.HTTPError, msg=path) as caught:
@@ -336,6 +402,59 @@ class ThemeBrowserTest(Served):
             self.assertIn(f'<div class="own-legend">{queen}</div>', seen[code]["legend"], code)
             self.assertIn("own-wake", seen[code]["wake"], code)
             self.assertEqual(seen[code]["bg"], "#fafafa", code)
+
+    def test_garden_puts_every_page_in_a_side_rail_opens_dark_and_fits_every_width(self):
+        choose(self.root / "local", "garden")
+        asked = ["en/light/1280", "fa/light/1280", "en/light/1024", "en/light/800", "fa/light/390", "en/light/2400"]
+        with ThreadPoolExecutor(2) as browsers:  # two browsers side by side: one through every width takes over a minute
+            seen = {case: page for part in browsers.map(self.drive, (asked[::2], asked[1::2])) for case, page in part.items()}
+        dark = theme.describe("garden")["colors"]["dark"]["bg"]
+        for case in asked:
+            page = seen[case]
+            self.assertEqual((page["bg"], page["sideways"], page["sceneOut"]), (dark, 0, 0), case)
+            self.assertIn('class="clickable flower', page["scene"], case)
+            for heading, name in page["headings"]:
+                self.assertEqual(heading, name, case)
+            self.assertNotEqual(*[heading for heading, _ in page["headings"]], case)
+            top, task, settings = (page["sheets"][name] for name in ("top", "task", "settings"))
+            self.assertLess(top["height"], 90, case)  # one row, a session open or not
+            self.assertEqual((top["past"], top["sessions"], task["past"], settings["past"]), (0, 1, 0, 0), case)
+            self.assertTrue(task["title"] and task["now"] and task["flight"] and task["close"], (case, task))
+            self.assertTrue(settings["kept"] and settings["flipped"] and settings["save"], (case, settings))
+            self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)
+            # The first page as it starts: the meadow, the hive, the open sessions and the legends, each as wide as the page.
+            self.assertEqual(page["layout"]["start"], {"order": ["field", "comb", "flights", "legend"], "narrower": 0, "legends": True}, case)
+            layout = page["layout"]  # no empty strip beside the pages, and each part, page and line follows the hand
+            self.assertEqual((layout["fills"]["width"], layout["fills"]["mainEnds"], layout["part"], layout["page"], layout["left"]), (0, 0, True, True, 0), (case, layout))
+            self.assertEqual(layout["seven"]["names"], 7, case)
+            self.assertTrue(layout["title"], case)
+            self.assertIn(layout["comb"], ([["#7", "0m ago", False], ["#8", "30h ago", True], ["#9", "3d ago", True]],
+                                           [["#۷", "۰ د پیش", False], ["#۸", "۳۰ س پیش", True], ["#۹", "۳ روز پیش", True]]), case)
+            self.assertIn(layout["bell"], [{"count": two, "question": True, "request": True, "project": "shop", "number": ["A", number]} for two, number in (("2", "#9"), ("۲", "#۹"))], case)
+            self.assertEqual(layout["request"], {"cards": 2, "project": "shop", "text": "Wrap the gifts", "ask": "Which colour?", "way": ["didban", "shop"], "silent": 0}, case)
+            self.assertEqual(layout["pulse"], ["queen-pulse", "none"], case)
+            own = "rtl" if case.startswith("fa") else "ltr"
+            self.assertEqual(layout["note"], {"hidden": False, "title": ["Sell gifts", "ltr"], "why": own, "signs": 2,
+                                              "hint": ["ltr", "rtl"]}, case)
+            self.assertEqual(layout["queen"], {"hints": True, "presses": 2, "whole": True, "first": "Nothing new.", "folded": True,
+                                               "sent": ["supervisor.queen_daily_token_limit", "2500000"]}, case)
+            if case.rpartition("/")[2] in ("1024", "2400"):  # every project is seen at once in a laptop's short window
+                self.assertGreaterEqual(layout["seven"]["spare"], 0, (case, layout["seven"]))
+            self.assertAlmostEqual(layout["line"], 400, delta=2, msg=case)
+            use = page["use"]  # the search, the filters and the day picker draw this layout's own lists, never the page's
+            self.assertEqual({name: use[name]["old"] for name in ("all", "found", "stopped", "both")}, dict.fromkeys(("all", "found", "stopped", "both"), 0), case)
+            self.assertEqual((sorted(use["all"]["rows"]), use["found"]["rows"], use["stopped"]["rows"], use["both"]["rows"]), (sorted(use["board"]), ["3"], ["3"], []), case)
+            self.assertGreaterEqual(len(use["board"]), 5, case)
+            digits = {"11": "۱۱", "33": "۳۳"} if case.startswith("fa") else {"11": "11", "33": "33"}
+            self.assertEqual((use["latest"], use["chosen"]), tuple({"days": [f"a/shop#{n}"], "tables": 0, "tokens": digits[n]} for n in ("33", "11")), case)
+            self.assertEqual((use["bars"], use["unread"]), ([1, 0, 1], [False, True, False]), case)  # one unread day leaves the rest drawn
+            self.assertEqual(use["reads"], ["03", "04", "04"], case)  # yesterday once more after it ended, then only today
+            self.assertEqual(use["requests"], ["shop:", "Wrap the gifts"], case)
+            self.assertEqual(page["frame"], {"refused": {"shown": True, "said": True, "past": 0, "gone": True}, "sent": ["55/80", "55/85"],
+                                             "version": True, "setup": [], "wordless": []}, case)
+            self.assertEqual(page["reopened"], {"rail": ["work", "meadow", "projects", "days", "sessions", "bazras", "activity"], "blocks": ["field", "legend", "comb", "flights"]}, case)
+            self.assertEqual(len(page["words"]), 8, case)  # meadow, projects, tasks, usage, sessions, health, activity, settings
+        self.assertEqual(seen["fa/light/1280"]["dir"], "rtl")
 
 
 if __name__ == "__main__":
