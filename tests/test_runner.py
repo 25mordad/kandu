@@ -773,6 +773,15 @@ class RunnerTest(GitCase):
         self.assertIsInstance(seen.exception, RunnerError)
 
     @unittest.skipUnless(subprocess.run(["sh", "-c", SCOPE_PROBE]).returncode == 0, "needs a user systemd")
+    def test_a_ceiling_line_the_setup_left_says_nothing_of_the_test(self):
+        self.runner.memory = AgentMemory(enabled=True)
+        said = f"echo '{runner_module.MEMORY_CEILING_LINE}'"
+        self.assertEqual(self.runner.run_command(self.project(), str(self.home), said, "run-both"), 0)
+        self.assertEqual(self.runner.run_command(self.project(), str(self.home), "exit 1", "run-both"), 1)
+        with self.assertRaises(runner_module.MemoryCeiling):  # the test's own line still counts
+            self.runner.run_command(self.project(), str(self.home), f"{said}; exit 1", "run-both")
+
+    @unittest.skipUnless(subprocess.run(["sh", "-c", SCOPE_PROBE]).returncode == 0, "needs a user systemd")
     def test_a_real_kill_at_the_ceiling_is_told_from_a_failed_test(self):
         self.runner.memory = AgentMemory(enabled=True, high="64M", max="64M")
         no_swap = lambda memory: memory_properties(memory) + ["--property=MemorySwapMax=0"]  # or it swaps, not dies
