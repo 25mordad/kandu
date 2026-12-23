@@ -3002,11 +3002,11 @@ class Supervisor:
                     pending.remove(task)
                     if self._over_budget(task):
                         continue
-                    running[pool.submit(self._run_task, task)] = task
                     if task.project.name in open_now and task.status in (READY, *RESUMED):
                         open_now[task.project.name].add(task.key)
-                        with self._lock:
+                        with self._lock:  # before it starts: a task that ends at once must still let its place go
                             self.finished_now.discard(task.key)  # sent back to work in this cycle
+                    running[pool.submit(self._run_task, task)] = task
                 if not running:
                     if not self._waits_for_retry():
                         break

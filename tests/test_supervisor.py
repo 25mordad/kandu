@@ -2693,6 +2693,20 @@ class OneTaskUntilMergedTest(Base):
         self.cycle()
         self.assertEqual((self.github.status(1), self.github.status(2)), ("Blocked", "Blocked"))
 
+    def test_on_a_task_that_ends_at_once_frees_its_place(self):
+        """The worker's thread may end before the scheduler's next line runs."""
+        self.config.projects[0].one_task_until_merged = True
+        self.runner.steps = [GAVE_UP, GAVE_UP]
+
+        class AtOnce(supervisor.ThreadPoolExecutor):
+            def submit(self, *args, **kwargs):
+                future = super().submit(*args, **kwargs)
+                supervisor.wait([future])
+                return future
+        with mock.patch.object(supervisor, "ThreadPoolExecutor", AtOnce):
+            self.cycle()
+        self.assertEqual((self.github.status(1), self.github.status(2)), ("Blocked", "Blocked"))
+
     def test_on_a_task_in_review_holds_the_place_and_one_in_blocked_or_needs_info_does_not(self):
         self.config.projects[0].one_task_until_merged = True
         self.assertEqual(self.started((1, "In review"), (2, "Ready")), [f"{REPO}#1"])
