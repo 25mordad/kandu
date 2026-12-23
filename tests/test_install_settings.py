@@ -41,6 +41,7 @@ CHANGES = {
     "supervisor.unreachable_alert_hours": ("6", lambda s: s.supervisor.unreachable_alert_hours),
     "bazras.at": ("07:30", lambda s: s.bazras.at),
     "watchdog.enabled": ("true", lambda s: s.watchdog.enabled),
+    "watchdog.ping_url_env": ("KANDU_WATCHDOG_PING_URL", lambda s: s.watchdog.ping_url_env),
     "upstream.enabled": ("true", lambda s: s.upstream.enabled),
     "upstream.remote": ("public", lambda s: s.upstream.remote),
     "upstream.branch": ("stable", lambda s: s.upstream.branch),

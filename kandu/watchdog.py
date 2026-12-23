@@ -10,8 +10,13 @@ the trouble stands (`unsent`), and never after it was sent.
 
 The heartbeat is written only when every check ran to its end. The dashboard's clock reads it (`watch`): when it is
 old, the dashboard starts the watchdog's timer once, and tells the user once when that did not help.
+
+What no program on this machine can tell is that the machine itself is off. With `watchdog.ping_url_env` set, each
+complete pass asks one URL outside (`ping`), with nothing about Kandu in it, and the listener there speaks when the
+pings stop. A pass that is not complete, or a Telegram that lately took no text, sends none: that is trouble too.
 """
 import argparse
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -30,6 +35,8 @@ SILENT = timedelta(minutes=30)       # a heartbeat older than this is a silent w
 START_GRACE = timedelta(minutes=15)  # a timer just started has this long to bring a heartbeat
 RETRY_AFTER = timedelta(minutes=30)  # a text that could not be sent is tried again this much later
 ANSWER_SECONDS = 10
+MUTE_AFTER = 3                       # so many texts in a row that could not go: the user cannot be told
+MUTE_WINDOW = timedelta(hours=24)    # the last of them no older than this: with no later try, nothing is known
 NO_ANSWER = "no answer"  # why a running dashboard is restarted
 GIVEN_UP, STOPPED = "given up", "stopped"  # what the memory says stands on a unit
 
@@ -180,6 +187,36 @@ def watch(store, on_since, now):
     return store.record("watchdog_silent", now=now, since=since, timer_on=timer_on)
 
 
+def telegram_mute(store, now):
+    """Whether the last MUTE_AFTER texts all failed to go, the last of them in the MUTE_WINDOW."""
+    last = []
+    for day in reversed(store.days()):
+        last = [e for e in store.events(day) if e["type"] in ("notification_failed", "notification_sent")] + last
+        if len(last) >= MUTE_AFTER:
+            break
+    last = last[-MUTE_AFTER:]
+    return len(last) == MUTE_AFTER and all(e["type"] == "notification_failed" for e in last) \
+        and now - datetime.fromisoformat(last[-1]["ts"]) <= MUTE_WINDOW
+
+
+def ping(name):
+    """Asks the URL in the environment variable `name`, once. Returns why it did not go, or None. The URL is a secret,
+    as whoever has it can answer for this Kandu, so no part of it, nor an error's own text, is ever in the reason."""
+    url = os.environ.get(name, "")
+    if not url:
+        return f"{name} is not set"
+    if not url.startswith(("https://", "http://")):
+        return f"{name} does not hold a web address"
+    try:
+        with urllib.request.urlopen(url, timeout=ANSWER_SECONDS):
+            return None
+    except urllib.error.HTTPError as e:
+        e.close()  # left open, Python's own warning would print it, address and all
+        return f"the listener answered {e.code}"
+    except Exception as e:
+        return f"could not reach the listener: {type(e).__name__}"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="One pass of Kandu's watchdog; does nothing while it is off.")
     parser.add_argument("--local", default=DEFAULT_LOCAL_DIR, help="config directory (default: local/)")
@@ -198,6 +235,11 @@ def main(argv=None):
     broken = Pass(config, store, tell=notifier and notifier.on_event).run()
     for check in broken:
         print(f"watchdog: a check did not run: {check}", file=sys.stderr)
+    listener = config.settings.watchdog.ping_url_env
+    if listener and not broken and not telegram_mute(store, datetime.now().astimezone()):
+        trouble = ping(listener)
+        if trouble:  # the listener hears the silence itself, so this is no failed pass
+            print(f"watchdog: no ping: {trouble}", file=sys.stderr)
     return 1 if broken else 0
 
 

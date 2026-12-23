@@ -763,6 +763,8 @@
   "ins_bazras_at_hint": "When {{bazras}} looks at each project each day, HH:MM, unless the project sets its own hour.",
   "ins_watchdog_enabled": "Watchdog",
   "ins_watchdog_enabled_hint": "On: every 10 minutes a timer of its own starts a timer or dashboard of Kandu that died, at most three times in 24 hours. It never starts one you stopped or disabled.",
+  "ins_watchdog_ping_url_env": "Outside listener (variable's name)",
+  "ins_watchdog_ping_url_env_hint": "The name of a variable in local/.env that holds an outside listener's address, e.g. KANDU_WATCHDOG_PING_URL; never the address itself. The watchdog asks it after each good pass, and the listener tells you when that stops, also when this machine is off. Empty: nothing is sent.",
   "ins_upstream_enabled": "Check for updates",
   "ins_upstream_enabled_hint": "On: the dashboard counts how far this install is from the public Kandu. It only fetches; it never merges or pushes.",
   "ins_upstream_remote": "Remote of the public Kandu",

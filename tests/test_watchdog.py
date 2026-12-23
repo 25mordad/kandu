@@ -7,16 +7,18 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 import warnings
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlencode
 
 import yaml
 
-from kandu import timer, watchdog
-from kandu.config import load_config
+from kandu import doctor, timer, watchdog
+from kandu.config import ConfigError, load_config
 from kandu.notify import Notifier, NotifyError
 from kandu.state import StateStore
 from tests.test_dashboard import TOKEN, dispatch
@@ -457,7 +459,7 @@ class TurnedOnTest(Base):
             self.assertEqual(WATCHDOG in run.call_args.args[0], on)
 
 
-class MainTest(Base):
+class MainBase(Base):
     """The command the timer runs, with the setting on in the config file and the notifier it builds itself."""
 
     def setUp(self):
@@ -489,6 +491,8 @@ class MainTest(Base):
             code = watchdog.main(["--local", str(self.local)])
         return code, said.getvalue()
 
+
+class MainTest(MainBase):
     def test_a_unit_past_its_limit_sends_one_text(self):
         self.systemctl.units[SYNC] = FAILED
         for minutes in range(0, 60, 10):
@@ -514,6 +518,118 @@ class MainTest(Base):
         self.assertEqual(self.systemctl.asked, [])
         self.assertIsNone(self.store.heartbeat())
 
+
+
+class PingTest(MainBase):
+    """After a complete pass an outside listener is asked once, and only while the user can be told."""
+    URL = "https://listener.example/ping/very-secret"
+
+    def setUp(self):
+        super().setUp()
+        self.configure({"enabled": True, "ping_url_env": "KANDU_WATCHDOG_PING_URL"})
+        patched = mock.patch.dict("os.environ", {"KANDU_WATCHDOG_PING_URL": self.URL})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.asked, self.trouble = [], None
+        opened = mock.patch("urllib.request.urlopen", self.urlopen)
+        opened.start()
+        self.addCleanup(opened.stop)
+
+    def urlopen(self, url, timeout=None):
+        if "/api/v1/" not in url:  # not the dashboard's own answer
+            self.asked.append((url, timeout))
+            if self.trouble:
+                raise self.trouble
+        return mock.MagicMock()
+
+    def texts(self, *kinds):
+        for kind in kinds:
+            extra = {"reason": "Telegram answered 502"} if kind == "notification_failed" else {}
+            self.store.record(kind, now=NOON - timedelta(minutes=5), kind="failure", key=f"k{len(self.asked)}", **extra)
+
+    def test_a_complete_pass_asks_the_listener_once_with_nothing_about_kandu(self):
+        self.assertEqual(self.run_main(), (0, ""))
+        self.assertEqual(self.asked, [(self.URL, watchdog.ANSWER_SECONDS)])
+
+    def test_without_the_setting_nothing_is_sent(self):
+        self.configure({"enabled": True})
+        self.assertEqual(self.run_main(), (0, ""))
+        self.assertEqual(self.asked, [])
+
+    def test_a_watchdog_that_is_off_sends_none(self):
+        self.configure({"enabled": False, "ping_url_env": "KANDU_WATCHDOG_PING_URL"})
+        self.assertEqual(self.run_main(), (0, ""))
+        self.assertEqual(self.asked, [])
+
+    def test_a_check_that_did_not_run_sends_none(self):
+        self.systemctl.mute.add(SYNC)
+        self.assertEqual(self.run_main()[0], 1)
+        self.assertEqual(self.asked, [])
+
+    def test_a_kandu_its_owner_stopped_still_pings(self):
+        self.store.request_stop()
+        self.run_main()
+        self.assertEqual(len(self.asked), 1)
+
+    def test_three_texts_in_a_row_that_could_not_go_send_none_until_one_goes(self):
+        self.texts("notification_sent", "notification_failed", "notification_failed")
+        self.run_main()
+        self.assertEqual(len(self.asked), 1)
+        self.texts("notification_failed")
+        self.run_main()
+        self.assertEqual(len(self.asked), 1)
+        self.texts("notification_sent")
+        self.run_main()
+        self.assertEqual(len(self.asked), 2)
+
+    def test_a_day_after_the_last_failed_text_it_pings_again(self):
+        self.texts(*["notification_failed"] * 3)
+        self.run_main(minutes=23 * 60)
+        self.assertEqual(self.asked, [])
+        self.run_main(minutes=24 * 60)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_a_listener_in_trouble_is_no_failed_pass_and_its_address_is_said_nowhere(self):
+        for trouble, said in ((urllib.error.HTTPError(self.URL, 404, self.URL, {}, None), "answered 404"),
+                              (urllib.error.URLError(self.URL), "URLError"), (ValueError(self.URL), "ValueError")):
+            with self.subTest(said=said):
+                self.trouble = trouble
+                code, err = self.run_main()
+                self.assertEqual(code, 0)
+                self.assertIn(said, err)
+                self.assertNotIn("listener.example", err)
+        log = "".join(p.read_text(encoding="utf-8") for p in self.store.root.rglob("*") if p.is_file())
+        self.assertNotIn("listener.example", log)
+
+    def test_a_missing_address_or_one_that_is_no_web_address_is_said_and_not_asked(self):
+        for value, said in (("", "is not set"), ("file:///etc/passwd", "does not hold a web address")):
+            with self.subTest(said=said), mock.patch.dict("os.environ", {"KANDU_WATCHDOG_PING_URL": value}):
+                code, err = self.run_main()
+                self.assertEqual(code, 0)
+                self.assertIn(said, err)
+                self.assertNotIn("passwd", err)
+        self.assertEqual(self.asked, [])
+
+    def test_the_address_itself_in_the_setting_is_refused_and_not_shown(self):
+        for wrong in (self.URL, "PING_URL"):  # a name without the prefix would reach the agents
+            self.configure({"enabled": True, "ping_url_env": wrong})
+            with self.assertRaises(ConfigError) as refused:
+                load_config(self.local)
+            self.assertIn("watchdog.ping_url_env", str(refused.exception))
+            self.assertNotIn(wrong, str(refused.exception))
+            status, body = dispatch(self.api, "POST", "/api/v1/settings", TOKEN, urlencode({"watchdog.ping_url_env": wrong}))
+            self.assertEqual(status, 400)
+            self.assertNotIn(wrong, str(body))
+
+    def test_the_doctor_says_whether_a_ping_can_go(self):
+        on = load_config(self.local).settings.watchdog
+        self.assertEqual(doctor.check_ping(on, self.local)[0], doctor.OK)
+        with mock.patch.dict("os.environ", {"KANDU_WATCHDOG_PING_URL": ""}):
+            self.assertEqual(doctor.check_ping(on, self.local)[0], doctor.WARN)
+        on.enabled = False
+        self.assertEqual(doctor.check_ping(on, self.local)[0], doctor.WARN)
+        on.ping_url_env = None
+        self.assertIsNone(doctor.check_ping(on, self.local))
 
 if __name__ == "__main__":
     unittest.main()

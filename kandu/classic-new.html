@@ -1768,7 +1768,7 @@ const INSTALL_GROUPS = [
   ["ins_group_github", ["github.account", "github.owners", "github.sync_every_minutes"]],
   ["ins_group_claude", ["claude.models.worker", "claude.models.reviewer", "claude.models.splitter", "claude.models.live_check", "claude.models.queen", "claude.models.bazras", "claude.effort.worker", "claude.effort.reviewer", "claude.effort.splitter", "claude.effort.live_check", "claude.effort.queen", "claude.effort.bazras", "claude.login_warn_days", "claude.limits.week_starts"]],
   ["ins_group_queen", ["supervisor.queen", "supervisor.queen_max_retries", "supervisor.queen_daily_token_limit"]],
-  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "supervisor.back_to_back", "bazras.at", "watchdog.enabled"]],
+  ["ins_group_work", ["supervisor.max_parallel_sizers", "supervisor.auto_merge", "supervisor.auto_revert", "supervisor.unreachable_alert_hours", "supervisor.back_to_back", "bazras.at", "watchdog.enabled", "watchdog.ping_url_env"]],
   ["ins_group_upstream", ["upstream.enabled", "upstream.remote", "upstream.branch", "upstream.every_hours", "upstream.project", "upstream.release_fixes"]],
   ["ins_group_mcp", ["mcp.enabled", "mcp.order_review"]],
   ["ins_group_memory", ["agent_memory.enabled", "agent_memory.high", "agent_memory.max"]],
@@ -1830,7 +1830,7 @@ function installField(key, ins) {
     control = `<div class="ins-owners">${all.map(o => `<label><input type="checkbox" data-install-owner="${esc(o)}"${value.includes(o) ? " checked" : ""}> <bdi dir="ltr">${esc(o)}</bdi></label>`).join("")}
       <button type="button" class="btn small" data-install-owners title="${esc(t("ins_owners_find_hint"))}">${esc(t("ins_owners_find"))}</button></div>`;
   } else {
-    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" ? t("ins_default") : field.kind === "clock_off" ? t("ins_off") : "")}" data-install="${name}" aria-label="${label}">`;
+    control = `<input type="text" dir="ltr" spellcheck="false" value="${esc(value ?? "")}" placeholder="${esc(field.kind === "text" ? t("ins_default") : ["clock_off", "env"].includes(field.kind) ? t("ins_off") : "")}" data-install="${name}" aria-label="${label}">`;
   }
   const restart = ins.restart.includes(key) ? `<small class="ins-restart">${esc(t("ins_restart"))}</small>` : "";
   const ask = key === "supervisor.auto_merge" && insAsking ? `<div class="sheet-note tone-amber">${esc(t("ins_merge_ask"))}</div>
