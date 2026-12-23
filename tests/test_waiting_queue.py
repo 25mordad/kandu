@@ -412,6 +412,42 @@ class StandingStopTest(QueueBase):
         self.store.move_pause("website", "shop")
         self.assertEqual({name: hold["why"] for name, hold in self.store.pauses().items()}, {"shop": "new tests"})
 
+    def repaired(self, *kinds):
+        """Logs repairs: `card:N`, or a unit's event as `type:unit`."""
+        for kind in kinds:
+            what, name = kind.split(":")
+            if what == "card":
+                self.store.record("decision", task=f"{REPO}#{name}", project="website", decision="closed_card", reason="r")
+            elif what.startswith("watchdog"):
+                self.store.record(what, since=None, **({"timer_on": True} if what == "watchdog_silent" else {}))
+            else:
+                self.store.record(what, unit=name, **({} if what == "unit_clear" else {"why": "failed"}))
+
+    def test_the_digest_ends_with_what_kandu_repaired_each_in_one_digest_only(self):
+        self.repaired("card:80")
+        self.ask_split(1)
+        self.assertEqual(self.digest_on(10), "sent")
+        self.assertNotIn("Fixed by itself", self.adapter.sent[-1])  # the first digest would tell of the whole log
+        self.repaired(*["unit_started:a.timer"] * 5, "card:81", "card:81", "card:82", "watchdog_started:x",
+                      "unit_started:b.timer", "unit_given_up:b.timer")
+        self.assertEqual(self.digest_on(11), "sent")
+        self.assertEqual(self.adapter.sent[-1].splitlines()[-4:], [
+            "Fixed by itself since the last digest:", "• Kandu's own timers or dashboard, started again: 5",
+            "• The watchdog, woken again: 1", "• Cards of closed issues, moved to Done: 2"])
+        self.repaired("watchdog_started:x", "watchdog_silent:x")
+        self.assertEqual(self.digest_on(12), "sent")
+        self.assertNotIn("Fixed by itself", self.adapter.sent[-1])
+
+    def test_a_repair_alone_never_makes_a_digest_and_waits_for_the_next(self):
+        self.ask_split(1)
+        self.digest_on(10)
+        with mock.patch.object(self.api, "waiting", return_value=[]):
+            self.repaired("card:81")
+            self.assertEqual(self.digest_on(11), "skipped")
+        with mock.patch.object(self.api, "waiting", return_value=[waiting._item(waiting.BY_HAND, "a/b#1", "website", "k")]):
+            self.assertEqual(self.digest_on(12), "sent")
+        self.assertIn("moved to Done: 1", self.adapter.sent[-1])
+
     def test_a_paused_project_is_one_line_and_never_makes_a_digest(self):
         self.store.pause_project("website")
         in_config = next(p for p in self.config.projects if p.name != "website")

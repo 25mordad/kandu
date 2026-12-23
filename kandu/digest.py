@@ -6,7 +6,8 @@ Kandu's recommended answer in fixed words, so ten similar items are one group. A
 stop is the first line every day, also when nothing else waits, until the user resumes Kandu or keeps it stopped; a
 stop they keep and each paused project are one line in a digest that goes anyway. A pause past the end it was given
 makes a digest too: nothing lifts it by itself. One of Kandu's own units that a
-person stopped is named once, in the next digest (watchdog.py). As in every message, an agent's own words stay on the
+person stopped is named once, in the next digest (watchdog.py). A digest that goes anyway ends with what Kandu repaired
+by itself since the last one, a count for each kind (`repairs`). As in every message, an agent's own words stay on the
 dashboard.
 """
 from datetime import datetime, timedelta
@@ -36,16 +37,43 @@ def due(store, at, now):
     return not (failed and datetime.fromisoformat(failed["ts"]) > now - timedelta(minutes=RETRY_MINUTES))
 
 
-def stopped_units(store):
-    """Kandu's own units that a person stopped since the last digest and that still are: each is named once."""
-    last = {}  # each unit's newest event
+def _since_last(store):
+    """The events since the last digest went, newest first; every event when none ever did."""
     for day in reversed(store.days()):
         for event in reversed(store.events(day)):
             if event["type"] == "notification_sent" and event["kind"] == DIGEST:
-                return sorted(unit for unit, kind in last.items() if kind == "unit_stopped")
-            if event["type"] in ("unit_stopped", "unit_clear", "unit_started", "unit_given_up"):
-                last.setdefault(event["unit"], event["type"])
+                return
+            yield event
+
+
+def stopped_units(store):
+    """Kandu's own units that a person stopped since the last digest and that still are: each is named once."""
+    last = {}  # each unit's newest event
+    for event in _since_last(store):
+        if event["type"] in ("unit_stopped", "unit_clear", "unit_started", "unit_given_up"):
+            last.setdefault(event["unit"], event["type"])
     return sorted(unit for unit, kind in last.items() if kind == "unit_stopped")
+
+
+def repairs(store):
+    """What Kandu put right by itself since the last digest, as {kind: count}: its own units it started again, the
+    watchdog it woke, and the cards of closed issues it moved to `Done`. One it gave up on is not counted."""
+    if store.last_event("notification_sent", kind=DIGEST) is None:
+        return {}  # the first digest counts no repair: it would tell of the whole log
+    units, cards, watchdogs, failed = [], set(), [], set()
+    for event in _since_last(store):
+        if event["type"] == "unit_given_up":
+            failed.add(event["unit"])
+        elif event["type"] == "watchdog_silent":
+            failed.add(("watchdog", event["since"]))
+        elif event["type"] == "unit_started" and event["unit"] not in failed:
+            units.append(event["unit"])
+        elif event["type"] == "watchdog_started" and ("watchdog", event["since"]) not in failed:
+            watchdogs.append(event["since"])
+        elif event["type"] == "decision" and event["decision"] == "closed_card":
+            cards.add(event["task"])  # a move GitHub refused is tried, and logged, again
+    counts = {"unit": len(units), "watchdog": len(watchdogs), "card": len(cards)}
+    return {kind: count for kind, count in counts.items() if count}
 
 
 def groups(items):
@@ -106,17 +134,19 @@ def _units(said):
     return len(said.encode("utf-16-le")) // 2  # Telegram counts so
 
 
-def render(items, language, theme=themes.DEFAULT, local_dir=None, stopped=()):
+def render(items, language, theme=themes.DEFAULT, local_dir=None, stopped=(), repaired=None):
     """The digest's text: a stop that waits for an answer, how many things wait, each group with its count, tasks and
-    recommended answer, a kept stop, the paused projects and the `stopped` units of Kandu's own. When it would pass
-    Telegram's length,
-    the last groups give way to a line that sends the user to the dashboard, so the rest always stays."""
+    recommended answer, a kept stop, the paused projects, the `stopped` units of Kandu's own and what it
+    `repaired` by itself. When it would pass Telegram's length, the last groups give way to a line that sends the user to the dashboard, so the rest always stays."""
     words = messages(language, theme, local_dir)
     opening, along = _holds(items, words)
     along += [f"• {words['digest_unit_stopped'].format(unit=unit)}" for unit in stopped]
     head = opening + [f"{MARKS[YOUR_TURN]} {words['digest_title']}",
                       words["digest_count"].format(count=waiting.count(items))]
     tail = (["", *along] if along else [])
+    if repaired:
+        tail += ["", words["digest_repaired"]]
+        tail += [f"• {words['digest_repaired_' + kind].format(count=count)}" for kind, count in repaired.items()]
     body, shown = list(head), None
     for project, kind, members in groups([item for item in items if item["kind"] in waiting.KINDS]):
         part = _group_lines(project, kind, members, words, project != shown)
@@ -145,7 +175,7 @@ def tick(store, notify, read_queue, adapter=None, language="en", theme=themes.DE
             store.record("digest_skipped", day=day)
             return "skipped"
         adapter = adapter or Telegram(notify.telegram.bot_token_env, notify.telegram.chat_id_env)
-        adapter.send(render(items, language, theme, local_dir, stopped))
+        adapter.send(render(items, language, theme, local_dir, stopped, repairs(store)))
     except Exception as e:
         reason = str(e) if isinstance(e, NotifyError) else type(e).__name__
         store.record("notification_failed", now=now, kind=DIGEST, key=key_for(day), reason=reason)

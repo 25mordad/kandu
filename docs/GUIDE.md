@@ -213,7 +213,7 @@ Your approval holds for one commit. If a new commit lands, the review and your y
 - **An idea for later:** tell Didban to park it. It goes to `Technical debt`, which no agent reads, and grows as a weed in the meadow so the column stays small.
 - **Pause a project:** the switch on its patch in the meadow, or "pause this project for a week" in Didban. Nothing touches it until you resume it.
 - **Stop everything:** **Stop** on the dashboard. The running step finishes, nothing after it starts. **Resume** continues.
-- To get what can wait in one message a day, set `notify.digest_at` in `local/kandu.yaml`, such as `"08:00"`. What stops work still comes at once. While Kandu is stopped, the digest opens with it every day; press **Keep stopped** beside Resume if you mean it.
+- To get what can wait in one message a day, set `notify.digest_at` in `local/kandu.yaml`, such as `"08:00"`. What stops work still comes at once. It ends with what Kandu repaired by itself since the last one, if anything. While Kandu is stopped, the digest opens with it every day; press **Keep stopped** beside Resume if you mean it.
 - A script that must stop Kandu says who, why and until when: `.venv/bin/python -m kandu.supervisor stop --by update --why "a new version" --hours 1`, then `resume --by update`. The dashboard shows it. If the script dies, Kandu stays stopped and tells you once the hour has passed.
 - **Change the limits:** **change** beside the usage bars. The next cycle uses the new values.
 - **Change anything else:** `/kandu-config`, by conversation.
