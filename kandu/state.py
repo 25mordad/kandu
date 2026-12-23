@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .config import SPLIT_APPROVALS
@@ -84,6 +84,8 @@ EVENT_FIELDS = {
     "project_inspected": ("project", "run_id", "passed", "findings", "judged"),
     "inspect_changed": ("project", "enabled", "at"),
     "project_paused": ("project",),
+    "kandu_stopped": ("by", "why", "until"),  # `by`: the owner, or the piece of work that made the stop
+    "kandu_resumed": ("by",),
     "project_resumed": ("project",),
     "project_setting_changed": ("project", "setting", "old", "new"),
     "project_setting_carried": ("project", "setting", "value"),
@@ -160,7 +162,8 @@ EVENT_FIELDS = {
     "upgrade_read": ("version",),  # the user marked the upgrade notice as read, up to this version
 }
 # Fields an event holds only when they say something; readers use `.get`.
-OPTIONAL_FIELDS = {"queen_decided": ("bring_base",), "decision": ("used", "limit")}  # an `over_budget`: its tokens
+OPTIONAL_FIELDS = {"queen_decided": ("bring_base",), "decision": ("used", "limit"),
+                   "project_paused": ("by", "why", "until")}  # an `over_budget`: its tokens
 # Each setting a project may have in the dashboard's settings section, with its values. One there wins over the registry.
 PROJECT_SETTINGS = {"split_approval": SPLIT_APPROVALS, "queen_answers_one_way": (True, False),
                     "watch_main": (True, False)}
@@ -269,6 +272,20 @@ def _add_tokens(target, usage):
     for kind in TOKEN_KINDS:
         target[kind] += usage.get(kind, 0)
         target["total"] += usage.get(kind, 0)
+
+
+OWNER = "owner"      # who makes a stop or a pause unless a piece of work names itself
+WORK_HOLD_HOURS = 6  # the furthest end of a stop or a pause made for work
+
+
+def hold_end(hours):
+    """The end of a stop or a pause, so many hours from now, or None when none is given."""
+    if not hours:
+        return None
+    try:
+        return datetime.now(timezone.utc) + timedelta(hours=float(hours))
+    except (ValueError, OverflowError):
+        raise StateError("give the end as a number of hours from now") from None
 
 
 class StateStore:
@@ -529,11 +546,69 @@ class StateStore:
         return sum(usage.get(kind, 0) for run in runs for usage in run["models"].values()
                    for kind in TOKEN_KINDS if kind != "cache_read")
 
-    def request_stop(self):
-        """Stops Kandu. A stop that already stands keeps its own start, the file's time."""
+    def request_stop(self, by=OWNER, why=None, until=None):
+        """Stops Kandu, and logs who did, why and until when. A stop that already stands keeps its own start, the
+        file's time. Returns False when it stood and stays as it was."""
+        if not self._hold(self.stop_file, by, why, until):
+            return False
+        self.record("kandu_stopped", **self._told(by, why, until))
+        return True
+
+    def lift_stop(self, by=OWNER):
+        """Resumes Kandu. A piece of work lifts only a stop of its own; returns False when another's stands."""
+        stop = self.stop()
+        if stop is None:
+            return True
+        if by != OWNER and stop["by"] != by:
+            return False
+        self.stop_file.unlink(missing_ok=True)
+        self.record("kandu_resumed", by=by)
+        return True
+
+    def stop(self):
+        """Who made the standing stop, why and until when, or None while Kandu is not stopped (`_read_hold`)."""
+        return self._read_hold(self.stop_file)
+
+    @staticmethod
+    def _told(by, why, until):
+        return {"by": by, "why": why, "until": until and until.isoformat(timespec="seconds")}
+
+    def _hold(self, path, by, why, until):
+        """Writes who made a stop or a pause, why and until when. The file's time is its start and never moves. A piece
+        of work must say why and end within WORK_HOLD_HOURS, and never replaces the owner's hold, or one whose maker
+        is unknown; the owner takes over any other. Returns whether it wrote."""
+        now = datetime.now(timezone.utc)
+        if by != OWNER and not (why and until and until <= now + timedelta(hours=WORK_HOLD_HOURS)):
+            raise StateError(f"a stop or pause made for work needs a reason and an end within {WORK_HOLD_HOURS} hours")
+        if until and until <= now:
+            raise StateError("the end of a stop or pause must be in the future")
+        standing = self._read_hold(path)
+        if standing is not None:
+            if by != OWNER and standing["by"] in (OWNER, None):
+                return False
+            if by == OWNER == standing["by"] and not (why or until or standing["late"]):
+                return False
+            began = path.stat().st_mtime_ns
         self._make_dirs()
-        if not self.stop_file.exists():
-            self.stop_file.touch(mode=0o600)
+        path.parent.mkdir(mode=0o700, exist_ok=True)
+        self._write_private(path.parent, path.name, json.dumps(self._told(by, why, until), ensure_ascii=False) + "\n")
+        if standing is not None:
+            os.utime(path, ns=(began, began))
+        return True
+
+    @staticmethod
+    def _read_hold(path):
+        """A stop's or a pause's `by`, `why` and `until`, and whether that end has passed (`late`): code never lifts it.
+        An empty file, as an older version made it, says nothing of them. None when there is no such file."""
+        try:
+            said = json.loads(path.read_text(encoding="utf-8"))
+            until = said["until"] and datetime.fromisoformat(said["until"])
+            return {"by": said["by"], "why": said["why"], "until": said["until"],
+                    "late": bool(until and until <= datetime.now(timezone.utc))}
+        except FileNotFoundError:
+            return None
+        except (ValueError, KeyError, TypeError):
+            return {"by": None, "why": None, "until": None, "late": False}
 
     def stopped_since(self):
         """When the standing stop began: the time of its file, in UTC. None while Kandu is not stopped."""
@@ -543,10 +618,13 @@ class StateStore:
             return None
 
     def keep_stopped(self):
-        """Records that the owner keeps the standing stop, and leaves it in place. False when there is no stop."""
-        since = self.stopped_since()
-        if since is None:
+        """Records that the owner keeps the standing stop, and leaves it in place: one made for work is now the owner's,
+        with no end. False when there is no stop."""
+        since, stop = self.stopped_since(), self.stop()
+        if since is None or stop is None:
             return False
+        if stop["by"] not in (OWNER, None) or stop["late"]:
+            self.request_stop()
         if not self.stop_kept(since):
             self.record("stop_kept", since=since.isoformat())
         return True
@@ -631,16 +709,25 @@ class StateStore:
     def beat(self, now):
         self._write_private(self.root, self.heartbeat_file.name, now.isoformat(timespec="seconds") + "\n")
 
-    def pause_project(self, name):
-        self._make_dirs()
-        self.paused_dir.mkdir(mode=0o700, exist_ok=True)
-        (self.paused_dir / name).touch(mode=0o600)
+    def pause_project(self, name, by=OWNER, why=None, until=None):
+        """Pauses a project, as `_hold` says. Returns False when it was paused and stays as it was."""
+        return self._hold(self.paused_dir / name, by, why, until)
+
+    def pauses(self):
+        """Each paused project's name, with who paused it, why and until when (`_read_hold`)."""
+        found = {name: self._read_hold(self.paused_dir / name) for name in self.paused_projects()}
+        return {name: hold for name, hold in found.items() if hold is not None}
+
+    def move_pause(self, old, new):
+        """A renamed project keeps its pause as it was made."""
+        if (self.paused_dir / old).exists():
+            os.replace(self.paused_dir / old, self.paused_dir / new)
 
     def resume_project(self, name):
         (self.paused_dir / name).unlink(missing_ok=True)
 
     def paused_projects(self):
-        return {path.name for path in self.paused_dir.iterdir()} if self.paused_dir.exists() else set()
+        return {path.name for path in self.paused_dir.iterdir() if path.name[0] != "."} if self.paused_dir.exists() else set()
 
     def project_settings(self):
         """Returns each project's settings chosen in the dashboard, by project name."""

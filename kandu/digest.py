@@ -4,7 +4,8 @@ The dashboard's own clock sends it at `notify.digest_at`, once a day, read from 
 shows (waiting.py). It is off until that hour is set. Items are grouped by project, then by kind, and each group carries
 Kandu's recommended answer in fixed words, so ten similar items are one group. A day with nothing waiting gets no digest. While Kandu is stopped, the
 stop is the first line every day, also when nothing else waits, until the user resumes Kandu or keeps it stopped; a
-stop they keep and each paused project are one line in a digest that goes anyway. One of Kandu's own units that a
+stop they keep and each paused project are one line in a digest that goes anyway. A pause past the end it was given
+makes a digest too: nothing lifts it by itself. One of Kandu's own units that a
 person stopped is named once, in the next digest (watchdog.py). As in every message, an agent's own words stay on the
 dashboard.
 """
@@ -80,7 +81,7 @@ def _holds(items, words):
     opening, along = [], []
     for item in items:
         if item["kind"] == waiting.PROJECT_PAUSED:
-            along.append(f"• {words['digest_project_paused'].format(project=item['project'])}")
+            along += [f"• {words['digest_project_paused'].format(project=item['project'])}", *_end_line(item, words)]
         elif item["kind"] == waiting.KANDU_STOPPED:
             since = datetime.fromisoformat(item["since"]).astimezone().strftime("%Y-%m-%d %H:%M")
             if item["kept"]:
@@ -88,8 +89,17 @@ def _holds(items, words):
                 continue
             tasks = "—" if item["tasks"] is None else item["tasks"]  # the copy could not be read
             opening = [f"{MARKS[YOUR_TURN]} {words['digest_kandu_stopped'].format(since=since, tasks=tasks)}",
+                       *_end_line(item, words),
                        f"➡️ {words['digest_do_kandu_stopped']}", ""]
     return opening, along
+
+
+def _end_line(item, words):
+    """When a stop or a pause should end, or should have; its reason, someone's own words, stays on the dashboard."""
+    if not item.get("until"):
+        return []
+    until = datetime.fromisoformat(item["until"]).astimezone().strftime("%Y-%m-%d %H:%M")
+    return [words["digest_hold_late" if item["late"] else "digest_hold_until"].format(until=until)]
 
 
 def _units(said):

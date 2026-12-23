@@ -119,10 +119,6 @@ class _Steps:
             undo()
 
 
-def _set_paused(store, name, paused):
-    (store.pause_project if paused else store.resume_project)(name)
-
-
 def rename_project(old, new, store, local_dir=DEFAULT_LOCAL_DIR, now=None):
     """Renames the project `old` to `new`. Raises RenameError, with nothing changed, when it may not or it fails."""
     local_dir = Path(local_dir)
@@ -169,9 +165,10 @@ def _rename(old, new, store, local_dir, now):
                 steps.do(lambda: _write(brief, f"# {new}\n" + text[len(f'# {old}\n'):]),
                          lambda: _write(brief, text))
 
-        paused = {name: name in store.paused_projects() for name in (old, new)}
-        steps.do(lambda: (_set_paused(store, new, paused[old]), _set_paused(store, old, False)),
-                 lambda: [_set_paused(store, name, value) for name, value in paused.items()])
+        if old in store.paused_projects():
+            steps.do(lambda: store.move_pause(old, new), lambda: store.move_pause(new, old))
+        else:
+            store.resume_project(new)  # a pause an earlier project of that name left behind
 
         chosen = store.project_settings()
         moved = {new if k == old else k: v for k, v in chosen.items() if k != new}  # in its place

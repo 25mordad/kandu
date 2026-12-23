@@ -96,7 +96,9 @@ state/
 | `unit_clear` | `unit`: a unit given up or stopped runs well again, or is no longer enabled |
 | `watchdog_started` | `since`: the dashboard started the timer of a watchdog whose last heartbeat was then (null: never), once per silence |
 | `watchdog_silent` | `since`, `timer_on`: the watchdog stayed silent after that start, or its timer is off (`timer_on` false); the user hears once per silence, and a text that could not go is tried again each half hour while it lasts |
-| `project_paused` | `project` |
+| `project_paused` | `project`, and `by`, `why`, `until` as in `kandu_stopped` |
+| `kandu_stopped` | `by`: `owner`, or the piece of work that stopped Kandu; `why`; `until`: when it should end. `why` and `until` are `null` when not given |
+| `kandu_resumed` | `by`: who lifted the stop |
 | `project_resumed` | `project` |
 | `machine_down` | `machine`, `since`: the machine stopped answering; an outage starts |
 | `machine_unreachable` | `machine`, `since`, `waiting`: the outage has lasted `supervisor.unreachable_alert_hours` while `waiting` tasks wait for it; once per outage, and the user hears |

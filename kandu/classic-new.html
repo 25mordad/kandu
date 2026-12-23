@@ -1376,6 +1376,16 @@ function unreachableMachines(s) {
   }).join("");
 }
 
+// The stop and each pause that a piece of work made, or that has a reason or an end: who, why and until when. A plain
+// one of the owner's shows nothing here.
+function holdsShown(s) {
+  const card = (hold, title) => !hold || !hold.by || (hold.by === "owner" && !hold.why && !hold.until) ? "" :
+    `<div class="ask"><div class="ask-text"><div class="ask-who" dir="auto">${title.replace("{who}", () => hold.by === "owner" ? t("hold_you") : bdi(hold.by))}</div>
+    ${hold.why ? `<div dir="auto">${esc(hold.why)}</div>` : ""}${hold.until ? `<div dir="auto">${t(hold.late ? "hold_late" : "hold_until").replace("{until}", () => esc(when(hold.until)))}</div>` : ""}</div></div>`;
+  return card(s.stop, t("hold_stop")) + Object.keys(s.pauses || {}).sort().map(name =>
+    card(s.pauses[name], t("hold_pause").replace("{project}", () => bdi(name)))).join("");
+}
+
 // After Stop, the bees at work finish their step: Kandu says it is stopping, and how many still work, then stopped.
 function stopWord(s) {
   if (!s.stop_requested) return "";
@@ -1473,8 +1483,8 @@ async function refreshState() {
   $("resume").hidden = !s.stop_requested;
   $("keepstopped").hidden = !s.stop_requested || !s.digest_at;  // it answers the daily digest, so only with one
   $("keepstopped").setAttribute("aria-pressed", Boolean(s.stop_kept));
-  $("machines").innerHTML = unreachableMachines(s);
-  $("machines").hidden = !(s.unreachable_machines || []).length;
+  $("machines").innerHTML = holdsShown(s) + unreachableMachines(s);
+  $("machines").hidden = !$("machines").innerHTML;
   const marked = Object.keys(s.over_limit || {}).sort().join();
   if (marked !== renderLegend.marked) { renderLegend.marked = marked; renderLegend(); }  // It explains the red while it shows.
   renderStats(s);

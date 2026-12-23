@@ -34,7 +34,7 @@ from .notify import (CHECK_NOT_RUN, LIVE_DOWN, PACE_LIMIT, QUEEN_LIMIT, SESSION_
                      limit_of, notifier_for)
 from .runner import (COMMAND_TIMEOUT_SECONDS, DEFAULT_LOGS_DIR, NO_TOOLS, READ_TOOLS, WORK_TOOLS, LocalWork,
                      ReferenceTooBig, Runner, RunnerError, Unreachable, final_result)
-from .state import EVENT_FIELDS, StateStore
+from .state import EVENT_FIELDS, OWNER, WORK_HOLD_HOURS, StateError, StateStore, hold_end
 from .tasks import TaskError
 from .tries import FAILURE_COMMENT, INTERNAL_TRIES, SIZING_FAILURE_COMMENT, count as count_tries, reasons as tries_reasons
 from .timer import start_next_cycle
@@ -3220,6 +3220,11 @@ def main():
     parser.add_argument("command", nargs="?", default="cycle", choices=("cycle", "stop", "resume", "status"))
     parser.add_argument("--dry-run", action="store_true", help="show what a cycle would do; no agent, no writes")
     parser.add_argument("--local", default=DEFAULT_LOCAL_DIR, help="config directory (default: local/)")
+    parser.add_argument("--by", default=OWNER, metavar="NAME",
+                        help="stop and resume: the piece of work that does it, such as `update` (default: the owner)")
+    parser.add_argument("--why", help="stop: the reason; a piece of work must give one")
+    parser.add_argument("--hours", help=f"stop: when it should end, in hours from now; at most {WORK_HOLD_HOURS} for a "
+                                        "piece of work, which must give it. Past it, Kandu tells and stays stopped")
     args = parser.parse_args()
     store = StateStore()
     if args.command == "status":
@@ -3227,10 +3232,18 @@ def main():
                                                  "stopping": store.stopping()}, ensure_ascii=False, indent=2))
         return 0
     if args.command == "stop":
-        store.request_stop()
+        try:
+            made = store.request_stop(args.by, args.why, hold_end(args.hours))
+        except StateError as e:
+            print(f"supervisor: {e}", file=sys.stderr)
+            return 1
+        if not made and args.by != OWNER:
+            print("supervisor: Kandu is already stopped, not by this work; that stop stays", file=sys.stderr)
         return 0
     if args.command == "resume":
-        store.stop_file.unlink(missing_ok=True)
+        if not store.lift_stop(args.by):
+            print("supervisor: the stop was not made by this work, so it stays", file=sys.stderr)
+            return 1
         return 0
     try:
         config = load_config(args.local)

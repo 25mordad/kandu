@@ -880,7 +880,7 @@ class PausedOnTheDashboardTest(Base):
     def test_a_pause_during_the_tests_stops_the_merge(self):
         self.github.add(1)
         task = read_tasks(self.config, self.github)[0]
-        self.sup._merge_waits = lambda *_: self.store.pause_project("website") or []
+        self.sup._merge_waits = lambda *_: self.store.pause_project("website") and []
         self.github.merge_pr = mock.Mock()
         self.config.auto_merge_for = lambda project: True
         self.assertFalse(self.sup._merge(task, self.github.open_pr(REPO, 1), "approved", True))
@@ -940,7 +940,7 @@ class StopLetsBeesFinishTest(Base):
     def test_a_stop_during_the_tests_stops_the_merge(self):
         self.github.add(1)
         task = read_tasks(self.config, self.github)[0]
-        self.sup._merge_waits = lambda *_: self.store.request_stop() or []
+        self.sup._merge_waits = lambda *_: self.store.request_stop() and []
         self.github.merge_pr = mock.Mock()
         self.config.auto_merge_for = lambda project: True
         self.assertFalse(self.sup._merge(task, self.github.open_pr(REPO, 1), "approved", True))
@@ -1018,6 +1018,16 @@ class StopLetsBeesFinishTest(Base):
         run("resume")
         self.assertFalse(self.store.stop_file.exists())
         self.assertEqual(json.loads(run("status"))["stopping"], 0)
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            run("stop", "--by", "update")
+            self.assertIsNone(self.store.stop())
+            run("stop", "--by", "update", "--why", "a new version", "--hours", "1")
+            self.assertEqual(self.store.stop()["by"], "update")
+            run("resume", "--by", "backup")
+            self.assertTrue(self.store.stop_file.exists())
+            run("resume", "--by", "update")
+        self.assertIn("a reason and an end", said.getvalue())
+        self.assertFalse(self.store.stop_file.exists())
 
 
 class CopyNotReadTest(Base):
