@@ -380,13 +380,16 @@ class ThemeBrowserTest(Served):
             self.assertTrue(task["title"] and task["now"] and task["flight"] and task["close"], (case, task))
             self.assertTrue(settings["kept"] and settings["flipped"] and settings["save"], (case, settings))
             self.assertLessEqual({"paused", "max_parallel_workers", "daily_token_limit", "auto_merge", "test", "name"}, set(settings["drafts"]), case)
+            # The first page as it starts: the meadow, the hive, the open sessions and the legends, each as wide as the page.
+            self.assertEqual(page["layout"]["start"], {"order": ["field", "comb", "flights", "legend"], "narrower": 0, "legends": True}, case)
             layout = page["layout"]  # no empty strip beside the pages, and each part, page and line follows the hand
             self.assertEqual((layout["fills"]["width"], layout["fills"]["mainEnds"], layout["part"], layout["page"], layout["left"]), (0, 0, True, True, 0), (case, layout))
             self.assertEqual(layout["seven"]["names"], 7, case)
             self.assertTrue(layout["title"], case)
             self.assertIn(layout["comb"], ([["#7", "0m ago", False], ["#8", "30h ago", True], ["#9", "3d ago", True]],
                                            [["#۷", "۰ د پیش", False], ["#۸", "۳۰ س پیش", True], ["#۹", "۳ روز پیش", True]]), case)
-            self.assertIn(layout["bell"], [{"count": two, "question": True, "request": True} for two in ("2", "۲")], case)
+            self.assertIn(layout["bell"], [{"count": two, "question": True, "request": True, "project": "shop", "number": ["A", number]} for two, number in (("2", "#9"), ("۲", "#۹"))], case)
+            self.assertEqual(layout["pulse"], ["queen-pulse", "none"], case)
             own = "rtl" if case.startswith("fa") else "ltr"
             self.assertEqual(layout["note"], {"hidden": False, "title": ["Sell gifts", "ltr"], "why": own, "signs": 2,
                                               "hint": ["ltr", "rtl"]}, case)

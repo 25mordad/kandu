@@ -67,7 +67,8 @@ const PAGES = {
 
 // ---- What each person changed on the page: the order of the rail and of the first page, and what is hidden.
 const LAYOUT_KEY = "kandu-garden-layout";
-const START = {nav: ["meadow", "projects", "work", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["flights", "comb", "legend"], side: [], hidden: [], width: 312};
+const START = {nav: ["meadow", "projects", "work", "days", "sessions", "bazras", "activity"], top: ["field"], main: ["comb", "flights", "legend"], side: [], hidden: [], width: 0};
+const SIDE = 312; // how wide the side column comes back, when it starts below the page
 let layout = structuredClone(START), editing = false;
 try {
   const own = JSON.parse(read(LAYOUT_KEY));
@@ -132,7 +133,7 @@ const blocks = {
 };
 blocks.field.querySelector(".block-head").prepend($("fieldtabs"));
 blocks.legend.querySelector("details").append($("legend"));
-blocks.legend.querySelector("details").open = read("kandu-garden-legend") === "open";
+blocks.legend.querySelector("details").open = read("kandu-garden-legend") !== "shut";
 blocks.legend.querySelector("details").addEventListener("toggle", e => keep("kandu-garden-legend", e.target.open ? "open" : "shut"));
 const zones = {top: make('<div class="zone top-zone"></div>'), main: make('<div class="zone"></div>'), side: make('<div class="zone side-zone"></div>')};
 const columns = make('<div class="columns"></div>');
@@ -297,14 +298,22 @@ const POPS = {
       ${item('data-press="restart"', "restart", t("restart_kandu"), t("hint_restart"))}${s.stop_requested ? item('data-press="resume"', "play", t("resume"), t("hint_resume")) : item('data-press="stop"', "stop", say("Stop Kandu", "توقف کندو"), t("hint_stop"), "danger")}`;
   },
   bell(s) {
-    const list = waits(s), card = entry => `<article class="wait${entry.stuck ? " bad" : ""}">${icon(entry.stuck ? "warn" : "ask")}<div><button class="textlink" data-review="${esc(entry.task)}" dir="auto">${esc(entry.title || entry.task)}</button><small>${bdi(entry.project)} ${numberOf(entry.task)} · ${esc(entry.kind)}</small>${entry.line ? `<p dir="auto">${esc(entry.line)}</p>` : ""}
-      <span class="row-actions">${entry.actions.map(a => `<button class="btn small${a.primary ? " primary" : ""}" ${a.attrs}>${esc(a.label)}</button>`).join("")}</span></div></article>`;
+    const list = waits(s), tasks = new Map(fields(s, lastQueue).flatMap(p => p.tasks).map(item => [item.task, item]));
+    const card = entry => {
+      const item = tasks.get(entry.task), number = numberOf(entry.task), line = entry.line || "", long = line.length > 170, whole = !long || wholeWaits.has(entry.task), onGitHub = say("Open on GitHub", "باز کردن در گیت‌هاب");
+      return `<article class="wait${entry.stuck ? " bad" : ""}">
+        <header>${item ? `<i>${OVERVIEW.picture(OVERVIEW.shapeOf(item))}</i>` : icon(entry.stuck ? "warn" : "ask")}<strong>${bdi(entry.project)}</strong>${item?.url ? `<a class="wait-number" href="${esc(item.url)}" target="_blank" rel="noopener" title="${onGitHub}" aria-label="${onGitHub} ${number}">${number}${icon("out")}</a>` : `<button class="wait-number" data-review="${esc(entry.task)}">${number}</button>`}<span class="pill ${entry.stuck ? "bad" : "warn"}">${esc(entry.kind)}</span></header>
+        <button class="textlink" data-review="${esc(entry.task)}" dir="${writes(entry.title || entry.task)}">${esc(entry.title || entry.task)}</button>
+        ${line ? `<p dir="${writes(line)}"${whole ? "" : ' class="cut"'}>${esc(line).replace(/`([^`]+)`/g, '<code dir="ltr">$1</code>')}</p>` : ""}${long ? `<button class="textlink more" data-whole-wait="${esc(entry.task)}" aria-expanded="${whole}">${icon("down")}${whole ? say("Show less", "کوتاه‌تر") : say("Read all of it", "خواندن همه")}</button>` : ""}
+        <span class="row-actions">${entry.actions.map(a => `<button class="btn small${a.primary ? " primary" : ""}" ${a.attrs}>${esc(a.label)}</button>`).join("")}</span></article>`;
+    };
     const mine = list.filter(entry => !entry.stuck), problems = list.filter(entry => entry.stuck);
-    return `<header><h2>${say("Waiting for you", "منتظر تو")}</h2><button class="tool" data-open="" aria-label="${t("close")}">${icon("x")}</button></header>
+    return `<header class="pop-head"><h2>${say("Waiting for you", "منتظر تو")}</h2><button class="tool" data-open="" aria-label="${t("close")}">${icon("x")}</button></header>
       ${mine.length ? `<h3>${say("Needs you", "نیاز به تو")} <span>${num(mine.length)}</span></h3>${mine.map(card).join("")}` : ""}${problems.length ? `<h3>${say("Stopped", "ایستاده")} <span>${num(problems.length)}</span></h3>${problems.map(card).join("")}` : ""}
       ${list.length + openAsks(s).length ? "" : `<p class="muted">${say("Nothing waits for you", "چیزی منتظر تو نیست")}</p>`}`;
   },
 };
+const wholeWaits = new Set();  // the waiting tasks whose long text is shown whole
 function drawPop() {
   const box = $("pop");
   if (!open || !lastState) { box.hidden = true; return; }
@@ -337,6 +346,7 @@ document.addEventListener("click", e => {
   if (opens) { setOpen(opens.dataset.open || null, opens); return; }
   if (near("mode-switch")) { switchMode(); return; }
   if (near("wide")) { widenField(); return; }
+  if (near("whole-wait")) { const task = near("whole-wait").dataset.wholeWait; if (!wholeWaits.delete(task)) wholeWaits.add(task); const at = $("pop").scrollTop; drawPop(); $("pop").scrollTop = at; return; }
   if (near("comb-all")) { combAll = !combAll; drawComb(); return; }
   if (near("filter")) { filter = near("filter").dataset.filter; keep("kandu-garden-filter", filter); listKey = null; renderProjects(); return; }
   if (near("project-filter")) { projectFilter = near("project-filter").dataset.projectFilter; drawProjects(); return; }
@@ -997,7 +1007,7 @@ document.addEventListener("click", e => {
   if (!dropped && !(editing && e.target.closest?.(".rail .tabs .tab"))) return;  // while editing, a page in the rail is moved, not opened
   e.preventDefault(); e.stopImmediatePropagation();
 }, true);
-line.addEventListener("dblclick", () => { layout.width = layout.width ? 0 : START.width; keepLayout(); shareWidth(layout.width); });
+line.addEventListener("dblclick", () => { layout.width = layout.width ? 0 : SIDE; keepLayout(); shareWidth(layout.width); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && drag) { endDrag(false); return; }
   const way = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right"}[e.key];

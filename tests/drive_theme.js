@@ -90,6 +90,8 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
 // with the pointer events a mouse sends; and the layout the browser kept.
 const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait = ms => new Promise(done => setTimeout(done, ms)), find = name => document.querySelector(name);
   const main = find("main"), side = parseFloat(getComputedStyle(main).paddingLeft) + parseFloat(getComputedStyle(main).paddingRight), scene = $("scene").getBoundingClientRect();
+  const wideAs = name => Math.round(find('[data-block="' + name + '"]').getBoundingClientRect().width);
+  const start = {order: [...document.querySelectorAll(".zone [data-block]")].map(el => el.dataset.block), narrower: wideAs("field") - wideAs("comb"), legends: find('[data-block="legend"] details').open};
   const fills = {width: Math.round(scene.width - (main.clientWidth - side)), mainEnds: Math.round(innerWidth - main.getBoundingClientRect().width - (find(".rail").getClientRects().length ? find(".rail").offsetWidth : 0) - (innerWidth - document.documentElement.clientWidth)),
                  below: Math.round(innerHeight - scene.bottom - scrollY)};
   // Seven projects in a laptop's short window (1024 px wide or more): how far the meadow's end stays inside it.
@@ -108,7 +110,11 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   lastState = {...was[0], show_requests: true, workers: [], flowers: {"a/shop#9": {status: {state: "stuck", why: "blocked"}}}, queen: {brief: "", ts: ago(1), tokens: 0, today: 0, limit: 1, drops: [], ...was[0].queen, questions: [{task: "a/shop#9", question: "Which colour?"}]},
                waiting: [{kind: "request", project: "shop", note: "shop: Wrap the gifts"}]};
   renderStats(lastState); find('[data-open="bell"]').click(); await wait(60);
-  const bell = {count: find(".bell b").textContent, question: $("pop").textContent.includes("Which colour?"), request: $("pop").contains($("requestsbox"))};
+  const bell = {count: find(".bell b").textContent, question: $("pop").textContent.includes("Which colour?"), request: $("pop").contains($("requestsbox")),
+    project: find(".wait header strong").textContent, number: [find(".wait-number").tagName, find(".wait-number").textContent.replace(/[\\u2066\\u2069]/g, "")]};
+  // The queen sends her pulse only while she is awake.
+  const pulse = ["awake", "asleep"].map(supervisor => { renderStats({...lastState, supervisor, stop_requested: false}); const now = [...document.querySelectorAll(".queen-home")].find(el => el.getClientRects().length); return getComputedStyle(now, "::before").animationName; });
+  renderStats(lastState);
   // The queen's pop-up: what each button does, her report cut to its first part, and her budget one press away.
   find('.rail [data-open="queen"]').click(); lastState.queen.brief = "Nothing new.\\n\\nWaiting: a lot"; lastState.queen.limit = 2e6; renderStats(lastState);
   const sent = [], save = changeInstall; changeInstall = async (_, key, values) => { sent.push(key, ...values); };
@@ -139,7 +145,7 @@ const LAYOUT = `(async () => { const $ = id => document.getElementById(id), wait
   const line = hasLine ? kept().width : 400, left = document.querySelectorAll(".in-hand, .drag-ghost, .handles, .editing, .dragging, .lining").length;
   localStorage.removeItem("kandu-garden-layout");
   const h1 = find("header.top h1"), title = h1.clientWidth > 20 && h1.scrollWidth <= h1.clientWidth + 1 && h1.textContent === find('.rail [data-tab="meadow"] span').textContent;
-  return {fills, seven, title, comb, bell, queen, note, part, page, line, left}; })()`;
+  return {start, fills, seven, title, comb, bell, pulse, queen, note, part, page, line, left}; })()`;
 const TABS = `[...document.querySelectorAll("button.tab[data-tab]")].map(el => el.dataset.tab)`;
 (async () => {
   socket = new WebSocket(await endpoint);
