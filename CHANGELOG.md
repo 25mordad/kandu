@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.4.2 - 2026-12-24
+
+**Update required:** this release fixes bugs in earlier versions.
+
+### Fixes
+- Bazras reads a repo whose file is named as its branch, and leaves one run's own log out (#343)
+
 ## 3.4.1 - 2026-12-23
 
 **Update required:** this release fixes bugs in earlier versions.
