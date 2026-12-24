@@ -156,6 +156,22 @@ class FindTest(unittest.TestCase):
         _, found = self.found(machine)
         self.assertEqual(set(found.logs), {f"logs/{name}" for name in kept})
 
+    def test_a_transient_unit_is_neither_proposed_nor_named_as_unwatched(self):
+        machine = a_machine()
+        machine.units[True].update({
+            "kandu-flight-site-20260102.service": {"ExecStart": f"{{ path=/bin/sh ; argv[]=/bin/sh {SITE}/run.sh ; }}",
+                                                   "WorkingDirectory": SITE, "Transient": "yes"},
+            "run-u12.timer": {"Triggers": "run-u12.service", "Transient": "yes"},
+            "run-u12.service": {"ExecStart": f"{{ path=/bin/sh ; argv[]=/bin/sh {SITE}/once.sh ; }}",
+                                "WorkingDirectory": SITE, "Transient": "yes"}})
+        machine.units[False]["website.service"]["Transient"] = "no"
+        _, found = self.found(machine)
+        self.assertEqual(set(found.units), EXPECTED["units"])
+        new = watchlist.unwatched(found, config.Inspect(units=[], cron=[], logs=[]), machine, "~/kandu-work/website")
+        self.assertEqual(set(new.units), EXPECTED["units"])
+        shows = [c for c in machine.commands if c[0] == "systemctl" and "show" in c]
+        self.assertTrue(all("--property=Transient" in c for c in shows))
+
     def test_what_is_already_watched_is_not_proposed_again(self):
         machine, found = self.found()
         inspect = config.Inspect(units=["website.service"], cron=["report.sh"], logs=[f"{SITE}/logs/app.log"])

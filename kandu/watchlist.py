@@ -18,7 +18,9 @@ CRON_TEXT_CHARS = 80             # a crontab line is proposed as its command, cu
 # watch list could never follow it.
 ONE_RUN = re.compile(r"(?<!\d)\d{4}-?\d{2}-?\d{2}|(?<![0-9a-z])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,}(?![0-9a-z])", re.I)
 SKIPPED = (".git", "node_modules", ".venv")  # folders under the path whose `*.log` files are not the project's own
-SHOWN = ("Id", "ExecStart", "WorkingDirectory", "Triggers", "StandardOutput", "StandardError")
+# `Transient=yes` is a unit made by `systemd-run`, such as one session's own: gone when it ends, a new name the next
+# time, so no watch list could follow it. A systemd that prints no `Transient` line has its units found as before.
+SHOWN = ("Id", "ExecStart", "WorkingDirectory", "Triggers", "StandardOutput", "StandardError", "Transient")
 _HOME = r"(?:\$HOME|\$\{HOME\}|~)"
 PATH = re.compile(rf"{_HOME}?/[^\s;|&<>'\"`=,()\[\]]+")
 REDIRECT = re.compile(rf"(?:^|[\s;])(?:\d|&)?>>?\s*({_HOME}?/[^\s;|&<>'\"`]+)")
@@ -84,7 +86,8 @@ def _file_output(value, home):
 
 
 def _units(host, user, root, others, home):
-    """(units, logs) of one systemd: a timer whose service runs in the path stands for that service."""
+    """(units, logs) of one systemd: a timer whose service runs in the path stands for that service. A transient unit
+    (`Transient=yes`) is left out, with the logs it writes."""
     flag = ["--user"] if user else []
     listed = host.run(["systemctl", *flag, "list-units", "--all", "--type=service,timer", "--plain", "--no-legend",
                        "--no-pager"])
@@ -100,7 +103,7 @@ def _units(host, user, root, others, home):
     shown = host.run(["systemctl", *flag, "show", *(f"--property={p}" for p in SHOWN), "--", *names])
     if shown.returncode != 0:
         return [], []
-    blocks = {b["Id"]: b for b in _blocks(shown.stdout)}
+    blocks = {b["Id"]: b for b in _blocks(shown.stdout) if b.get("Transient", "").strip() != "yes"}
     services = {}
     for name, block in blocks.items():
         if not name.endswith(".service"):

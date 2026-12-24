@@ -200,3 +200,4 @@ Every task is designed and checked against harness, context and memory (§14).
 206. [x] `tests/run.py` runs the test files side by side, and a browser test leaves no Chrome and no temporary file behind, however it ends (25mordad/kandu#72, 25mordad/kandu#76, 25mordad/kandu#71)
 207. [x] A decision of the queen that code refuses is not lost: it is recorded with its reason, shown among her steps and first in her brief, wakes her once that day, and stops a stopped task when the same step is refused twice for the same reason. Her prompt names the sections of a new task's body from the template (25mordad/kandu#86, §5)
 208. [x] Bazras reads the commits of a repo that holds a file named as its default branch, and no longer proposes or reports one run's own log, a file named with a date or a random id (§5)
+209. [x] Bazras no longer proposes or reports a unit systemd reports as `Transient=yes`, such as one session's own unit started with `systemd-run` (§5)
