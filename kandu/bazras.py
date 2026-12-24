@@ -314,7 +314,8 @@ def look_at_repo(runner, project, repo, now, logs_dir, run_id):
     if host.succeeds(["git", "rev-parse", "--verify", "--quiet", f"refs/heads/{base}"], cwd=copy):
         refs.append(base)  # A live copy may hold commits it has not pushed.
     since = (now - RECENT).isoformat(timespec="seconds")
-    log = host.check(["git", "log", *refs, f"--since={since}", f"--format={LOG_FORMAT}", "--name-only"], cwd=cwd)
+    log = host.check(["git", "log", *refs, f"--since={since}", f"--format={LOG_FORMAT}", "--name-only",
+                      "--"], cwd=cwd)  # `--`: a file named as the branch must not make the name ambiguous
     is_kandu = lambda sha: bool(KANDU_RUN.search(host.run(["git", "show", "-s", "--format=%B", sha], cwd=cwd).stdout))
     findings, mine = commit_findings(parse_log(log), now, project.inspect.ignore, is_kandu)
     label = f" in {repo}" if len(project.repos) > 1 else ""

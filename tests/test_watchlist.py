@@ -149,6 +149,13 @@ class FindTest(unittest.TestCase):
         _, found = self.found(machine)
         self.assertEqual(found.items(), {"units": [], "cron": [], "logs": ["app.log"]})
 
+    def test_a_log_named_for_one_run_is_not_proposed(self):
+        one_run = ("r-20260102030405-a1b2c3.log", "04add1c10dad.log", "app-2026-01-02.log", "check-20260102-tests-site.log")
+        kept = ("app.log", "worker2.log", "feedback.log", "deadbeef.log", "port-12345.log")
+        machine = FakeMachine(files={f"{SITE}/logs/{name}": 0 for name in one_run + kept})
+        _, found = self.found(machine)
+        self.assertEqual(set(found.logs), {f"logs/{name}" for name in kept})
+
     def test_what_is_already_watched_is_not_proposed_again(self):
         machine, found = self.found()
         inspect = config.Inspect(units=["website.service"], cron=["report.sh"], logs=[f"{SITE}/logs/app.log"])

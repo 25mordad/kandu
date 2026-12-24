@@ -14,6 +14,9 @@ KINDS = ("units", "cron", "logs")  # the `inspect` lists a found item goes in
 RECENT_DAYS = 7                  # a `*.log` file under the path written to since then is proposed
 MOST_LOGS = 50                   # the most `*.log` files found under the path that are proposed
 CRON_TEXT_CHARS = 80             # a crontab line is proposed as its command, cut to this
+# A name holding a date and time, a day or a random id is one run's own log: the next run writes another file, so a
+# watch list could never follow it.
+ONE_RUN = re.compile(r"(?<!\d)\d{4}-?\d{2}-?\d{2}|(?<![0-9a-z])(?=[a-f]*\d)(?=\d*[a-f])[0-9a-f]{8,}(?![0-9a-z])", re.I)
 SKIPPED = (".git", "node_modules", ".venv")  # folders under the path whose `*.log` files are not the project's own
 SHOWN = ("Id", "ExecStart", "WorkingDirectory", "Triggers", "StandardOutput", "StandardError")
 _HOME = r"(?:\$HOME|\$\{HOME\}|~)"
@@ -167,8 +170,8 @@ def other_paths(host, project, projects):
 
 def find(host, path, others=()):
     """Everything that runs inside `path` on `host`'s machine: units, crontab lines and the logs they write, and the
-    `*.log` files under it written to in the last RECENT_DAYS days. Only reads. `others` are the other projects' paths
-    on that machine: what is inside one of them is left out."""
+    `*.log` files under it written to in the last RECENT_DAYS days, but not one run's own log (ONE_RUN). Only reads.
+    `others` are the other projects' paths on that machine: what is inside one of them is left out."""
     home = posixpath.normpath(host.absolute("~/.").removesuffix("/."))
     root = posixpath.normpath(_expand(host.absolute(path), home))
     others = [posixpath.normpath(o) for o in others]
@@ -182,7 +185,8 @@ def find(host, path, others=()):
     logs += written
     listed = host.run(["find", root, "(", *sum((["-name", s, "-o"] for s in SKIPPED), [])[:-1], ")", "-prune",
                        "-o", "-type", "f", "-name", "*.log", "-mtime", f"-{RECENT_DAYS}", "-print"])
-    under = sorted(line.strip() for line in listed.stdout.splitlines() if line.strip().startswith("/"))
+    under = sorted(line.strip() for line in listed.stdout.splitlines() if line.strip().startswith("/")
+                   and not ONE_RUN.search(posixpath.basename(line.strip())))
     logs += [posixpath.normpath(p) for p in under][:MOST_LOGS]
     for log in logs:
         if any(_inside(log, other) for other in others if not _inside(root, other)):

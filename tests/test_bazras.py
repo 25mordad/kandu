@@ -1,6 +1,7 @@
 import contextlib
 import io
 import shutil
+import subprocess
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -391,6 +392,23 @@ class LookTest(Base):
         self.assertEqual((event[0]["passed"], event[0]["findings"], event[0]["judged"]), (True, 0, False))
         self.assertIsNone(self.store.read_bazras())
         self.assertEqual(result.findings, [])
+
+    def test_the_branch_is_read_as_a_branch_when_a_file_has_its_name(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        git = lambda *args: subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@example.com", *args], cwd=repo,
+                                           check=True, capture_output=True, text=True).stdout
+        git("init", "-q", "-b", "main")
+        (repo / "main").write_text("a file named as the branch")
+        git("add", "main")
+        git("commit", "-q", "-m", "Add it")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        runner = self.runner()
+        runner.host.succeeds.return_value = True  # the copy has a branch `main` of its own
+        fake = runner.check
+        runner.host.check.side_effect = lambda command, cwd=None: (
+            git(*command[1:]) if command[:2] == ["git", "log"] else fake(command, cwd))
+        self.assertEqual(self.inspect(runner).trouble, [])
 
     def test_failing_tests_and_checks_are_judged_with_fixed_read_only_tools(self):
         runner = self.runner(test_code=1, check_code=2)
