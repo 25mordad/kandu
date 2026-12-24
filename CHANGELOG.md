@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.4.3 - 2026-12-24
+
+**Update required:** this release fixes bugs in earlier versions.
+
+### Fixes
+- Bazras leaves a session's own transient unit out of the watch list (#346)
+
 ## 3.4.2 - 2026-12-24
 
 **Update required:** this release fixes bugs in earlier versions.
