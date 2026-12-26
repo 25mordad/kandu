@@ -463,7 +463,13 @@ class Api:
             "upgrade": self.releases.upgrade(self.store, self.config.settings.upstream),
             "github_refused": self._github_refused(),
             "version": version.read(),
+            "page": self.page_stamp(),
         }
+
+    def page_stamp(self):
+        """Changes when the page's own files do, so a page left open knows it is old."""
+        files = CLASSIC_NEW_PAGE.read_bytes(), *(self.theme_file(THEME_FILES[key])[0] for key in ("page", "page_style", "overview", "style"))
+        return hashlib.sha256(b"\0".join(files)).hexdigest()[:12]
 
     def _github_refused(self):
         """While GitHub refuses Kandu for a rate limit: when Kandu calls it again, and what GitHub said."""
@@ -525,8 +531,11 @@ class Api:
 
     def languages(self, query):
         """The words of every language Kandu has a file for (text.py), keyed by its code, English first, each with
-        English for a key it lacks, and each themed word in the active theme's vocabulary."""
-        return {"languages": text.all_languages(self.theme_name(), self.local_dir)}
+        English for a key it lacks, and each themed word in the active theme's vocabulary. How a language writes
+        includes the calendar of its dates, the install's `dashboard.calendar`."""
+        calendar = self.config.settings.dashboard.calendar
+        return {"languages": {code: {**words, "language": {**words["language"], "calendar": calendar}}
+                              for code, words in text.all_languages(self.theme_name(), self.local_dir).items()}}
 
     def theme_name(self):
         """The install's theme, `dashboard.theme`; Hive when it names none that is present (theme.py)."""

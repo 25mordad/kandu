@@ -46,6 +46,7 @@ CHANGES = {
     "upstream.remote": ("public", lambda s: s.upstream.remote),
     "upstream.branch": ("stable", lambda s: s.upstream.branch),
     "upstream.every_hours": ("8", lambda s: s.upstream.every_hours),
+    "dashboard.calendar": ("gregorian", lambda s: s.dashboard.calendar),
     "dashboard.bind": ("0.0.0.0", lambda s: s.dashboard.bind),
     "dashboard.port": ("8791", lambda s: s.dashboard.port),
     "agent_memory.enabled": ("true", lambda s: s.agent_memory.enabled),

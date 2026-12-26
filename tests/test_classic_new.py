@@ -43,7 +43,7 @@ class ClassicNewPageTest(unittest.TestCase):
     def test_finished_tasks_go_newest_first_each_with_its_whole_hours_and_no_empty_cells(self):
         hour = 3600000
         seen = run_js(js(line(PAGE, "const esc = "), line(PAGE, "const t = "), line(PAGE, "const num = "), line(PAGE, "const numberOf = "),
-                         line(PAGE, "const locale = "), "const COMB_ROW = 12; const shown = {}; const $ = id => (shown[id] ??= {});\n",
+                         line(PAGE, "const locale = "), line(PAGE, "const dateLocale = "), "const COMB_ROW = 12; const shown = {}; const $ = id => (shown[id] ??= {});\n",
                          line(PAGE, "const hoursAgo = "), function(PAGE, "renderComb"),
                          f"""const at = h => new Date(Date.now() - h * {hour}).toISOString();
 renderComb([{{task: "a/b#1", title: "old", project: "p", closed_at: at(30.5)}}, {{task: "a/b#2", title: "new", project: "p", closed_at: at(2.9)}},

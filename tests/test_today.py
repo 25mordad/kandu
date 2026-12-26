@@ -100,7 +100,7 @@ class Page:
 
 
 
-LINES = ("const esc = ", "const locale = ", "const t = ", "const num = ", "const pct = ", "const faDigits = ",
+LINES = ("const esc = ", "const locale = ", "const dateLocale = ", "const t = ", "const num = ", "const pct = ", "const faDigits = ",
          "const short = ", "const when = ", "const clock = ", "const githubRefused = ", "const bdi = ",
          "const numberOf = ", "const repoOf = ", "const fillIn = ", "const overLimit = ", "const ON_THE_WAY = ",
          "const WAIT_ORDER = ")

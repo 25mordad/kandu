@@ -69,6 +69,16 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
   const session = {key: "zanbourdar", kind: "zanbourdar", status: "open", url: "https://example.com/"};
   flights.open.push(session); renderFlights();
   const bar = document.querySelector(".top .bar"), top = {height: bar.offsetHeight, past: past(bar), sessions: bar.querySelectorAll(".session.open").length};
+  const button = bar.querySelector(".session-button"), shut = bar.querySelector(".session-close");
+  if (button.getClientRects().length) {  // a phone: one button, whose box opens the one and closes the other
+    button.click();
+    const presses = name => [...$("pop").querySelectorAll("[data-" + name + "]")].filter(el => el.getClientRects().length).map(el => el.dataset[name]);
+    top.ways = {opens: presses("fly"), closes: presses("land")};
+    $("pop").querySelector('[data-fly="didban"]').click();  // asks for the control token over the box, which stays
+    top.asks = [$("tokenbox").open, $("keeptoken").checked, $("pop").checkVisibility()];
+    $("tokenbox").close("no"); await new Promise(done => setTimeout(done, 50));
+    button.click();
+  } else top.ways = {opens: [...bar.querySelectorAll("[data-fly]")].map(el => el.dataset.fly), closes: shut.getClientRects().length ? [shut.dataset.land] : []};
   flights.open.splice(flights.open.indexOf(session), 1); renderFlights();
   const first = fields(lastState, lastQueue).flatMap(p => p.tasks)[0];
   await showTask(first.task);
@@ -82,7 +92,8 @@ const SHEETS = `(async () => { const $ = id => document.getElementById(id), past
   const settings = {past: past($("setbody")), drafts: [...new Set([...$("setbody").querySelectorAll("[data-draft]")].map(el => el.dataset.draft))],
                     kept: $("setbody").querySelector(".fold").open, flipped: before !== run(), save: !!$("setfoot").querySelector("[data-set-save]")};
   $("setsheet").close();
-  return {top, task, settings}; })()`;
+  const portraits = ["didban", "zanbourdar"].map(kind => !!bar.querySelector("i.kind." + kind + " img")?.naturalWidth);
+  return {top, task, settings, portraits}; })()`;
 // The same theme's own layout: how much of the page's width and window the overview fills, then, while the page is being
 // edited, a part dragged to the other column, a page dragged to the rail's end and the columns' line pulled inward, each
 // with the pointer events a mouse sends; and the layout the browser kept.

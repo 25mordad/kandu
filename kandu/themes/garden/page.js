@@ -58,6 +58,16 @@ const ICONS = {
   tests: '<path d="M9.500 4h5M10.500 4v6L5.500 18.500A1.500 1.500 0 0 0 6.800 20.500h10.400a1.500 1.500 0 0 0 1.300-2L13.500 10V4M8 15h8"/>',
 };
 const icon = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+// Didban is the hive's watchtower, Zanbourdar its keeper in a veil, Kanduban a keeper with a spanner and a free flight a
+// bee on the wing. Each is an image of its own,
+// so its gradients never meet those of another copy on the page.
+const PORTRAITS = Object.fromEntries(Object.entries({
+  didban: '<defs><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe693"/><stop offset="1" stop-color="#ffc933"/></linearGradient><linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffcf45"/><stop offset="1" stop-color="#d99e00"/></linearGradient></defs><path d="M16 30L11.5 46M32 30l4.5 16M14 38.5h20M13.6 39l19.4 6M34.4 39L15 45" stroke="#a8742a" stroke-width="2.4" stroke-linecap="round"/><path d="M24 2.5L38 13H10z" fill="url(#h2)" stroke="url(#h2)" stroke-width="2" stroke-linejoin="round"/><rect x="12" y="12.5" width="24" height="8" rx="3.5" fill="url(#h)"/><rect x="10" y="17.5" width="28" height="8" rx="3.5" fill="url(#h)"/><rect x="8" y="23" width="32" height="8.5" rx="3.5" fill="url(#h)"/><path d="M12 18.7h24M10 24.7h28" stroke="#c98f00" stroke-width="1.2" stroke-linecap="round"/><circle cx="24" cy="21.5" r="6.3" fill="#1d1206"/><circle cx="24" cy="21.5" r="3.3" fill="#ffd95e"/><circle cx="24" cy="21.5" r="1.5" fill="#1d1206"/>',
+  zanbourdar: '<defs><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe693"/><stop offset="1" stop-color="#ffc933"/></linearGradient><linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffcf45"/><stop offset="1" stop-color="#d99e00"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fffaf0"/><stop offset="1" stop-color="#ecdcb8"/></linearGradient></defs><g transform="translate(-4 2)"><clipPath id="v3"><path d="M12 18h24c.6 8 1 12 2.6 17-7.5 4.3-21.7 4.3-29.2 0C11 30 11.4 26 12 18z"/></clipPath><path d="M12 18h24c.6 8 1 12 2.6 17-7.5 4.3-21.7 4.3-29.2 0C11 30 11.4 26 12 18z" fill="url(#c)"/><path d="M16.5 20h15v6.5c0 5-3.4 8-7.5 8s-7.5-3-7.5-8z" fill="#3a2610"/><circle cx="20.3" cy="26.5" r="1.9" fill="#ffd95e"/><circle cx="27.7" cy="26.5" r="1.9" fill="#ffd95e"/><g clip-path="url(#v3)" stroke="#5b3c1a" stroke-opacity=".3" stroke-width=".7" fill="none"><path d="M-6 18l22 26M54 18l-22 26"/><path d="M-1 18l22 26M49 18l-22 26"/><path d="M4 18l22 26M44 18l-22 26"/><path d="M9 18l22 26M39 18l-22 26"/><path d="M14 18l22 26M34 18l-22 26"/><path d="M19 18l22 26M29 18l-22 26"/><path d="M24 18l22 26M24 18l-22 26"/><path d="M29 18l22 26M19 18l-22 26"/><path d="M34 18l22 26M14 18l-22 26"/><path d="M39 18l22 26M9 18l-22 26"/><path d="M44 18l22 26M4 18l-22 26"/><path d="M49 18l22 26M-1 18l-22 26"/><path d="M54 18l22 26M-6 18l-22 26"/></g><path d="M9 45c.6-6 5-8.6 15-8.6S38.4 39 39 45v11H9z" fill="url(#c)"/><g transform="translate(0 0)"><path d="M14.5 15.5C15 8.5 19 5.5 24 5.5S33 8.5 33.5 15.5z" fill="url(#h)"/><path d="M14.3 13.2C20 15.6 28 15.6 33.7 13.2L34 16.5C28 18.8 20 18.8 14 16.5z" fill="#b06f12"/><path d="M4.5 17.8C4.5 14.9 13 15.3 24 15.3S43.5 14.9 43.5 17.8 35 21.3 24 21.3 4.5 20.7 4.5 17.8z" fill="url(#h2)"/></g></g><g transform="translate(39 34) scale(0.92)"><ellipse cx="-2.5" cy="-5" rx="3" ry="4.6" transform="rotate(-24 -2.5 -5)" fill="#eef4f8"/><ellipse cx="3" cy="-5" rx="3" ry="4.6" transform="rotate(18 3 -5)" fill="#cfdde6"/><ellipse rx="7.5" ry="5.4" fill="url(#h)"/><path d="M-2.8-5V5M1.2-5.3V5.3" stroke="#1d1206" stroke-width="2.2"/><circle cx="4.8" cy="-1" r="1" fill="#1d1206"/></g>',
+  kanduban: '<defs><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe693"/><stop offset="1" stop-color="#ffc933"/></linearGradient><linearGradient id="h2" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffcf45"/><stop offset="1" stop-color="#d99e00"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fffaf0"/><stop offset="1" stop-color="#ecdcb8"/></linearGradient><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#e9b987"/><stop offset="1" stop-color="#cf955e"/></linearGradient></defs><path d="M8 47c0-8.5 6-12 16-12s16 3.5 16 12v9H8z" fill="url(#c)"/><path d="M15.5 16h17v7.5c0 5.5-3.8 9-8.5 9s-8.5-3.5-8.5-9z" fill="url(#s)"/><circle cx="19.6" cy="23.5" r="1.8" fill="#1d1206"/><circle cx="28.4" cy="23.5" r="1.8" fill="#1d1206"/><circle cx="20.200000000000003" cy="22.9" r=".6" fill="#fff"/><circle cx="29" cy="22.9" r=".6" fill="#fff"/><path d="M21 28c1.8 1.7 4.2 1.7 6 0" stroke="#1d1206" stroke-width="1.5" stroke-linecap="round" fill="none"/><g transform="translate(0 -1)"><g transform="translate(0 0)"><path d="M14.5 15.5C15 8.5 19 5.5 24 5.5S33 8.5 33.5 15.5z" fill="url(#h)"/><path d="M14.3 13.2C20 15.6 28 15.6 33.7 13.2L34 16.5C28 18.8 20 18.8 14 16.5z" fill="#b06f12"/><path d="M4.5 17.8C4.5 14.9 13 15.3 24 15.3S43.5 14.9 43.5 17.8 35 21.3 24 21.3 4.5 20.7 4.5 17.8z" fill="url(#h2)"/></g></g><g transform="translate(-1.5 1) rotate(34 38 36)"><rect x="36.3" y="30" width="3.4" height="19" rx="1.7" fill="#a8742a"/><path d="M34 19.5v6.5a4 4 0 0 0 8 0v-6.5l-2.3 1.6v4.4h-3.4v-4.4z" fill="url(#h2)"/></g>',
+  flight: '<defs><linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ffe693"/><stop offset="1" stop-color="#ffc933"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fffaf0"/><stop offset="1" stop-color="#ecdcb8"/></linearGradient></defs><path d="M3.5 43.5c5.5 1 9.5-1.5 12-6.5" stroke="#ffcf45" stroke-width="1.9" stroke-linecap="round" stroke-dasharray=".1 4" fill="none"/><g transform="rotate(-24 28 24)"><ellipse cx="24" cy="12.5" rx="6" ry="10.5" transform="rotate(-26 24 12.5)" fill="url(#c)"/><ellipse cx="33" cy="12.5" rx="6" ry="10.5" transform="rotate(16 33 12.5)" fill="url(#c)"/><ellipse cx="28" cy="24" rx="14" ry="9.8" fill="url(#h)"/><path d="M22 15.2v17.6M29.5 14.6v18.8" stroke="#1d1206" stroke-width="4"/><circle cx="37" cy="22" r="1.8" fill="#1d1206"/><path d="M14.5 24l-4-1" stroke="#1d1206" stroke-width="1.8" stroke-linecap="round"/></g>',
+}).map(([kind, drawing]) => [kind, `<img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${drawing}</svg>`)}" alt="">`]));
+const kindMark = kind => `<i class="kind ${kind}">${PORTRAITS[kind]}</i>`;
 
 // The pages, in the order the rail shows them. Two are this layout's own: projects as rows, and the sessions.
 const PAGES = {
@@ -104,7 +114,7 @@ const held = make(`<div hidden></div>`);  // the page's own buttons that the men
 for (const id of ["stop", "reload", "wake", "restart", "telegram", "calm", "pulse"]) held.append($(id));
 document.body.append(held);
 const sessionsBar = make(`<span class="session-bar"></span>`);
-sessionsBar.append($("didbanbox"), $("zanbourdarbox"));
+sessionsBar.append($("didbanbox"), $("zanbourdarbox"), make(`<button class="session-button" data-open="sessions" aria-expanded="false"></button>`));  // the button stands for both on a phone
 const tools = make(`<span class="tools-bar"><span class="versions"><button class="version-button" data-open="version" aria-expanded="false"></button><button class="gap-button" data-open="version" hidden></button></span>
   <button class="claude-button" data-open="claude" aria-expanded="false"></button>
   <span class="tool-group"><button class="tool" data-mode-switch></button><button class="tool" data-open="menu" aria-expanded="false">${icon("more")}</button><button class="tool bell" data-open="bell" aria-expanded="false">${icon("bell")}<b hidden></b></button></span></span>`);
@@ -251,10 +261,15 @@ function atWork(s) {
     + (looking ? `<div class="at-work"><button ${looking.judging ? `data-run="${esc(looking.run_id)}"` : 'data-tab="bazras"'}>${OVERVIEW.picture("b_inspector")}<span><strong>${bdi(looking.project)}</strong><small>${t(looking.judging ? "bazras_judging" : "bazras_looking")}</small></span></button></div>` : "");
 }
 // The sessions open now, each with the way in and the way to close it.
+const sessionRow = (f, fresh = f.key) => { const kind = kindOfSession(f), about = f.task ? `${bdi(repoOf(f.task))} ${numberOf(f.task)}` : f.project ? bdi(f.project) : "";
+    return `<div class="open-session">${kindMark(kind)}<span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${t("lay_open_since")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, fresh, t("lay_open"), t("lay_enter"), t("close"))}</span></div>`; };
 function drawOpenSessions() {
-  const row = f => { const kind = kindOfSession(f), about = f.task ? `${bdi(repoOf(f.task))} ${numberOf(f.task)}` : f.project ? bdi(f.project) : "";
-    return `<div class="open-session"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><span><strong>${esc(sessionName[kind]())}${about ? ` <span>${about}</span>` : ""}</strong>${f.started ? `<small>${t("lay_open_since")} ${esc(when(f.started))}</small>` : ""}</span><span class="row-actions">${flightControls(f, f.key, "", t("lay_open"), t("close"))}</span></div>`; };
-  fill(blocks.flights, BLOCKS.flights(), flights.open.filter(f => f.status !== "failed").map(row).join("") || `<p class="muted">${t("lay_no_session")}</p>`);
+  const up = ["didban", "zanbourdar"].filter(kind => flights.open.some(f => f.kind === kind && f.status === "open")), button = sessionsBar.querySelector(".session-button");
+  const sign = (up.length ? up : ["didban"]).map(kindMark).join("");
+  if (button.drawn !== sign + root.dataset.mode) { button.drawn = sign + root.dataset.mode; button.innerHTML = sign; }
+  button.classList.toggle("open", up.length > 0);
+  button.title = [t("lay_sessions"), ...up.map(kind => sessionName[kind]())].join(" · "); button.setAttribute("aria-label", button.title);
+  fill(blocks.flights, BLOCKS.flights(), flights.open.filter(f => f.status !== "failed").map(f => sessionRow(f)).join("") || `<p class="muted">${t("lay_no_session")}</p>`);
 }
 function fill(box, title, html) {
   box.querySelector("h2").textContent = title;
@@ -294,6 +309,11 @@ const POPS = {
       <span>${t("limit")}<span class="stepper"><button data-limit-step="${key}:-5" aria-label="${esc(`${t("less")}: ${name}`)}"${s.limits[key] <= 5 ? " disabled" : ""}>−</button><output>${pct(s.limits[key])}</output><button data-limit-step="${key}:5" aria-label="${esc(`${t("more")}: ${name}`)}"${s.limits[key] >= 100 ? " disabled" : ""}>+</button></span></span></div></div>`).join("")}
       <p class="muted small">${t("limits_why")}</p><div class="pair"><button class="btn" data-tab="days">${t("lay_usage_detail")}</button><button class="btn" data-limits>${t("limits_title")}</button></div>`;
   },
+  // On a phone: Didban and Zanbourdar to open and to close, and every other session that is open.
+  sessions() {
+    const live = flights.open.filter(f => f.status !== "failed"), fixed = ["didban", "zanbourdar"];
+    return `<h2>${t("lay_sessions")}</h2>${fixed.map(kind => sessionRow(live.find(f => f.kind === kind) || {kind}, kind)).join("")}${live.filter(f => !fixed.includes(f.kind)).map(f => sessionRow(f)).join("")}`;
+  },
   version(s) {
     const v = s.version_badge, u = s.upstream;
     return `<h2>${t("release_version")}</h2><p>${esc($("version").title || s.version || "—")}</p>${v?.url ? `<a class="btn wide${v.up_to_date === false ? " primary" : ""}" href="${esc(v.url)}" target="_blank" rel="noopener">${t("lay_see_release")} ↗</a>` : ""}<button class="btn wide" data-release>${t("release_cut")}</button>
@@ -309,7 +329,8 @@ const POPS = {
       ${s.notify ? item('data-press="telegram"', "telegram", t("telegram"), t("lay_telegram_why")) : ""}${item('data-press="calm"', "calm", t("calm"), t("lay_calm_why"), calm ? "on" : "")}
       ${b ? item("data-backup", "copy", t("backup"), saved, b.last?.type === "backup_failed" ? "danger" : "") : ""}
       ${s.show_requests !== undefined ? item(`data-requests="${!s.show_requests}"`, "ask", t("open_requests"), t(s.show_requests ? "requests_shown" : "drop_off"), s.show_requests ? "on" : "") : ""}
-      ${s.drop_blockers !== undefined ? item(`data-drops="${!s.drop_blockers}"`, "link", t("drop_blockers"), t(s.drop_blockers ? "drop_on" : "drop_off"), s.drop_blockers ? "on" : "") : ""}<hr>
+      ${s.drop_blockers !== undefined ? item(`data-drops="${!s.drop_blockers}"`, "link", t("drop_blockers"), t(s.drop_blockers ? "drop_on" : "drop_off"), s.drop_blockers ? "on" : "") : ""}
+      ${tokenKept() ? item("data-forget-token", "out", t("token_forget"), t("token_forget_why")) : ""}<hr>
       ${item('data-press="restart"', "restart", t("restart_kandu"), t("hint_restart"))}${s.stop_requested ? item('data-press="resume"', "play", t("resume"), t("hint_resume")) : item('data-press="stop"', "stop", t("lay_stop_kandu"), t("hint_stop"), "danger")}`;
   },
   bell(s) {
@@ -400,6 +421,7 @@ document.addEventListener("click", e => {
   if (near("filter")) { filter = near("filter").dataset.filter; keep("kandu-garden-filter", filter); listKey = null; renderProjects(); return; }
   if (near("project-filter")) { projectFilter = near("project-filter").dataset.projectFilter; drawProjects(); return; }
   if (near("add")) { $("addopen").click(); return; }
+  if (near("forget-token")) { dropToken(); setOpen(null); toast(t("token_forgotten")); return; }
   if (step) {
     const [key, by] = step.dataset.limitStep.split(":");
     saveLimits(step, ({session, week}) => { const limits = {session, week}; limits[key] = Math.min(100, Math.max(1, limits[key] + Number(by))); return limits; });
@@ -411,6 +433,7 @@ document.addEventListener("click", e => {
     return;
   }
   if (press) $(press.dataset.press).click();
+  if (open === "sessions" && e.target.closest?.("[data-fly], [data-land], #tokenbox")) return;  // its box stays, and shows the session open or close
   if (open && (press || !e.target.closest?.("#pop") || near("review") || near("tab") || near("run") || near("limits") || near("parallel") || near("backup") || near("release") || near("fly"))) setOpen(null);
 });
 document.addEventListener("keydown", e => {
@@ -589,7 +612,7 @@ function drawComb() {
   cells.style.height = `${tall}px`;
   cells.innerHTML = list.map((item, i) => {
     const [x, y] = centre(i), parts = item.project.split(/(?<=-)/), size = Math.min(10.5, 12 * (w - 12) / Math.max(...parts.map(part => wide(part, "600 12px"))));
-    const said = `${item.title}\n${item.project} ${numberOf(item.task)}${item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(locale(), {dateStyle: "medium", timeStyle: "short"})}` : ""}`;
+    const said = `${item.title}\n${item.project} ${numberOf(item.task)}${item.closed_at ? ` · ${new Date(item.closed_at).toLocaleString(dateLocale(), {dateStyle: "medium", timeStyle: "short"})}` : ""}`;
     return `<button class="cell full${item.closed_at && daysAgo(item.closed_at) ? " old" : ""}" data-review="${esc(item.task)}" title="${esc(said)}" aria-label="${esc(said)}" style="width:${w.toFixed(2)}px;height:${h.toFixed(2)}px;inset-inline-start:${(x - w / 2).toFixed(2)}px;top:${(y - h / 2).toFixed(2)}px"><b><bdi dir="ltr">#${num(Number(item.task.split("#")[1]))}</bdi></b><bdi style="font-size:${size.toFixed(1)}px">${parts.map(esc).join("<wbr>")}</bdi>${item.closed_at ? `<small class="ago">${since(item.closed_at)}</small>` : ""}</button>`;
   }).join("") + `<svg class="cell-lines" aria-hidden="true" width="${width}" height="${tall}">${lines}</svg>`;
   if (done.length > most) box.append(make(`<button class="btn wide" data-comb-all>${combAll ? t("show_less") : fillIn("lay_all_tasks", {n: num(done.length)})}</button>`));
@@ -603,7 +626,7 @@ renderLegend = function () {
 
 // ---- Didban and Zanbourdar: honey while open, with their own close.
 headerFlight = function (flight, target) {
-  const name = `<i class="kind ${target}">${target === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon("eye")}</i><span>${t(`h_${target}`)}</span>`, about = t(`hint_${target}`);
+  const name = `${kindMark(target)}<span>${t(`h_${target}`)}</span>`, about = t(`hint_${target}`);
   if (flight?.status === "opening") return `<span class="session"><button class="btn busy" disabled title="${esc(about)}">${name}</button></span>`;
   if (flight?.status !== "open") return `<span class="session"><button data-fly="${esc(target)}" title="${esc(`${about}\n${t(`open_${target}`)}`)}">${name}</button></span>`;
   return `<span class="session open">${flight.url ? `<a href="${esc(flight.url)}" target="_blank" rel="noopener" title="${esc(`${about}\n${t("hint_flight_go")}`)}">${name}</a>` : `<button class="btn busy" disabled title="${esc(t("flight_no_link"))}">${name}</button>`}<button class="session-close" data-land="${esc(flight.key)}" title="${esc(t(`close_${target}`))}" aria-label="${esc(t(`close_${target}`))}">${icon("x")}</button></span>`;
@@ -616,6 +639,7 @@ renderFlights = function () {
   if (tab === "projects") drawProjects();
   drawSessions();
   drawOpenSessions();
+  if (open === "sessions") drawPop();
 };
 
 // ---- The projects as rows: on or off, what is open, today's tokens against the limit, its Kanduban and settings.
@@ -776,6 +800,8 @@ async function loadChart(list) {
   chartDays = days;
   drawChart();
 }
+// The months the days are in, each with how many of them: a day's number alone does not say which month it is.
+const monthsOf = days => days.reduce((all, day) => { const name = new Date(day + "T12:00").toLocaleDateString(dateLocale(), {month: "long"}); if (all.at(-1)?.name === name) all.at(-1).days++; else all.push({name, days: 1}); return all; }, []);
 function drawChart() {
   if (!chartDays.length) return;
   const rows = chartDays.map(day => {
@@ -783,9 +809,11 @@ function drawChart() {
     return {day, parts, total: parts.reduce((sum, part) => sum + part[2], 0)};
   });
   const top = Math.max(...rows.map(row => row.total), 1), unit = 10 ** Math.floor(Math.log10(top)), step = [.25, .5, 1, 2, 2.5].map(n => n * unit).find(n => top / n <= 4) || unit * 2.5, most = Math.ceil(top / step) * step;
-  const lines = Array.from({length: Math.round(most / step) + 1}, (_, i) => i * step), date = (day, options) => new Date(day + "T12:00").toLocaleDateString(locale(), options);
+  const lines = Array.from({length: Math.round(most / step) + 1}, (_, i) => i * step), date = (day, options) => new Date(day + "T12:00").toLocaleDateString(dateLocale(), options);
+  const months = monthsOf(chartDays);
   const html = cardHead(t("lay_tokens_each_day")) + `<div class="chart" role="img" aria-label="${t("lay_tokens_each_day")}"><div class="chart-lines">${lines.reverse().map(value => `<span><small>${esc(value ? tokenShort(value) : num(0))}</small></span>`).join("")}</div>
     <div class="chart-days">${rows.map(row => `<div class="chart-day" tabindex="0" title="${esc([dayName(row.day), dayUse.has(row.day) ? `${t("total")}: ${tokenLong(row.total)}` : t("lay_day_unread"), ...row.parts.filter(part => part[2]).map(part => `${part[1]}: ${tokenLong(part[2])}`)].join("\n"))}"><span class="bars">${row.parts.filter(part => part[2]).reverse().map(part => `<i style="height:${(100 * part[2] / most).toFixed(2)}%; background:var(--${part[0]})"></i>`).join("")}</span><small>${esc(date(row.day, {day: "numeric"}))}</small></div>`).join("")}</div></div>
+    <div class="chart-months" aria-hidden="true">${months.map(({name, days}) => `<span style="flex:${days}"><b>${esc(name)}</b></span>`).join("")}</div>
     <div class="keys">${SERIES.map(([color, name]) => `<span><i style="background:var(--${color})"></i>${esc(name())}</span>`).join("")}</div>`;
   if (chartCard.drawn !== html) { chartCard.drawn = html; chartCard.innerHTML = html; }
 }
@@ -848,7 +876,7 @@ function drawSessions() {
   if (tab !== "sessions") return;
   const aboutTask = s => s.task ? `<button class="textlink" data-review="${esc(s.task)}">${bdi(repoOf(s.task))} ${numberOf(s.task)}</button>` : s.project ? bdi(s.project) : "";
   const live = flight => flight?.status === "open" ? `<small class="live">${t("lay_open_since")} ${esc(when(flight.started))}</small>` : "";
-  const card = (kind, flight, controls, about, more = "") => `<div class="card session-card${flight?.status === "open" ? " open" : ""}"><i class="kind ${kind}">${kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[kind])}</i><div><strong>${esc(sessionName[kind]())}</strong>${more ? ` <span>${more}</span>` : ""}<p>${esc(about)}</p>${live(flight)}</div><span class="actions">${controls}</span></div>`;
+  const card = (kind, flight, controls, about, more = "") => `<div class="card session-card${flight?.status === "open" ? " open" : ""}">${kindMark(kind)}<div><strong>${esc(sessionName[kind]())}</strong>${more ? ` <span>${more}</span>` : ""}<p>${esc(about)}</p>${live(flight)}</div><span class="actions">${controls}</span></div>`;
   const plain = text => text.replace(/^[^:]+:\s*/, "").replace(/^./, letter => letter.toUpperCase());
   const fixed = ["didban", "zanbourdar"].map(kind => { const flight = flights.open.find(f => f.kind === kind); return card(kind, flight, flightControls(flight, kind, t(`open_${kind}`)), plain(t(`hint_${kind}`))); });
   const others = flights.open.filter(f => !["didban", "zanbourdar"].includes(f.kind) && f.status !== "failed").map(f => { const kind = kindOfSession(f); return card(kind, f, flightControls(f, f.key, ""), kind === "kanduban" ? t("kanduban_hint") : t("open_flight"), aboutTask(f)); });
@@ -861,10 +889,10 @@ function drawSessions() {
   const past = [...didbanPast.map(s => ({...s, kind: "didban"})), ...flights.flown].filter(s => s.started).sort((a, b) => a.started < b.started ? 1 : -1).map(s => ({...s, kind: kindOfSession(s), spent: s.tokens.input + s.tokens.output + s.tokens.cache_creation}));
   const list = allPast ? past : past.slice(0, PAST), most = Math.max(1, ...list.map(s => s.spent)), groups = [];
   for (const s of list) { const day = new Date(s.started).toDateString(); if (groups.at(-1)?.day === day) groups.at(-1).rows.push(s); else groups.push({day, rows: [s]}); }
-  const part = (iso, options) => new Date(iso).toLocaleDateString(locale(), options), heads = [t("lay_start"), t("session_title"), t("lay_result"), t("lay_length"), t("tokens")];
+  const part = (iso, options) => new Date(iso).toLocaleDateString(dateLocale(), options), heads = [t("lay_start"), t("session_title"), t("lay_result"), t("lay_length"), t("tokens")];
   const long = s => { const m = s.ended ? Math.max(1, Math.round((new Date(s.ended) - new Date(s.started)) / 6e4)) : 0; return !m ? "—" : m < 60 ? fillIn("lay_minutes", {n: num(m)}) : fillIn("lay_hours", {n: num(Math.round(m / 60))}); };
   const html = cardHead(t("lay_ended_sessions")) + (groups.map(({rows}) => `<section class="past-day"><h3><i class="day-cell">${esc(part(rows[0].started, {day: "numeric"}))}</i><span>${esc(part(rows[0].started, {month: "long"}))}${t("lay_comma")}${esc(part(rows[0].started, {weekday: "long"}))}</span><small>${fillIn(rows.length === 1 ? "lay_session_of_day" : "lay_sessions_of_day", {n: num(rows.length), tokens: tokenLong(rows.reduce((sum, s) => sum + s.spent, 0))})}</small></h3>
-    <div class="past-row past-heads" aria-hidden="true">${heads.map(head => `<span>${esc(head)}</span>`).join("")}</div>${rows.map(s => { const did = didDuring(s.actions); return `<div class="past-row"><b>${esc(clock(s.started))}</b><span class="past-name"><i class="kind ${s.kind}">${s.kind === "zanbourdar" ? OVERVIEW.picture("b_worker") : icon({didban: "eye", kanduban: "keeper", flight: "telegram"}[s.kind])}</i><span><strong>${esc(sessionName[s.kind]())}</strong><small dir="auto">${aboutTask(s)}${s.title ? ` ${esc(s.title)}` : ""}</small></span></span><span class="past-did">${did === "—" ? `<small>${t("lay_no_new_task")}</small>` : `<b class="${s.kind}">${esc(did)}</b>`}</span><span class="past-long">${long(s)}</span><span class="past-use" title="${esc(num(s.spent + s.tokens.cache_read))}"><b>${esc(tokenLong(s.spent))}</b><i class="line"><i class="${s.kind}" style="width:${Math.max(3, 100 * s.spent / most).toFixed(0)}%"></i></i></span></div>`; }).join("")}</section>`).join("") || `<div class="empty">${t("no_free_flights")}</div>`)
+    <div class="past-row past-heads" aria-hidden="true">${heads.map(head => `<span>${esc(head)}</span>`).join("")}</div>${rows.map(s => { const did = didDuring(s.actions); return `<div class="past-row"><b>${esc(clock(s.started))}</b><span class="past-name">${kindMark(s.kind)}<span><strong>${esc(sessionName[s.kind]())}</strong><small dir="auto">${aboutTask(s)}${s.title ? ` ${esc(s.title)}` : ""}</small></span></span><span class="past-did">${did === "—" ? `<small>${t("lay_no_new_task")}</small>` : `<b class="${s.kind}">${esc(did)}</b>`}</span><span class="past-long">${long(s)}</span><span class="past-use" title="${esc(num(s.spent + s.tokens.cache_read))}"><b>${esc(tokenLong(s.spent))}</b><i class="line"><i class="${s.kind}" style="width:${Math.max(3, 100 * s.spent / most).toFixed(0)}%"></i></i></span></div>`; }).join("")}</section>`).join("") || `<div class="empty">${t("no_free_flights")}</div>`)
     + (past.length > PAST && !allPast ? `<button class="btn wide" data-all-past>${fillIn("lay_older_sessions", {n: num(past.length - PAST)})}</button>` : "");
   if (sessionPast.drawn !== html + root.dataset.mode) { sessionPast.drawn = html + root.dataset.mode; sessionPast.innerHTML = html; }
 }
